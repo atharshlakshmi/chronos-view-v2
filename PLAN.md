@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> Status: **v3. Stages 0–1 approved (`stage-0`, `stage-1`); Stage 2 in progress.** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
+> Status: **v3. Stages 0–1 approved (`stage-0`, `stage-1`); Stage 2 done, awaiting approval.** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
 >
 > **Decisions so far** (full log in [HANDOFF.md](HANDOFF.md)):
 > - **Free only.** No paid services, no services that need a card (so no Google Maps Platform).
@@ -271,13 +271,13 @@ Every stage's "done when" implicitly includes the **end-of-stage ritual** (§0.2
 **Goal:** At the same spot, list capture years, switch between them, and blend one year into another with a slider.
 
 **Tasks**
-- [ ] `sources/history.ts`: one isolated function that finds panos within about 10–15 m from other sequences, groups them by year, and picks the closest per year
-- [ ] Year selector (available years only; clear "only one capture here" state); map highlights multi-year spots
-- [ ] Alignment: rotate by `computed_compass_angle`, then refine yaw with circular cross-correlation of horizon-band gradient profiles (in the browser)
-- [ ] Scrub slider (shader blend at aligned yaw) plus "wipe" mode (draggable split)
-- [ ] Info panel shows both dates while blending
+- [x] `sources/history.ts`: one isolated function that finds panos within about 10–15 m from other sequences, groups them by year, and picks the closest per year
+- [x] Year selector (available years only; clear "only one capture here" state); map highlights multi-year spots
+- [x] Alignment: rotate by the SfM rotation (`computed_rotation`, Stage 1), then refine yaw with circular cross-correlation of horizon-band gradient profiles (in the browser)
+- [x] Scrub slider (shader blend at aligned yaw) plus "wipe" mode (draggable split)
+- [x] Info panel shows both dates while blending
 
-**Files:** `frontend/src/sources/history.ts`, `frontend/src/core/align.ts`, `frontend/src/viewer/blend.glsl`, `frontend/src/ui/timeline.ts`
+**Files:** `frontend/src/sources/history.ts`, `frontend/src/core/align.ts`, `frontend/src/viewer/panoShader.ts` (blend + wipe), `frontend/src/ui/{timeline,wipeHandle}.ts`, `frontend/src/timeTravel.ts`, `frontend/src/map/multiYear.ts`
 **Done when**
 - At a multi-year spot, ≥2 years are listed; switching keeps the view direction; the slider blends with buildings aligned within a few degrees
 **Risks/fallback**

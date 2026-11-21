@@ -21,6 +21,7 @@ Chronos-View (repo: `chronos-view-v2`, the free Mapillary-based version; a separ
 frontend/            Vite + TypeScript + three.js (plain TS, no UI framework)
   vite-plugins/      dev-server pano store (data/panos read/write for Local + Export)
   src/app.ts         wires sources, viewer, map and UI
+  src/timeTravel.ts  Stage 2 controller: spot history, year switch, compare, alignment
   src/map/           MapLibre map, Mapillary coverage layer
   src/viewer/        three.js pano viewer, shaders, effects
   src/sources/       PanoSource interface + MapillaryPanoSource, LocalPanoSource
@@ -70,6 +71,8 @@ cd scripts && npm install && npx tsx coverage_spike.ts
 
 - **Coordinates:** local ENU metres; yaw 0 = north, clockwise positive. Equirect column `u` maps to yaw `heading + (u − 0.5)·360°`. suncalc azimuth converts with `bearing = azimuth_deg + 180`. All of this lives in `frontend/src/core/geo.ts` (and the Python mirror `backend/pipeline/geo.py`) with unit tests. Don't re-derive it elsewhere.
 - **Pano orientation:** the viewer orients each pano by Mapillary `computed_rotation` (OpenSfM world→camera axis-angle, world = ENU, camera x right / y down / z forward), falling back to a level camera at `heading`. Code: `frontend/src/viewer/viewMath.ts` (`panoRotation`, `equirectUvRot`), mirrored in GLSL in `panoShader.ts`. Viewer world frame: x east, y up, z south.
+- **Year alignment:** `core/align.ts` estimates a yaw correction per capture (relative to the spot's anchor); `TimeTravel` stores it per sequence and the viewer applies it via `PanoPose.yawOffsetDeg` (`correctedPanoRotation`). Show any pano through `timeTravel.yawOffsetFor(meta)` so years stay aligned. Debug estimates are logged with `console.debug('[align]', …)`.
+- **Attribution while comparing:** every pano on screen is credited (`renderAttribution(el, meta, compareMeta)`).
 - **Sources:** `getMetadata()` must be fast (it gates the first image); `getLinks()` may query the neighbourhood and runs in the background. Keep Graph API bbox queries small (latency grows with result count).
 - **Mapillary IDs are strings.** Vector-tile IDs come back as JS numbers and are corrupted above 2^53; use Graph API IDs for any fetch.
 - **Timestamps:** `captured_at` is sometimes local time labelled as UTC; never trust it blindly for sun/weather (see SPIKE_RESULTS.md).

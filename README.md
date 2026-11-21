@@ -2,7 +2,7 @@
 
 A time-travelling, weather-aware, restylable street explorer: a 2D map next to our own three.js 360° panorama viewer, built on free services only (Mapillary, MapLibre + OpenFreeMap, Open-Meteo).
 
-Status: **Stage 1** (map + 360° viewer + walking + export). See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
+Status: **Stage 2** (time travel: year switching, blend and wipe compare). See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
 
 ## Requirements
 
@@ -53,6 +53,7 @@ npm run build      # typecheck + production build
 - **Walk:** click the arrows on the ground, or hold ↑ to keep walking down the street.
 - **Export:** saves the current pano (original JPEG + `meta.json` with attribution) to `data/panos/<id>/`.
 - **Source → Local:** browse exported panos offline (amber dots on the map).
+- **Time travel:** the "Years here" bar lists every capture year at your spot. Click a year to jump (the view direction stays). **Compare** blends two years with a slider or a draggable **Wipe** split. Keys: `[` `]` change year, `,` `.` nudge the alignment, `Esc` leaves compare. On the map, violet and pink dots mark spots with several capture years.
 - The URL keeps the current pano and view, so a reload or a shared link reopens the same spot.
 - **Backend badge:** shows whether the FastAPI backend is reachable. ML features arrive from Stage 4; the app works fully without it.
 
