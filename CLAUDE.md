@@ -34,7 +34,7 @@ backend/             Python 3.12 + FastAPI
   scripts/           precompute route, video export
 data/                gitignored except data/routes/
   panos/<panoId>/    equirect.jpg, meta.json, depth.png, looks/
-scripts/             one-off tools (e.g. coverage spike)
+scripts/             one-off tools (coverage spike; own package.json)
 notebooks/           optional Colab notebooks
 ```
 
@@ -45,20 +45,28 @@ notebooks/           optional Colab notebooks
 ```bash
 # Python env (repo-root venv, Python 3.12)
 source .venv/bin/activate
-# pip install -r backend/requirements.txt          # from Stage 0
+pip install -r backend/requirements.txt
 
-# Frontend                                          # from Stage 0
-# cd frontend && npm install && npm run dev
-# npm test
+# Frontend (reads the repo-root .env via envDir)
+cd frontend && npm install && npm run dev     # http://localhost:5173
+npm test                                      # Vitest
+npm run lint && npm run build                 # ESLint; tsc + vite build
 
-# Backend                                           # from Stage 0
-# uvicorn backend.api.main:app --reload --port 8000
-# pytest backend
+# Backend
+uvicorn backend.api.main:app --reload --port 8000   # /health
+pytest                                              # from repo root (pytest.ini -> backend/)
+
+# Coverage spike tools (Stage 0)
+cd scripts && npm install && npx tsx coverage_spike.ts
+.venv/bin/python scripts/spike_contact_sheet.py "Helsinki centre"
+.venv/bin/python scripts/spike_timestamps.py "Helsinki centre"
 ```
 
 ## Conventions
 
 - **Coordinates:** local ENU metres; yaw 0 = north, clockwise positive. Equirect column `u` maps to yaw `heading + (u − 0.5)·360°`. suncalc azimuth converts with `bearing = azimuth_deg + 180`. All of this lives in `frontend/src/core/geo.ts` (and the Python mirror `backend/pipeline/geo.py`) with unit tests. Don't re-derive it elsewhere.
+- **Mapillary IDs are strings.** Vector-tile IDs come back as JS numbers and are corrupted above 2^53; use Graph API IDs for any fetch.
+- **Timestamps:** `captured_at` is sometimes local time labelled as UTC; never trust it blindly for sun/weather (see SPIKE_RESULTS.md).
 - **Errors:** use the typed errors in `frontend/src/core/errors.ts` (`MissingTokenError`, `NoImageryError`, `RateLimitError`, `BackendOfflineError`, `NetworkError`); the UI maps them to messages.
 - **Extension points:** add image sources by implementing `PanoSource`, and transitions by implementing `Transition`. Don't special-case them in the viewer.
 - **Cache keys:** `sha1(image bytes, op, params, model version)`; results go in `data/panos/<id>/looks/`.

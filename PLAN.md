@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> Status: **v3, waiting for approval to start Stage 0.** We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
+> Status: **v3. Stage 0 done, awaiting approval.** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
 >
 > **Decisions so far** (full log in [HANDOFF.md](HANDOFF.md)):
 > - **Free only.** No paid services, no services that need a card (so no Google Maps Platform).
@@ -171,7 +171,7 @@ Typed errors: `MissingTokenError`, `NoImageryError`, `RateLimitError`, `BackendO
 ### 1.5 Conventions
 
 - World frame: local ENU metres around the route origin. Yaw 0 = north, clockwise positive.
-- Equirect column `u ∈ [0,1)` maps to yaw `heading + (u − 0.5)·360°`, **verified in Stage 0** (we prefer `computed_compass_angle`).
+- Equirect column `u ∈ [0,1)` maps to yaw `heading + (u − 0.5)·360°`, with `heading = computed_compass_angle`: **verified in Stage 0** (SPIKE_RESULTS.md).
 - suncalc azimuth (from south, westward) converts with `bearing = azimuth_deg + 180`, in one tested helper.
 - Camera height default 2.5 m (configurable).
 - Start location comes from config (`VITE_START_LAT/LNG`), set to the city chosen in Stage 0.
@@ -215,17 +215,17 @@ Every stage's "done when" implicitly includes the **end-of-stage ritual** (§0.2
 **Tasks**
 - [x] `git init`, `.gitignore`, repo-root `.venv` (Python 3.12) *(done during planning)*
 - [x] `CLAUDE.md` and `HANDOFF.md` skeletons *(done during planning)*
-- [ ] `.env.example` (`VITE_MAPILLARY_TOKEN`, `VITE_BACKEND_URL`, `VITE_START_LAT/LNG`; backend `CHRONOS_DATA_DIR`, `CHRONOS_DEVICE=mps`, `CORS_ORIGINS`)
-- [ ] Vite + TS + three.js skeleton with the module folders; ESLint/Prettier; Vitest
-- [ ] FastAPI skeleton with a `/health` route; `backend/requirements.txt`; pytest; a check that PyTorch sees MPS
-- [ ] **Coverage spike** (`scripts/coverage_spike.ts`, run with `npx tsx`): uses Mapillary **vector tiles** (the z14 `image` layer has `is_pano`, `captured_at`, `sequence_id`, so it's efficient over whole cities) to score candidate areas. For each candidate it reports:
+- [x] `.env.example` (`VITE_MAPILLARY_TOKEN`, `VITE_BACKEND_URL`, `VITE_START_LAT/LNG`; backend `CHRONOS_DATA_DIR`, `CHRONOS_DEVICE=mps`, `CORS_ORIGINS`)
+- [x] Vite + TS + three.js skeleton with the module folders; ESLint/Prettier; Vitest
+- [x] FastAPI skeleton with a `/health` route; `backend/requirements.txt`; pytest; a check that PyTorch sees MPS
+- [x] **Coverage spike** (`scripts/coverage_spike.ts`, run with `npx tsx`): uses Mapillary **vector tiles** (the z14 `image` layer has `is_pano`, `captured_at`, `sequence_id`, so it's efficient over whole cities) to score candidate areas. For each candidate it reports:
   - pano count per year, number of sequences
   - **multi-year spots** (≈10 m cells with panos from ≥2 years) and the year spread
   - **best route candidates**: about 15–25 consecutive panos along a street, ideally with ≥2 years along the same stretch
   - Candidates to measure: Berkeley campus (original), plus a handful of other cities chosen for likely dense 360° capture (we only measure, we don't assume). You can add any city
-- [ ] Visually check about 5 top-scoring panos per finalist (stitching quality, orientation, timestamps plausible), and verify the heading convention
-- [ ] Write `SPIKE_RESULTS.md`, pick the city plus demo route, and record the decision in `HANDOFF.md`
-- [ ] README v0: create a Mapillary token, set up `.venv`, run frontend and backend
+- [x] Visually check about 5 top-scoring panos per finalist (stitching quality, orientation, timestamps plausible), and verify the heading convention
+- [x] Write `SPIKE_RESULTS.md`, pick the city plus demo route, and record the decision in `HANDOFF.md`
+- [x] README v0: create a Mapillary token, set up `.venv`, run frontend and backend
 
 **Files:** repo root, `frontend/`, `backend/api/main.py`, `scripts/coverage_spike.ts`, `SPIKE_RESULTS.md`, `README.md`, `CLAUDE.md`, `HANDOFF.md`
 **Libraries/APIs:** Vite, TypeScript, three.js, FastAPI, uvicorn, PyTorch; Mapillary vector tiles + Graph API; `@mapbox/vector-tile`, `pbf`
@@ -455,7 +455,7 @@ In suggested priority order:
 Previous questions are answered (see the decisions at the top and [HANDOFF.md](HANDOFF.md)). Remaining, non-blocking:
 
 1. **Deadline:** when are the demo and report due? This sets how far down the stretch list we go.
-2. **Cities:** any city you'd especially like included in the Stage 0 coverage comparison?
+2. ~~Cities~~: answered (default list; Helsinki chosen).
 
 ---
 
