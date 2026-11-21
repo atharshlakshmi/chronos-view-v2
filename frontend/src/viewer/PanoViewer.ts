@@ -1,29 +1,74 @@
 import {
   BackSide,
+  Box2,
   DataTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
   Matrix3,
   Mesh,
   PerspectiveCamera,
+  RGBAFormat,
   Scene,
   ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
   Texture,
+  UnsignedByteType,
+  Vector2,
+  Vector3,
   WebGLRenderer,
 } from 'three';
+import type { Transition } from '../transitions/Transition';
 import { wrapDeg } from '../core/geo';
 import type { PanoLink, PanoMetadata, ViewState } from '../core/types';
 import { NavArrows } from './navArrows';
 import { panoFragmentShader, panoVertexShader } from './panoShader';
-import { FOV_MAX, FOV_MIN, PITCH_LIMIT, clamp, horizontalFov, panoRotation } from './viewMath';
+import {
+  DEFAULT_PROXY,
+  FOV_MAX,
+  FOV_MIN,
+  PITCH_LIMIT,
+  clamp,
+  horizontalFov,
+  panoRotation,
+  type Vec3,
+} from './viewMath';
 
 const DEG = Math.PI / 180;
 /** Cap texture width: 8K equirects are plenty on screen and keep GPU memory sane. */
 const MAX_TEXTURE_WIDTH = 8192;
+/** Wider images are uploaded progressively (a 8192×4096 upload blocks ~230 ms in one go). */
+const DIRECT_UPLOAD_MAX_WIDTH = 2048;
+/** Bytes uploaded per frame in progressive mode (~4 MB keeps frames under budget). */
+const UPLOAD_BYTES_PER_FRAME = 4 * 1024 * 1024;
 
 type Slot = 'A' | 'B';
+type PanoPose = Pick<PanoMetadata, 'heading' | 'pose'>;
+
+export interface TransitionOptions {
+  transition: Transition;
+  /** Position of the new pano relative to the current one (metres, viewer world frame). */
+  offset: Vec3;
+  /** Called every frame with the camera's travel fraction (0..1), e.g. to move the map marker. */
+  onProgress?: (travel: number) => void;
+}
+
+/** A large texture being filled strip by strip while the current image stays on screen. */
+interface UploadJob {
+  panoId: string;
+  bitmap: ImageBitmap;
+  src: Texture;
+  dst: DataTexture;
+  nextRow: number;
+  rowsPerFrame: number;
+}
+
+interface Animation {
+  start: number;
+  duration: number;
+  opts: TransitionOptions;
+  resolve: () => void;
+}
 
 /** three.js 360° viewer: equirect on an inverted sphere, drag to look, scroll to zoom. */
 export class PanoViewer {
@@ -36,7 +81,12 @@ export class PanoViewer {
   private readonly listeners = new Set<(v: ViewState) => void>();
   private view = { yaw: 0, pitch: 0, fov: 75 };
   private frame = 0;
-  private walk: ((link: PanoLink) => void) | null = null;
+  private stepHandler: ((backwards: boolean, repeat: boolean) => void) | null = null;
+  private stepRelease: (() => void) | null = null;
+  private readonly slotIds: Record<Slot, string | null> = { A: null, B: null };
+  private readonly blank: DataTexture;
+  private anim: Animation | null = null;
+  private upload: UploadJob | null = null;
   private readonly cleanup: (() => void)[] = [];
 
   constructor(private readonly container: HTMLElement) {
@@ -49,6 +99,7 @@ export class PanoViewer {
 
     const blank = new DataTexture(new Uint8Array([24, 26, 31, 255]), 1, 1);
     blank.needsUpdate = true;
+    this.blank = blank;
     this.material = new ShaderMaterial({
       vertexShader: panoVertexShader,
       fragmentShader: panoFragmentShader,
@@ -58,6 +109,17 @@ export class PanoViewer {
         uRotA: { value: new Matrix3() },
         uRotB: { value: new Matrix3() },
         uMix: { value: 0 },
+        uWarp: { value: 0 },
+        uCam: { value: new Vector3() },
+        uPosA: { value: new Vector3() },
+        uPosB: { value: new Vector3() },
+        uProxy: {
+          value: new Vector3(
+            DEFAULT_PROXY.cameraHeight,
+            DEFAULT_PROXY.radius,
+            DEFAULT_PROXY.capHeight,
+          ),
+        },
       },
       side: BackSide,
       depthWrite: false,
@@ -77,43 +139,233 @@ export class PanoViewer {
     return Math.min(this.renderer.capabilities.maxTextureSize, MAX_TEXTURE_WIDTH);
   }
 
+  get isTransitioning(): boolean {
+    return this.anim !== null;
+  }
+
+  /** Show a pano immediately (first load). The viewer takes ownership of the bitmap. */
+  showPano(panoId: string, bitmap: ImageBitmap, meta: PanoPose): void {
+    this.finishTransition();
+    this.setSlot('A', panoId, bitmap, meta);
+    this.clearSlot('B');
+    this.resetMotion();
+    this.requestRender();
+  }
+
   /**
-   * Show an equirect, oriented by the pano's SfM rotation (levelled) or, failing that, its
-   * heading. The viewer takes ownership of the bitmap (closes it when replaced).
+   * Animate from the current pano to a new one. A transition already running is completed
+   * instantly first. Resolves when the new pano is fully shown.
    */
-  setPano(
+  transitionTo(
+    panoId: string,
     bitmap: ImageBitmap,
-    meta: Pick<PanoMetadata, 'heading' | 'pose'>,
-    slot: Slot = 'A',
-  ): void {
+    meta: PanoPose,
+    opts: TransitionOptions,
+  ): Promise<void> {
+    this.finishTransition();
+    if (!this.slotIds.A) {
+      this.showPano(panoId, bitmap, meta);
+      return Promise.resolve();
+    }
+    this.setSlot('B', panoId, bitmap, meta);
+    const u = this.material.uniforms;
+    (u.uPosA!.value as Vector3).set(0, 0, 0);
+    (u.uPosB!.value as Vector3).set(...opts.offset);
+    (u.uCam!.value as Vector3).set(0, 0, 0);
+    const dist = Math.hypot(...opts.offset);
+    // The facade cylinder must contain both pano centres.
+    (u.uProxy!.value as Vector3).setY(Math.max(DEFAULT_PROXY.radius, dist + 4));
+    return new Promise((resolve) => {
+      this.anim = {
+        start: performance.now(),
+        duration: opts.transition.durationMs(dist),
+        opts,
+        resolve,
+      };
+      this.requestRender();
+    });
+  }
+
+  /**
+   * Swap in a sharper image for a pano already on screen (or in transit); else discard it.
+   * Large images are uploaded over several frames, then swapped in at once.
+   */
+  updateTexture(panoId: string, bitmap: ImageBitmap): void {
+    if (!this.slotOf(panoId)) {
+      bitmap.close();
+      return;
+    }
+    this.cancelUpload();
+    if (bitmap.width <= DIRECT_UPLOAD_MAX_WIDTH) {
+      this.replaceSlotTexture(panoId, this.makeTexture(bitmap));
+      return;
+    }
+    const dst = new DataTexture(null, bitmap.width, bitmap.height, RGBAFormat, UnsignedByteType);
+    this.configureTexture(dst);
+    dst.mipmapsAutoUpdate = false; // generate mipmaps once, after the last strip
+    // Allocate GPU storage without uploading pixels (three skips textures at version 0).
+    dst.source.dataReady = false;
+    dst.needsUpdate = true;
+    this.renderer.initTexture(dst);
+    this.upload = {
+      panoId,
+      bitmap,
+      src: new Texture(bitmap), // never uploaded itself: copyTextureToTexture reads its image
+      dst,
+      nextRow: 0,
+      rowsPerFrame: Math.max(32, Math.floor(UPLOAD_BYTES_PER_FRAME / (bitmap.width * 4))),
+    };
+    this.requestRender();
+  }
+
+  private slotOf(panoId: string): Slot | null {
+    return this.slotIds.B === panoId ? 'B' : this.slotIds.A === panoId ? 'A' : null;
+  }
+
+  private replaceSlotTexture(panoId: string, tex: Texture): void {
+    const slot = this.slotOf(panoId);
+    if (!slot) {
+      this.disposeTexture(tex);
+      return;
+    }
+    const u = this.material.uniforms[`uPano${slot}`]!;
+    this.disposeTexture(u.value as Texture);
+    u.value = tex;
+    this.requestRender();
+  }
+
+  private cancelUpload(): void {
+    const job = this.upload;
+    if (!job) return;
+    this.upload = null;
+    job.dst.dispose();
+    job.bitmap.close();
+  }
+
+  /** Upload the next strip; returns true while more frames are needed. */
+  private stepUpload(): boolean {
+    const job = this.upload;
+    if (!job) return false;
+    if (!this.slotOf(job.panoId)) {
+      this.cancelUpload();
+      return false;
+    }
+    if (this.anim) return true; // keep walking smooth; resume when it ends
+    const { width, height } = job.bitmap;
+    const y0 = job.nextRow;
+    const y1 = Math.min(height, y0 + job.rowsPerFrame);
+    if (y1 === height) job.dst.mipmapsAutoUpdate = true;
+    this.renderer.copyTextureToTexture(
+      job.src,
+      job.dst,
+      new Box2(new Vector2(0, y0), new Vector2(width, y1)),
+      new Vector2(0, y0),
+    );
+    job.nextRow = y1;
+    if (y1 < height) return true;
+    this.upload = null;
+    job.bitmap.close();
+    this.replaceSlotTexture(job.panoId, job.dst);
+    return false;
+  }
+
+  private makeTexture(bitmap: ImageBitmap): Texture {
     const tex = new Texture(bitmap);
-    tex.flipY = false; // row 0 = top; matches v = 0.5 − pitch/180 in the shader
+    this.configureTexture(tex);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  private configureTexture(tex: Texture): void {
+    tex.flipY = false; // row 0 = top; matches v = 0.5 − lat/180 in the shader
     tex.colorSpace = SRGBColorSpace;
     tex.generateMipmaps = true;
     tex.minFilter = LinearMipmapLinearFilter;
     tex.magFilter = LinearFilter;
     tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    tex.needsUpdate = true;
-    const u = this.material.uniforms;
-    const old = u[`uPano${slot}`]!.value as Texture;
-    u[`uPano${slot}`]!.value = tex;
-    (u[`uRot${slot}`]!.value as Matrix3).set(...panoRotation(meta.heading, meta.pose?.rotation));
-    if (old instanceof Texture && !(old instanceof DataTexture)) {
-      old.dispose();
-      (old.image as ImageBitmap | undefined)?.close?.();
-    }
-    this.requestRender();
   }
 
-  setMix(mix: number): void {
-    this.material.uniforms.uMix!.value = clamp(mix, 0, 1);
+  private disposeTexture(tex: Texture): void {
+    if (tex === this.blank) return;
+    tex.dispose();
+    (tex.image as ImageBitmap | undefined)?.close?.();
+  }
+
+  private setSlot(slot: Slot, panoId: string, bitmap: ImageBitmap, meta: PanoPose): void {
+    const u = this.material.uniforms;
+    this.disposeTexture(u[`uPano${slot}`]!.value as Texture);
+    u[`uPano${slot}`]!.value = this.makeTexture(bitmap);
+    (u[`uRot${slot}`]!.value as Matrix3).set(...panoRotation(meta.heading, meta.pose?.rotation));
+    this.slotIds[slot] = panoId;
+  }
+
+  private clearSlot(slot: Slot): void {
+    const u = this.material.uniforms[`uPano${slot}`]!;
+    this.disposeTexture(u.value as Texture);
+    u.value = this.blank;
+    this.slotIds[slot] = null;
+  }
+
+  private resetMotion(): void {
+    const u = this.material.uniforms;
+    u.uMix!.value = 0;
+    u.uWarp!.value = 0;
+    (u.uCam!.value as Vector3).set(0, 0, 0);
+    (u.uPosA!.value as Vector3).set(0, 0, 0);
+    (u.uPosB!.value as Vector3).set(0, 0, 0);
+  }
+
+  /** End the running transition: B becomes the current pano, with the camera at its centre. */
+  private finishTransition(): void {
+    const anim = this.anim;
+    if (!anim) return;
+    this.anim = null;
+    anim.opts.onProgress?.(anim.opts.transition.frame(1).travel);
+    const u = this.material.uniforms;
+    this.disposeTexture(u.uPanoA!.value as Texture);
+    u.uPanoA!.value = u.uPanoB!.value;
+    (u.uRotA!.value as Matrix3).copy(u.uRotB!.value as Matrix3);
+    u.uPanoB!.value = this.blank;
+    this.slotIds.A = this.slotIds.B;
+    this.slotIds.B = null;
+    this.resetMotion();
     this.requestRender();
+    anim.resolve();
+  }
+
+  /** Advance the running transition; returns true while it needs more frames. */
+  private stepAnimation(now: number): boolean {
+    const anim = this.anim;
+    if (!anim) return false;
+    const t = Math.min(1, (now - anim.start) / anim.duration);
+    if (t >= 1) {
+      this.finishTransition();
+      return false;
+    }
+    const f = anim.opts.transition.frame(t);
+    const u = this.material.uniforms;
+    u.uMix!.value = f.mix;
+    u.uWarp!.value = f.warp ? 1 : 0;
+    const [x, y, z] = anim.opts.offset;
+    (u.uCam!.value as Vector3).set(x * f.travel, y * f.travel, z * f.travel);
+    anim.opts.onProgress?.(f.travel);
+    return true;
   }
 
   setLinks(links: PanoLink[], onWalk: (link: PanoLink) => void): void {
-    this.walk = onWalk;
     this.arrows.set(links, onWalk);
     this.requestRender();
+  }
+
+  /** The link most nearly ahead of (or behind) the current view, if any. */
+  pickLink(backwards: boolean): PanoLink | null {
+    return this.arrows.pick(this.view.yaw, backwards);
+  }
+
+  /** Walk keys (↑/W, ↓/S). `repeat` is true for auto-repeat while the key is held. */
+  onStep(handler: (backwards: boolean, repeat: boolean) => void, release: () => void): void {
+    this.stepHandler = handler;
+    this.stepRelease = release;
   }
 
   getView(): ViewState {
@@ -145,6 +397,9 @@ export class PanoViewer {
   }
 
   private render(): void {
+    const animating = this.stepAnimation(performance.now());
+    const uploading = this.stepUpload();
+    if (animating || uploading) this.requestRender();
     this.camera.fov = this.view.fov;
     this.camera.rotation.set(this.view.pitch * DEG, -this.view.yaw * DEG, 0);
     this.camera.updateProjectionMatrix();
@@ -207,6 +462,9 @@ export class PanoViewer {
       },
       { passive: false },
     );
+    on('keyup', (e) => {
+      if (PanoViewer.STEP_KEYS.has(e.key)) this.stepRelease?.();
+    });
     on('keydown', (e) => {
       const step = e.shiftKey ? 15 : 5;
       switch (e.key) {
@@ -221,11 +479,9 @@ export class PanoViewer {
         case 'ArrowUp':
         case 'w':
         case 'ArrowDown':
-        case 's': {
-          const link = this.arrows.pick(this.view.yaw, e.key === 'ArrowDown' || e.key === 's');
-          if (link) this.walk?.(link);
+        case 's':
+          this.stepHandler?.(e.key === 'ArrowDown' || e.key === 's', e.repeat);
           break;
-        }
         case '+':
         case '=':
           this.setView({ fov: this.view.fov / 1.15 });
@@ -240,8 +496,11 @@ export class PanoViewer {
     });
   }
 
+  private static readonly STEP_KEYS = new Set(['ArrowUp', 'w', 'ArrowDown', 's']);
+
   dispose(): void {
     cancelAnimationFrame(this.frame);
+    this.cancelUpload();
     for (const fn of this.cleanup) fn();
     this.renderer.dispose();
     this.material.dispose();

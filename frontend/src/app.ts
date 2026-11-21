@@ -1,7 +1,7 @@
 import { fetchHealth } from './backend/client';
 import { loadConfig } from './core/config';
 import { MissingTokenError, NoImageryError } from './core/errors';
-import type { LatLng } from './core/geo';
+import { toEnu, type LatLng } from './core/geo';
 import { isAbortError } from './core/http';
 import { Store } from './core/state';
 import type { PanoMetadata, SourceName } from './core/types';
@@ -16,6 +16,8 @@ import { InfoPanel } from './ui/infoPanel';
 import { showSetupBanner } from './ui/setupBanner';
 import { toast } from './ui/toasts';
 import { Toolbar } from './ui/toolbar';
+import { crossfadeTransition } from './transitions/crossfade';
+import { walkTransition } from './transitions/walk';
 import { PanoViewer } from './viewer/PanoViewer';
 
 interface AppState {
@@ -32,6 +34,28 @@ interface HashState {
 }
 
 const HEALTH_POLL_MS = 15_000;
+/** Neighbours further apart than this are a teleport (crossfade), not a walk. */
+const MAX_WALK_M = 35;
+/** Pause on a pano before fetching its full-resolution image. */
+const FULL_RES_DELAY_MS = 250;
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t);
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+  });
+}
+
+function lerpLatLng(a: LatLng, b: LatLng, f: number): LatLng {
+  return { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
+}
 
 function el<T extends HTMLElement>(selector: string): T {
   const node = document.querySelector<T>(selector);
@@ -122,13 +146,50 @@ export async function startApp(): Promise<void> {
     toast(describeError(err));
   }
 
-  async function loadPano(source: PanoSource, panoId: string, view?: HashState): Promise<void> {
+  // ---------- walking ----------
+  // A step is "busy" from its start until the new pano's arrows are shown. Step keys pressed
+  // meanwhile are queued, so holding ↑ walks continuously instead of cutting steps short.
+  let stepping = false;
+  let pendingStep: { backwards: boolean; fromRepeat: boolean } | null = null;
+
+  viewer.onStep(
+    (backwards, repeat) => {
+      if (stepping) {
+        pendingStep = { backwards, fromRepeat: repeat };
+        return;
+      }
+      const link = viewer.pickLink(backwards);
+      if (link) void walkTo(link.panoId);
+    },
+    // Key released: drop steps queued by auto-repeat (a single tap still goes through).
+    () => {
+      if (pendingStep?.fromRepeat) pendingStep = null;
+    },
+  );
+
+  function walkTo(panoId: string): Promise<void> {
+    return loadPano(sources[store.get().source], panoId, { walk: true });
+  }
+
+  function continuePendingStep(): void {
+    const step = pendingStep;
+    pendingStep = null;
+    const link = step ? viewer.pickLink(step.backwards) : null;
+    if (link) void walkTo(link.panoId);
+  }
+
+  async function loadPano(
+    source: PanoSource,
+    panoId: string,
+    opts: { view?: HashState; walk?: boolean } = {},
+  ): Promise<void> {
     loadCtl?.abort();
     const ctl = new AbortController();
     loadCtl = ctl;
     const { signal } = ctl;
-    const first = !store.get().current;
-    if (!first) info.setStage('loading');
+    const prev = store.get().current;
+    stepping = !!opts.walk;
+    if (prev) info.setStage('loading');
     try {
       const meta = await source.getMetadata(panoId, signal);
       const size = source.hasPreview ? 'preview' : 'full';
@@ -139,30 +200,53 @@ export async function startApp(): Promise<void> {
       });
       if (signal.aborted) return preview.close();
 
-      viewer.setPano(preview, meta);
       viewer.setLinks([], () => undefined);
-      // Links can need a neighbourhood query: fetch them without delaying the image.
-      source
-        .getLinks(panoId, signal)
-        .then((links) => {
+      let arrived: Promise<void>;
+      if (!prev) {
+        viewer.showPano(panoId, preview, meta);
+        map.setPosition(meta);
+        arrived = Promise.resolve();
+      } else {
+        const e = toEnu(prev, meta);
+        const walking = !!opts.walk && Math.hypot(e.x, e.y) <= MAX_WALK_M;
+        // Viewer world frame: x east, z south.
+        arrived = viewer.transitionTo(panoId, preview, meta, {
+          transition: walking ? walkTransition : crossfadeTransition,
+          offset: walking ? [e.x, 0, -e.y] : [0, 0, 0],
+          onProgress: walking ? (f) => map.setMarker(lerpLatLng(prev, meta, f)) : undefined,
+        });
+        if (!walking) map.setPosition(meta);
+        void arrived.then(() => {
+          if (!signal.aborted) map.setPosition(meta);
+        });
+      }
+
+      // Links can need a neighbourhood query: fetch them without delaying the image, and
+      // show the arrows once we have arrived.
+      Promise.all([source.getLinks(panoId, signal), arrived])
+        .then(([links]) => {
           if (signal.aborted) return;
-          viewer.setLinks(links, (link) => void loadPano(source, link.panoId));
+          viewer.setLinks(links, (link) => void walkTo(link.panoId));
           store.set({ current: { ...meta, links } });
-          // Warm the neighbours (metadata is already cached from the area query).
           if (source.hasPreview) {
+            // Warm the neighbours (metadata is already cached from the area query).
             for (const link of links) {
               source.getEquirectBlob(link.panoId, { size: 'preview' }).catch(() => undefined);
             }
           }
+          stepping = false;
+          continuePendingStep();
         })
         .catch((err: unknown) => {
+          stepping = false;
           if (!isAbortError(err) && !signal.aborted) handleError(err);
         });
+
       // First pano: look along the capture direction (or the restored view). Walking keeps world yaw.
-      if (view)
-        viewer.setView({ yaw: view.yaw ?? meta.heading, pitch: view.pitch ?? 0, fov: view.fov });
-      else if (first) viewer.setView({ yaw: meta.heading, pitch: 0 });
-      map.setPosition(meta);
+      if (opts.view) {
+        const v = opts.view;
+        viewer.setView({ yaw: v.yaw ?? meta.heading, pitch: v.pitch ?? 0, fov: v.fov });
+      } else if (!prev) viewer.setView({ yaw: meta.heading, pitch: 0 });
       if (store.get().current?.panoId !== meta.panoId) store.set({ current: meta });
       info.show(meta, source.hasPreview ? 'preview' : 'full');
       renderAttribution(footer, meta);
@@ -170,17 +254,22 @@ export async function startApp(): Promise<void> {
       writeHash();
 
       if (source.hasPreview) {
+        // Sharpen only once we stand still: uploading an 8K texture mid-step would stutter,
+        // and while walking continuously the next step aborts this before it downloads.
+        await arrived;
+        await sleep(FULL_RES_DELAY_MS, signal);
         const full = await source.getEquirect(panoId, {
           size: 'full',
           signal,
           maxWidth: viewer.maxTextureWidth,
         });
         if (signal.aborted) return full.close();
-        viewer.setPano(full, meta);
+        viewer.updateTexture(panoId, full);
         info.setStage('full');
       }
     } catch (err) {
       if (isAbortError(err) || signal.aborted) return;
+      stepping = false;
       info.setStage('error');
       handleError(err);
     }
@@ -306,7 +395,7 @@ export async function startApp(): Promise<void> {
   toolbar.setSource(startSource);
   map.showSource(startSource);
 
-  if (hash.pano) await loadPano(sources[startSource], hash.pano, hash);
+  if (hash.pano) await loadPano(sources[startSource], hash.pano, { view: hash });
   else if (startSource === 'mapillary') await loadNear(config.start, 60);
   else {
     const ref = await local.findNearest(config.start.lat, config.start.lng, Infinity);

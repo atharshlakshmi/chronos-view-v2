@@ -119,3 +119,42 @@ export function equirectUvRot(d: Vec3, m: Mat3): [number, number] {
   const u = lon / (2 * Math.PI) + 0.5;
   return [u >= 1 ? u - 1 : u, 0.5 - lat / Math.PI];
 }
+
+/**
+ * Stand-in scene used while walking between panos (no real depth until Stage 4): a ground
+ * plane `cameraHeight` below each pano centre and a vertical cylinder of "facades" of
+ * `radius`, open above `capHeight` (sky stays at infinity).
+ */
+export interface ProxyScene {
+  cameraHeight: number;
+  radius: number;
+  capHeight: number;
+}
+
+export const DEFAULT_PROXY: ProxyScene = { cameraHeight: 2.2, radius: 12, capHeight: 14 };
+
+/**
+ * Direction from pano centre `p` to where the ray (ro, rd) hits the proxy scene; sampling the
+ * pano along it re-projects the image as seen from `ro`. When ro === p it is parallel to rd,
+ * so a pano is exact at its own position. GLSL mirror: proxyDir() in panoShader.ts.
+ */
+export function proxyDirection(ro: Vec3, rd: Vec3, p: Vec3, s: ProxyScene = DEFAULT_PROXY): Vec3 {
+  const o: Vec3 = [ro[0] - p[0], ro[1] - p[1], ro[2] - p[2]];
+  let t = Infinity;
+  if (rd[1] < -1e-6) {
+    const tg = (-s.cameraHeight - o[1]) / rd[1];
+    if (tg > 0) t = tg;
+  }
+  const a = rd[0] * rd[0] + rd[2] * rd[2];
+  if (a > 1e-9) {
+    const b = o[0] * rd[0] + o[2] * rd[2];
+    const c = o[0] * o[0] + o[2] * o[2] - s.radius * s.radius;
+    const disc = b * b - a * c;
+    if (disc >= 0) {
+      const tc = (-b + Math.sqrt(disc)) / a;
+      if (tc > 0 && tc < t) t = o[1] + tc * rd[1] <= s.capHeight ? tc : Infinity;
+    }
+  }
+  if (!Number.isFinite(t)) return rd;
+  return [o[0] + t * rd[0], o[1] + t * rd[1], o[2] + t * rd[2]];
+}

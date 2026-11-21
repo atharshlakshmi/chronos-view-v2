@@ -148,13 +148,18 @@ export class MapView {
     (this.map.getSource('local-panos') as GeoJSONSource | undefined)?.setData(toGeoJson(points));
   }
 
-  /** Move the marker; recentre only if the pano left the visible area. */
-  setPosition(p: LatLng): void {
+  /** Move the marker only (cheap; called every frame while walking). */
+  setMarker(p: LatLng): void {
     this.marker.setLngLat([p.lng, p.lat]);
     if (!this.hasPano) {
       this.marker.addTo(this.map);
       this.hasPano = true;
     }
+  }
+
+  /** Move the marker; recentre only if the pano left the visible area. */
+  setPosition(p: LatLng): void {
+    this.setMarker(p);
     if (!this.map.getBounds().contains([p.lng, p.lat])) {
       this.map.easeTo({ center: [p.lng, p.lat], duration: 600 });
     }

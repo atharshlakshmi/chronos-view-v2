@@ -1,7 +1,11 @@
 /**
  * Equirect sphere shader. Samples by *world* direction through each pano's own rotation
- * (uRotA/uRotB = viewMath.panoRotation), so tilted captures are levelled and two panos
- * (Stage 2 year blending) stay aligned. GLSL mirror of viewMath.equirectUvRot().
+ * (uRotA/uRotB = viewMath.panoRotation), so tilted captures are levelled and two panos stay
+ * aligned. GLSL mirror of viewMath.equirectUvRot() and viewMath.proxyDirection().
+ *
+ * Walking: the camera sits at uCam (metres, viewer world frame) while panos A and B sit at
+ * uPosA/uPosB. With uWarp on, each pano is re-projected via the proxy scene (ground plane +
+ * facade cylinder), giving ground parallax as the camera moves; Stage 4 swaps in real depth.
  *
  * three.js compiles ShaderMaterial as GLSL ES 3.00, so textureGrad is available. We pass
  * gradients from a seam-free copy of u to avoid the 1-px mip-level seam where u wraps.
@@ -20,12 +24,39 @@ uniform sampler2D uPanoB;
 uniform mat3 uRotA; // viewer world -> camera (x right, y down, z forward)
 uniform mat3 uRotB;
 uniform float uMix;
+uniform float uWarp;  // 0 = plain directional sampling, 1 = proxy re-projection
+uniform vec3 uCam;    // camera position
+uniform vec3 uPosA;   // pano centres
+uniform vec3 uPosB;
+uniform vec3 uProxy;  // (cameraHeight, radius, capHeight)
 varying vec3 vDir;
 
 const float PI = 3.141592653589793;
+const float INF = 1e9;
 
-vec4 samplePano(sampler2D tex, mat3 rot, vec3 dir) {
-  vec3 c = normalize(rot * dir);
+vec3 proxyDir(vec3 ro, vec3 rd, vec3 p) {
+  vec3 o = ro - p;
+  float t = INF;
+  if (rd.y < -1e-6) {
+    float tg = (-uProxy.x - o.y) / rd.y;
+    if (tg > 0.0) t = tg;
+  }
+  float a = dot(rd.xz, rd.xz);
+  if (a > 1e-9) {
+    float b = dot(o.xz, rd.xz);
+    float c = dot(o.xz, o.xz) - uProxy.y * uProxy.y;
+    float disc = b * b - a * c;
+    if (disc >= 0.0) {
+      float tc = (-b + sqrt(disc)) / a;
+      if (tc > 0.0 && tc < t) t = (o.y + tc * rd.y <= uProxy.z) ? tc : INF;
+    }
+  }
+  return t >= INF ? rd : o + t * rd;
+}
+
+vec4 samplePano(sampler2D tex, mat3 rot, vec3 pos, vec3 dir) {
+  vec3 d = uWarp > 0.5 ? proxyDir(uCam, dir, pos) : dir;
+  vec3 c = normalize(rot * d);
   float lon = atan(c.x, c.z);
   float lat = -asin(clamp(c.y, -1.0, 1.0));
   float u = fract(lon / (2.0 * PI) + 0.5);
@@ -40,9 +71,9 @@ vec4 samplePano(sampler2D tex, mat3 rot, vec3 dir) {
 
 void main() {
   vec3 dir = normalize(vDir);
-  vec4 a = samplePano(uPanoA, uRotA, dir);
+  vec4 a = samplePano(uPanoA, uRotA, uPosA, dir);
   vec4 color = a;
-  if (uMix > 0.0) color = mix(a, samplePano(uPanoB, uRotB, dir), uMix);
+  if (uMix > 0.0) color = mix(a, samplePano(uPanoB, uRotB, uPosB, dir), uMix);
   gl_FragColor = color;
   #include <colorspace_fragment>
 }
