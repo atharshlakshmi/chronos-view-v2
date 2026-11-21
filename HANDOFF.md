@@ -4,7 +4,7 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
 
 ## Current state
 
-- **Stage:** Stage 0 complete, **waiting for approval** (then tag `stage-0` and start Stage 1).
+- **Stage:** Stage 0 **approved** and tagged `stage-0`. Next: Stage 1.
 - **Last updated:** 2026-11-20
 - **What exists:**
   - `frontend/`: Vite 8 + TS 6 (strict) + three.js r187. It has a two-pane placeholder page, `core/{config,errors,geo,types}.ts`, `backend/client.ts` (health check, fails soft), ESLint, Prettier and Vitest (14 tests).
@@ -18,7 +18,7 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
 
 | Stage | Status | Tag |
 |---|---|---|
-| 0 Scaffold + coverage spike | done, awaiting approval | – |
+| 0 Scaffold + coverage spike | approved | `stage-0` |
 | 1 Foundation | not started | – |
 | 2 Time travel | not started | – |
 | 3 Weather + sun | not started | – |
@@ -70,5 +70,5 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
 
 ## Next steps
 
-1. Owner runs the manual test above and approves Stage 0, then commit and tag `stage-0`.
+1. Push to GitHub (`chronos-view-v2`) once the remote exists.
 2. Stage 1: MapLibre and the coverage layer, the three.js pano viewer, `MapillaryPanoSource` (Graph API string IDs!), nav arrows, `LocalPanoSource` and export, and the error states.
