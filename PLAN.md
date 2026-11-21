@@ -1,4 +1,4 @@
-# Chronos-View: Implementation Plan
+# chronos-view-v2: Implementation Plan
 
 > Status: **v3, waiting for approval to start Stage 0.** We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
 >

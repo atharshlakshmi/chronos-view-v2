@@ -6,7 +6,7 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
 
 - **Stage:** planning done (PLAN.md v3); **waiting for approval to start Stage 0.**
 - **Last updated:** 2026-11-20
-- **What exists:** `PLAN.md`, `CLAUDE.md`, `HANDOFF.md`, `.gitignore`, an empty `.venv` (Python 3.12.5). No app code yet.
+- **What exists:** `PLAN.md`, `CLAUDE.md`, `HANDOFF.md`, `.gitignore`, `.env.example`, an empty `.venv` (Python 3.12.5). No app code yet. Repo folder: `~/Downloads/chronos-view-v2` (no GitHub remote yet).
 
 ## Stage status
 
@@ -43,6 +43,7 @@ None yet.
 | 2026-11-20 | No ethics approval needed for the user study | Owner confirmed |
 | 2026-11-20 | Single work track; staged hand-offs via CLAUDE.md + HANDOFF.md | Any teammate can pick up a stage |
 | 2026-11-20 | Python 3.12 venv at repo root `.venv`; Node 22 | Available on the dev machine |
+| 2026-11-20 | Repo renamed to `chronos-view-v2` (folder + future GitHub repo) | Owner already has a repo called `Chronos-View` |
 
 ## Next steps
 

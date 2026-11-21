@@ -1,10 +1,10 @@
-# CLAUDE.md: Chronos-View project context
+# CLAUDE.md: chronos-view-v2 project context
 
 Read this first, then [HANDOFF.md](HANDOFF.md) for current status, then [PLAN.md](PLAN.md) for the roadmap.
 
 ## What this is
 
-Chronos-View is a course project: a time-travelling, weather-aware, restylable street explorer. It shows a 2D map next to our own three.js 360° panorama viewer. Users can jump between capture years at the same spot, see the real weather and sun for the capture time, apply ML relighting and art styles, and walk with smooth depth-warped transitions.
+Chronos-View (repo: `chronos-view-v2`, the free Mapillary-based version; a separate older repo is named `Chronos-View`) is a course project: a time-travelling, weather-aware, restylable street explorer. It shows a 2D map next to our own three.js 360° panorama viewer. Users can jump between capture years at the same spot, see the real weather and sun for the capture time, apply ML relighting and art styles, and walk with smooth depth-warped transitions.
 
 ## Hard rules
 
