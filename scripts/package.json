@@ -1,0 +1,14 @@
+{
+  "name": "chronos-view-scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "spike": "tsx coverage_spike.ts"
+  },
+  "devDependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
+    "@types/node": "^26.6.6",
+    "pbf": "^5.2.0",
+    "tsx": "^4.23.15"
+  }
+}
