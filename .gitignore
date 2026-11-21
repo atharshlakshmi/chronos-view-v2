@@ -1,0 +1,36 @@
+# secrets
+.env
+.env.local
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# node
+node_modules/
+dist/
+
+# data (keep routes; everything else is regenerable cache)
+data/*
+!data/routes/
+data/routes/*
+!data/routes/*.json
+
+# models / large artifacts
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+models/
+
+# os / editors
+.DS_Store
+.vscode/
+.idea/
+
+# claude local settings
+.claude/settings.local.json

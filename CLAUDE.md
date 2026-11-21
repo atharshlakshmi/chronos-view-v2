@@ -1,0 +1,74 @@
+# CLAUDE.md: Chronos-View project context
+
+Read this first, then [HANDOFF.md](HANDOFF.md) for current status, then [PLAN.md](PLAN.md) for the roadmap.
+
+## What this is
+
+Chronos-View is a course project: a time-travelling, weather-aware, restylable street explorer. It shows a 2D map next to our own three.js 360° panorama viewer. Users can jump between capture years at the same spot, see the real weather and sun for the capture time, apply ML relighting and art styles, and walk with smooth depth-warped transitions.
+
+## Hard rules
+
+- **Free only.** No paid APIs and no services that need a credit card. Imagery comes from **Mapillary** (CC-BY-SA 4.0), the map from **MapLibre + OpenFreeMap**, and weather from **Open-Meteo**. Google Maps Platform is out of scope.
+- **Always show attribution** (Mapillary creator + licence, OSM/OpenFreeMap) and keep it in each pano's `meta.json`.
+- **Secrets only in `.env`** (gitignored); keep `.env.example` in sync. Never hard-code tokens.
+- **The frontend must never block on the backend.** Backend features fail soft (disabled with an explanation); everything else keeps working when it's offline.
+- **GPU/ML work lives only in `backend/`.** Default device is Apple Silicon `mps`; code must also run on `cuda`/`cpu`.
+- **Work one stage at a time** (see PLAN.md). At the end of a stage, stop, run it, write manual test steps, and wait for approval.
+
+## Repo map (target layout; check HANDOFF.md for what exists yet)
+
+```
+frontend/            Vite + TypeScript + three.js (plain TS, no UI framework)
+  src/map/           MapLibre map, Mapillary coverage layer
+  src/viewer/        three.js pano viewer, shaders, effects
+  src/sources/       PanoSource interface + MapillaryPanoSource, LocalPanoSource
+  src/transitions/   Transition interface + crossfade, depth-warp
+  src/weather/       Open-Meteo, suncalc, effects state
+  src/ui/            panels, slider, prompt box, toasts
+  src/backend/       FastAPI client (fails soft)
+  src/core/          state, types, coordinate maths, errors, config
+backend/             Python 3.12 + FastAPI
+  api/               routes, job queue, cache
+  pipeline/          depth, stylize, relight, consistency, segmentation
+  eval/              metrics, eval runner, study aggregation
+  scripts/           precompute route, video export
+data/                gitignored except data/routes/
+  panos/<panoId>/    equirect.jpg, meta.json, depth.png, looks/
+scripts/             one-off tools (e.g. coverage spike)
+notebooks/           optional Colab notebooks
+```
+
+## Commands
+
+> Fill these in as stages land. Keep them accurate.
+
+```bash
+# Python env (repo-root venv, Python 3.12)
+source .venv/bin/activate
+# pip install -r backend/requirements.txt          # from Stage 0
+
+# Frontend                                          # from Stage 0
+# cd frontend && npm install && npm run dev
+# npm test
+
+# Backend                                           # from Stage 0
+# uvicorn backend.api.main:app --reload --port 8000
+# pytest backend
+```
+
+## Conventions
+
+- **Coordinates:** local ENU metres; yaw 0 = north, clockwise positive. Equirect column `u` maps to yaw `heading + (u − 0.5)·360°`. suncalc azimuth converts with `bearing = azimuth_deg + 180`. All of this lives in `frontend/src/core/geo.ts` (and the Python mirror `backend/pipeline/geo.py`) with unit tests. Don't re-derive it elsewhere.
+- **Errors:** use the typed errors in `frontend/src/core/errors.ts` (`MissingTokenError`, `NoImageryError`, `RateLimitError`, `BackendOfflineError`, `NetworkError`); the UI maps them to messages.
+- **Extension points:** add image sources by implementing `PanoSource`, and transitions by implementing `Transition`. Don't special-case them in the viewer.
+- **Cache keys:** `sha1(image bytes, op, params, model version)`; results go in `data/panos/<id>/looks/`.
+- **Code style:** small modules; brief comments only where something is non-obvious (maths, API quirks, licensing). TS strict mode; Python type hints.
+- **Git:** small commits on `main`; tag `stage-N` when a stage is approved.
+
+## End-of-stage ritual
+
+1. Tick the completed tasks in PLAN.md.
+2. Update HANDOFF.md: status, manual test steps, known issues, decisions, next steps.
+3. Update this file's Commands/Conventions if anything changed.
+4. Update README.md.
+5. Commit, and tag `stage-N` after approval.
