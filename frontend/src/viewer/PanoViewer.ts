@@ -29,8 +29,8 @@ import {
   FOV_MIN,
   PITCH_LIMIT,
   clamp,
+  correctedPanoRotation,
   horizontalFov,
-  panoRotation,
   type Vec3,
 } from './viewMath';
 
@@ -43,7 +43,8 @@ const DIRECT_UPLOAD_MAX_WIDTH = 2048;
 const UPLOAD_BYTES_PER_FRAME = 4 * 1024 * 1024;
 
 type Slot = 'A' | 'B';
-type PanoPose = Pick<PanoMetadata, 'heading' | 'pose'>;
+/** Orientation of a pano; yawOffsetDeg is the Stage 2 year-alignment correction. */
+export type PanoPose = Pick<PanoMetadata, 'heading' | 'pose'> & { yawOffsetDeg?: number };
 
 export interface TransitionOptions {
   transition: Transition;
@@ -84,6 +85,9 @@ export class PanoViewer {
   private stepHandler: ((backwards: boolean, repeat: boolean) => void) | null = null;
   private stepRelease: (() => void) | null = null;
   private readonly slotIds: Record<Slot, string | null> = { A: null, B: null };
+  private readonly slotPoses: Record<Slot, PanoPose | null> = { A: null, B: null };
+  private comparing = false;
+  private compareMix = 0.5;
   private readonly blank: DataTexture;
   private anim: Animation | null = null;
   private upload: UploadJob | null = null;
@@ -113,6 +117,8 @@ export class PanoViewer {
         uCam: { value: new Vector3() },
         uPosA: { value: new Vector3() },
         uPosB: { value: new Vector3() },
+        uSplit: { value: -1 },
+        uResolution: { value: new Vector2(1, 1) },
         uProxy: {
           value: new Vector3(
             DEFAULT_PROXY.cameraHeight,
@@ -145,6 +151,7 @@ export class PanoViewer {
 
   /** Show a pano immediately (first load). The viewer takes ownership of the bitmap. */
   showPano(panoId: string, bitmap: ImageBitmap, meta: PanoPose): void {
+    this.clearCompare();
     this.finishTransition();
     this.setSlot('A', panoId, bitmap, meta);
     this.clearSlot('B');
@@ -162,6 +169,7 @@ export class PanoViewer {
     meta: PanoPose,
     opts: TransitionOptions,
   ): Promise<void> {
+    this.clearCompare();
     this.finishTransition();
     if (!this.slotIds.A) {
       this.showPano(panoId, bitmap, meta);
@@ -295,8 +303,63 @@ export class PanoViewer {
     const u = this.material.uniforms;
     this.disposeTexture(u[`uPano${slot}`]!.value as Texture);
     u[`uPano${slot}`]!.value = this.makeTexture(bitmap);
-    (u[`uRot${slot}`]!.value as Matrix3).set(...panoRotation(meta.heading, meta.pose?.rotation));
     this.slotIds[slot] = panoId;
+    this.slotPoses[slot] = { ...meta };
+    this.applyRotation(slot);
+  }
+
+  private applyRotation(slot: Slot): void {
+    const pose = this.slotPoses[slot];
+    if (!pose) return;
+    const m = correctedPanoRotation(pose.heading, pose.pose?.rotation, pose.yawOffsetDeg);
+    (this.material.uniforms[`uRot${slot}`]!.value as Matrix3).set(...m);
+    this.requestRender();
+  }
+
+  /** Change the yaw correction of a pano on screen (e.g. a manual nudge while comparing). */
+  setYawOffset(panoId: string, deg: number): void {
+    const slot = this.slotOf(panoId);
+    const pose = slot ? this.slotPoses[slot] : null;
+    if (!slot || !pose) return;
+    pose.yawOffsetDeg = deg;
+    this.applyRotation(slot);
+  }
+
+  // ---------- compare (Stage 2: two years at one spot) ----------
+
+  get isComparing(): boolean {
+    return this.comparing;
+  }
+
+  /** Show a second pano in slot B, blended (setCompareMix) or wiped (setWipe) against A. */
+  setCompare(panoId: string, bitmap: ImageBitmap, meta: PanoPose): void {
+    this.finishTransition();
+    this.setSlot('B', panoId, bitmap, meta);
+    this.resetMotion();
+    this.comparing = true;
+    this.material.uniforms.uMix!.value = this.compareMix;
+    this.requestRender();
+  }
+
+  setCompareMix(mix: number): void {
+    this.compareMix = clamp(mix, 0, 1);
+    if (this.comparing) this.material.uniforms.uMix!.value = this.compareMix;
+    this.requestRender();
+  }
+
+  /** Wipe split as a fraction of the viewer width (A left, B right), or null to blend. */
+  setWipe(split: number | null): void {
+    this.material.uniforms.uSplit!.value = split === null ? -1 : clamp(split, 0, 1);
+    this.requestRender();
+  }
+
+  clearCompare(): void {
+    if (!this.comparing) return;
+    this.comparing = false;
+    this.clearSlot('B');
+    this.material.uniforms.uMix!.value = 0;
+    this.material.uniforms.uSplit!.value = -1;
+    this.requestRender();
   }
 
   private clearSlot(slot: Slot): void {
@@ -304,6 +367,7 @@ export class PanoViewer {
     this.disposeTexture(u.value as Texture);
     u.value = this.blank;
     this.slotIds[slot] = null;
+    this.slotPoses[slot] = null;
   }
 
   private resetMotion(): void {
@@ -328,6 +392,8 @@ export class PanoViewer {
     u.uPanoB!.value = this.blank;
     this.slotIds.A = this.slotIds.B;
     this.slotIds.B = null;
+    this.slotPoses.A = this.slotPoses.B;
+    this.slotPoses.B = null;
     this.resetMotion();
     this.requestRender();
     anim.resolve();
@@ -413,6 +479,7 @@ export class PanoViewer {
     const { clientWidth: w, clientHeight: h } = this.container;
     if (!w || !h) return;
     this.renderer.setSize(w, h);
+    this.renderer.getDrawingBufferSize(this.material.uniforms.uResolution!.value as Vector2);
     this.camera.aspect = w / h;
     this.setView({});
   }

@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { directionFor, proxyDirection, type Vec3 } from '../viewer/viewMath';
 import { crossfadeTransition } from './crossfade';
 import { walkTransition } from './walk';
+import { yearSwitchTransition } from './yearSwitch';
 
 describe('transitions', () => {
-  for (const tr of [walkTransition, crossfadeTransition]) {
+  for (const tr of [walkTransition, crossfadeTransition, yearSwitchTransition]) {
     it(`${tr.name}: exact endpoints, monotonic`, () => {
       expect(tr.frame(0)).toMatchObject({ mix: 0, travel: 0 });
       expect(tr.frame(1).mix).toBeCloseTo(1, 9);

@@ -29,6 +29,8 @@ uniform vec3 uCam;    // camera position
 uniform vec3 uPosA;   // pano centres
 uniform vec3 uPosB;
 uniform vec3 uProxy;  // (cameraHeight, radius, capHeight)
+uniform float uSplit; // wipe: A left of this screen fraction, B right; < 0 = off (blend by uMix)
+uniform vec2 uResolution;
 varying vec3 vDir;
 
 const float PI = 3.141592653589793;
@@ -73,7 +75,13 @@ void main() {
   vec3 dir = normalize(vDir);
   vec4 a = samplePano(uPanoA, uRotA, uPosA, dir);
   vec4 color = a;
-  if (uMix > 0.0) color = mix(a, samplePano(uPanoB, uRotB, uPosB, dir), uMix);
+  // Both branches are uniform, so the derivatives inside samplePano stay well defined.
+  if (uSplit >= 0.0) {
+    vec4 b = samplePano(uPanoB, uRotB, uPosB, dir);
+    color = gl_FragCoord.x / uResolution.x < uSplit ? a : b;
+  } else if (uMix > 0.0) {
+    color = mix(a, samplePano(uPanoB, uRotB, uPosB, dir), uMix);
+  }
   gl_FragColor = color;
   #include <colorspace_fragment>
 }
