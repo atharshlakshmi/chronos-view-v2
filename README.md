@@ -2,7 +2,7 @@
 
 A time-travelling, weather-aware, restylable street explorer: a 2D map next to our own three.js 360° panorama viewer, built on free services only (Mapillary, MapLibre + OpenFreeMap, Open-Meteo).
 
-Status: **Stage 0** (scaffold and coverage spike). See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
+Status: **Stage 1** (map + 360° viewer + walking + export). See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
 
 ## Requirements
 
@@ -46,7 +46,15 @@ npm run lint       # ESLint
 npm run build      # typecheck + production build
 ```
 
-The page shows the map pane (left) and the viewer pane (right). The viewer pane has a backend status line, which says *offline* when the backend isn't running. The frontend never waits on the backend.
+### Using the app
+
+- **Map (left):** green lines are Mapillary 360° coverage. Click near one to load the nearest pano. The green cone shows where you're looking.
+- **Viewer (right):** drag to look around, scroll to zoom. Keys (click the viewer first): ←/→ or A/D to turn, ↑/W and ↓/S to walk, +/− to zoom.
+- **Walk:** click the arrows on the ground.
+- **Export:** saves the current pano (original JPEG + `meta.json` with attribution) to `data/panos/<id>/`.
+- **Source → Local:** browse exported panos offline (amber dots on the map).
+- The URL keeps the current pano and view, so a reload or a shared link reopens the same spot.
+- **Backend badge:** shows whether the FastAPI backend is reachable. ML features arrive from Stage 4; the app works fully without it.
 
 ## 5. Coverage spike (Stage 0 tool)
 

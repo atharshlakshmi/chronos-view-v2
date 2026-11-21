@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> Status: **v3. Stage 0 approved (`stage-0`); Stage 1 next.** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
+> Status: **v3. Stage 0 approved (`stage-0`); Stage 1 done, awaiting approval.** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
 >
 > **Decisions so far** (full log in [HANDOFF.md](HANDOFF.md)):
 > - **Free only.** No paid services, no services that need a card (so no Google Maps Platform).
@@ -133,7 +133,8 @@ flowchart LR
 interface PanoSource {
   readonly name: 'mapillary' | 'local';
   findNearest(lat: number, lng: number, radiusM?: number): Promise<PanoRef | null>;
-  getMetadata(panoId: string): Promise<PanoMetadata>;
+  getMetadata(panoId: string): Promise<PanoMetadata>;   // fast; links may be empty
+  getLinks(panoId: string): Promise<PanoLink[]>;        // added in Stage 1 (needs a neighbourhood query)
   getEquirect(panoId: string, opts?: { size?: 'preview' | 'full'; signal?: AbortSignal }): Promise<ImageBitmap>;
   getHistory?(panoId: string): Promise<HistoricalCapture[]>; // captures near the same spot, any year
 }
@@ -171,7 +172,7 @@ Typed errors: `MissingTokenError`, `NoImageryError`, `RateLimitError`, `BackendO
 ### 1.5 Conventions
 
 - World frame: local ENU metres around the route origin. Yaw 0 = north, clockwise positive.
-- Equirect column `u ∈ [0,1)` maps to yaw `heading + (u − 0.5)·360°`, with `heading = computed_compass_angle`: **verified in Stage 0** (SPIKE_RESULTS.md).
+- Equirect column `u ∈ [0,1)` maps to yaw `heading + (u − 0.5)·360°`, with `heading = computed_compass_angle`: **verified in Stage 0** (SPIKE_RESULTS.md). From Stage 1 the viewer uses the full SfM `computed_rotation` (levels tilted captures); the heading formula is its level-camera special case.
 - suncalc azimuth (from south, westward) converts with `bearing = azimuth_deg + 180`, in one tested helper.
 - Camera height default 2.5 m (configurable).
 - Start location comes from config (`VITE_START_LAT/LNG`), set to the city chosen in Stage 0.
@@ -242,16 +243,16 @@ Every stage's "done when" implicitly includes the **end-of-stage ritual** (§0.2
 **Goal:** Click the map, see the nearest 360° panorama in our three.js viewer, walk between panoramas, and export them.
 
 **Tasks**
-- [ ] `map/`: MapLibre (OpenFreeMap style) at the configured start; Mapillary pano coverage layer; click handler; marker plus heading cone synced with the viewer; attribution
-- [ ] `viewer/`: equirect on an inverted sphere; drag-to-look; scroll for FOV zoom (30–100°); custom `ShaderMaterial` (`uPanoA`, `uPanoB`, `uMix`) from day one
-- [ ] Nav arrows from derived links (sequence prev/next plus nearest-per-sector)
-- [ ] `sources/MapillaryPanoSource`: nearest search, metadata mapping, preview-then-full loading with `AbortSignal`, link builder, caches, rate-limit backoff
-- [ ] `sources/LocalPanoSource`: reads `data/panos/*/meta.json` through a Vite dev-server plugin
-- [ ] Source switcher (Mapillary / Local)
-- [ ] `ui/`: info panel (pano ID, capture date and time, heading, creator); always-visible attribution bar
-- [ ] Export button writes `equirect.jpg` and `meta.json` to `data/panos/<panoId>/` (Vite dev plugin; browser-download fallback); attribution kept in `meta.json`
-- [ ] Error states: missing token (setup banner), no panos nearby (toast plus coverage hint), rate limit, network
-- [ ] Unit tests: haversine, ENU, heading/yaw maths, link builder
+- [x] `map/`: MapLibre (OpenFreeMap style) at the configured start; Mapillary pano coverage layer; click handler; marker plus heading cone synced with the viewer; attribution
+- [x] `viewer/`: equirect on an inverted sphere; drag-to-look; scroll for FOV zoom (30–100°); custom `ShaderMaterial` (`uPanoA`, `uPanoB`, `uMix`) from day one
+- [x] Nav arrows from derived links (sequence prev/next plus nearest-per-sector)
+- [x] `sources/MapillaryPanoSource`: nearest search, metadata mapping, preview-then-full loading with `AbortSignal`, link builder, caches, rate-limit backoff
+- [x] `sources/LocalPanoSource`: reads `data/panos/*/meta.json` through a Vite dev-server plugin
+- [x] Source switcher (Mapillary / Local)
+- [x] `ui/`: info panel (pano ID, capture date and time, heading, creator); always-visible attribution bar
+- [x] Export button writes `equirect.jpg` and `meta.json` to `data/panos/<panoId>/` (Vite dev plugin; browser-download fallback); attribution kept in `meta.json`
+- [x] Error states: missing token (setup banner), no panos nearby (toast plus coverage hint), rate limit, network
+- [x] Unit tests: haversine, ENU, heading/yaw maths, link builder
 
 **Files:** `frontend/src/{map,viewer,sources,ui,core}/*`, `frontend/vite.config.ts`
 **Libraries/APIs:** three.js, `maplibre-gl`, OpenFreeMap, Mapillary Graph API + vector tiles

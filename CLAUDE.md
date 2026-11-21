@@ -19,6 +19,8 @@ Chronos-View (repo: `chronos-view-v2`, the free Mapillary-based version; a separ
 
 ```
 frontend/            Vite + TypeScript + three.js (plain TS, no UI framework)
+  vite-plugins/      dev-server pano store (data/panos read/write for Local + Export)
+  src/app.ts         wires sources, viewer, map and UI
   src/map/           MapLibre map, Mapillary coverage layer
   src/viewer/        three.js pano viewer, shaders, effects
   src/sources/       PanoSource interface + MapillaryPanoSource, LocalPanoSource
@@ -49,8 +51,10 @@ pip install -r backend/requirements.txt
 
 # Frontend (reads the repo-root .env via envDir)
 cd frontend && npm install && npm run dev     # http://localhost:5173
-npm test                                      # Vitest
-npm run lint && npm run build                 # ESLint; tsc + vite build
+npm test                                      # Vitest (src + vite-plugins)
+npm run lint && npm run typecheck             # ESLint; tsc for app and node configs
+npm run build                                 # typecheck + vite build
+VITE_MAPILLARY_TOKEN= npm run dev             # try the no-token state (env overrides .env)
 
 # Backend
 uvicorn backend.api.main:app --reload --port 8000   # /health
@@ -65,6 +69,8 @@ cd scripts && npm install && npx tsx coverage_spike.ts
 ## Conventions
 
 - **Coordinates:** local ENU metres; yaw 0 = north, clockwise positive. Equirect column `u` maps to yaw `heading + (u − 0.5)·360°`. suncalc azimuth converts with `bearing = azimuth_deg + 180`. All of this lives in `frontend/src/core/geo.ts` (and the Python mirror `backend/pipeline/geo.py`) with unit tests. Don't re-derive it elsewhere.
+- **Pano orientation:** the viewer orients each pano by Mapillary `computed_rotation` (OpenSfM world→camera axis-angle, world = ENU, camera x right / y down / z forward), falling back to a level camera at `heading`. Code: `frontend/src/viewer/viewMath.ts` (`panoRotation`, `equirectUvRot`), mirrored in GLSL in `panoShader.ts`. Viewer world frame: x east, y up, z south.
+- **Sources:** `getMetadata()` must be fast (it gates the first image); `getLinks()` may query the neighbourhood and runs in the background. Keep Graph API bbox queries small (latency grows with result count).
 - **Mapillary IDs are strings.** Vector-tile IDs come back as JS numbers and are corrupted above 2^53; use Graph API IDs for any fetch.
 - **Timestamps:** `captured_at` is sometimes local time labelled as UTC; never trust it blindly for sun/weather (see SPIKE_RESULTS.md).
 - **Errors:** use the typed errors in `frontend/src/core/errors.ts` (`MissingTokenError`, `NoImageryError`, `RateLimitError`, `BackendOfflineError`, `NetworkError`); the UI maps them to messages.
