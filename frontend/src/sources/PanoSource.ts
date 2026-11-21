@@ -1,4 +1,4 @@
-import type { PanoLink, PanoMetadata, PanoRef, SourceName } from '../core/types';
+import type { HistoricalCapture, PanoLink, PanoMetadata, PanoRef, SourceName } from '../core/types';
 
 export interface EquirectOptions {
   size?: 'preview' | 'full';
@@ -32,4 +32,6 @@ export interface PanoSource {
   /** Original encoded bytes (used for export, so nothing is re-encoded). */
   getEquirectBlob(panoId: string, opts?: EquirectOptions): Promise<Blob>;
   getEquirect(panoId: string, opts?: EquirectOptions): Promise<ImageBitmap>;
+  /** Captures of the same spot from other years (closest per year, including this pano). */
+  getHistory?(panoId: string, signal?: AbortSignal): Promise<HistoricalCapture[]>;
 }

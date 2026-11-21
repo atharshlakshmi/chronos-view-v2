@@ -1,7 +1,8 @@
 import { NetworkError, NoImageryError } from '../core/errors';
 import { haversineM } from '../core/geo';
-import type { PanoLink, PanoMetadata, PanoRef } from '../core/types';
+import type { HistoricalCapture, PanoLink, PanoMetadata, PanoRef } from '../core/types';
 import { decodeEquirect } from './decode';
+import { capturesByYear } from './history';
 import { buildLinks, type LinkCandidate } from './links';
 import type { EquirectOptions, PanoSource, SourceAvailability } from './PanoSource';
 
@@ -87,6 +88,14 @@ export class LocalPanoSource implements PanoSource {
 
   async getLinks(panoId: string, signal?: AbortSignal): Promise<PanoLink[]> {
     return (await this.getMetadata(panoId, signal)).links;
+  }
+
+  async getHistory(panoId: string, signal?: AbortSignal): Promise<HistoricalCapture[]> {
+    const all = await this.list(signal);
+    const m = this.metas?.get(panoId);
+    if (!m) throw new NoImageryError(`Pano ${panoId} is not in data/panos/`);
+    const cand = (x: StoredMeta) => ({ ...toCandidate(x), creator: x.creator });
+    return capturesByYear(cand(m), all.map(cand));
   }
 
   async getEquirectBlob(panoId: string, opts: EquirectOptions = {}): Promise<Blob> {

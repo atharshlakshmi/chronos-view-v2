@@ -2,8 +2,9 @@ import { MissingTokenError, NetworkError } from '../core/errors';
 import { bboxAround, haversineM, toEnu, type LatLng } from '../core/geo';
 import { fetchWithRetry, isAbortError, redact } from '../core/http';
 import { Lru } from '../core/lru';
-import type { PanoLink, PanoMetadata, PanoRef } from '../core/types';
+import type { HistoricalCapture, PanoLink, PanoMetadata, PanoRef } from '../core/types';
 import { decodeEquirect } from './decode';
+import { capturesByYear, HISTORY_RADIUS_M } from './history';
 import { buildLinks, type LinkCandidate } from './links';
 import {
   GRAPH_URL,
@@ -147,6 +148,14 @@ export class MapillaryPanoSource implements PanoSource {
     const links = buildLinks(toCandidate(img), around.map(toCandidate));
     this.links.set(panoId, links);
     return links;
+  }
+
+  async getHistory(panoId: string, signal?: AbortSignal): Promise<HistoricalCapture[]> {
+    const img = await this.image(panoId, signal);
+    // The link area (≥ 30 m around p) also covers the history radius, so this is usually free.
+    const around = await this.areaAround(positionOf(img)!, signal);
+    const withCreator = (i: MlyImage) => ({ ...toCandidate(i), creator: i.creator?.username });
+    return capturesByYear(withCreator(img), around.map(withCreator), HISTORY_RADIUS_M);
   }
 
   /** Panos in a cached area that covers p's link radius, or in a new area centred on p. */

@@ -158,3 +158,24 @@ export function proxyDirection(ro: Vec3, rd: Vec3, p: Vec3, s: ProxyScene = DEFA
   if (!Number.isFinite(t)) return rd;
   return [o[0] + t * rd[0], o[1] + t * rd[1], o[2] + t * rd[2]];
 }
+
+/** Rotation about the world up axis that adds `deg` to a direction's compass yaw. */
+export function yawRotation(deg: number): Mat3 {
+  const s = (deg * Math.PI) / 180;
+  const c = Math.cos(s);
+  const n = Math.sin(s);
+  return [c, 0, -n, 0, 1, 0, n, 0, c];
+}
+
+/**
+ * panoRotation plus a yaw correction (Stage 2 year alignment): the pano is sampled as if the
+ * world had turned by `yawOffsetDeg`, i.e. content seen at world yaw ψ + offset shows at ψ.
+ */
+export function correctedPanoRotation(
+  headingDeg: number,
+  rotation: [number, number, number] | undefined,
+  yawOffsetDeg = 0,
+): Mat3 {
+  const m = panoRotation(headingDeg, rotation);
+  return yawOffsetDeg ? mul(m, yawRotation(yawOffsetDeg)) : m;
+}

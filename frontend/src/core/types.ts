@@ -59,3 +59,17 @@ export interface ViewState {
   /** Horizontal field of view, degrees (derived from fov and aspect). */
   hfov: number;
 }
+
+/** One capture year at the current spot (Stage 2 time travel). */
+export interface HistoricalCapture {
+  panoId: string;
+  year: number;
+  capturedAt: string;
+  lat: number;
+  lng: number;
+  /** Distance from the spot's anchor pano, metres. */
+  distanceM: number;
+  sequenceId?: string;
+  creator?: string;
+  isCurrent: boolean;
+}
