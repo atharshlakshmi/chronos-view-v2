@@ -320,8 +320,8 @@ Every stage's "done when" implicitly includes the **end-of-stage ritual** (§0.2
   - [ ] Optional `notebooks/colab_backend.ipynb` (cloudflared tunnel) for heavy batches
 - Frontend
   - [ ] `backend/client.ts`: health polling, online/offline badge, jobs
-  - [ ] `Transition` interface plus registry plus dropdown
-  - [ ] `CrossfadeTransition` (≈400 ms plus a slight FOV dolly)
+  - [ ] `Transition` interface plus registry plus dropdown *(interface done early in Stage 1; registry/dropdown still to do)*
+  - [x] `CrossfadeTransition` *(done early in Stage 1, 380 ms; plus a proxy-scene `walk` transition)*
   - [ ] **`DepthWarpTransition`:** depth-displaced sphere meshes in shared ENU coordinates from Mapillary SfM poses; the camera moves A to B; distance-weighted crossfade; stretched triangles at depth edges masked; falls back to crossfade
   - [ ] Depth-based fog
   - [ ] Optional browser depth (transformers.js + WebGPU) for a backend-free depth-warp

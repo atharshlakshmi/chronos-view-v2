@@ -50,7 +50,7 @@ npm run build      # typecheck + production build
 
 - **Map (left):** green lines are Mapillary 360° coverage. Click near one to load the nearest pano. The green cone shows where you're looking.
 - **Viewer (right):** drag to look around, scroll to zoom. Keys (click the viewer first): ←/→ or A/D to turn, ↑/W and ↓/S to walk, +/− to zoom.
-- **Walk:** click the arrows on the ground.
+- **Walk:** click the arrows on the ground, or hold ↑ to keep walking down the street.
 - **Export:** saves the current pano (original JPEG + `meta.json` with attribution) to `data/panos/<id>/`.
 - **Source → Local:** browse exported panos offline (amber dots on the map).
 - The URL keeps the current pano and view, so a reload or a shared link reopens the same spot.

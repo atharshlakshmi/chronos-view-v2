@@ -11,10 +11,11 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
     - **Map:** MapLibre with the OpenFreeMap dark style, the Mapillary 360° coverage layer, a marker and a heading cone.
     - **Viewer:** three.js 360° viewer (drag, scroll and keyboard), with panos levelled by their Mapillary SfM rotation.
     - **Navigation:** nav arrows built from sequence prev/next plus the best pano per 45° sector.
+    - **Walking transitions:** the camera moves the real SfM distance between panos, which are re-projected onto a proxy scene (ground plane + facade cylinder) and crossfaded, so the ground streams past with parallax. Holding ↑ walks continuously. Map jumps use a short crossfade. The map marker glides along.
     - **Sources:** `MapillaryPanoSource` and `LocalPanoSource` (via a Vite dev plugin), with a source switcher.
     - **Export:** writes to `data/panos/<id>/`.
     - **UI:** info panel, attribution, toasts, setup banner, backend badge, and a URL hash that restores the pano and view on reload.
-    - **Tests:** 51 Vitest tests.
+    - **Tests:** 57 Vitest tests.
   - `backend/`: unchanged since Stage 0 (`/health` only).
   - `scripts/`, `SPIKE_RESULTS.md`, `README.md`: as in Stage 0.
 - **City:** Helsinki, Market Square. The start location is in `.env.example` (and the owner's `.env`).
@@ -47,8 +48,11 @@ Setup: `cd frontend && npm install && npm run dev`, then open http://localhost:5
    The cone on the map rotates and narrows or widens to match.
 3. **Walk:**
    - Click the white arrows on the ground, or press ↑/W (forward) or ↓/S (back) with the viewer focused.
+   - Each step is a smooth 0.5–1.1 s glide: the ground and nearby objects (scooters, lamp posts) slide past with parallax, and the map marker moves along.
+   - **Hold ↑**: you keep walking down the street without pauses between steps, and stop after releasing.
    - Bright arrows follow the capture sequence; dimmer ones are nearby captures (junctions or other sequences).
-   - A step should show the new pano almost instantly (neighbours are prefetched), and the map marker should follow.
+   - About 0.25 s after you stop, the image sharpens to full resolution without any stutter.
+   - Clicking the map elsewhere dissolves to the new pano (no motion).
 4. **Click the map:**
    - On a green line, the nearest pano loads in about 1–2 s.
    - In an empty block, a toast appears: "No 360° panos within N m. Green lines show Mapillary 360° coverage."
@@ -58,13 +62,14 @@ Setup: `cd frontend && npm install && npm run dev`, then open http://localhost:5
 8. **Reload restores:** the URL hash (`#src=…&pano=…&yaw=…&pitch=…&fov=…`) brings back the same pano and view.
 9. **No token:** stop the dev server and run `VITE_MAPILLARY_TOKEN= npm run dev`. A "Mapillary token needed" banner appears with the steps, Mapillary is disabled in the menu, and the app falls back to Local if anything has been exported.
 10. **Backend badge:** "Backend: online (mps)" when uvicorn runs, "Backend: offline" otherwise. Nothing else changes either way.
-11. **Checks:** `npm test` (51 passed), `npm run lint`, and `npm run build`. Backend: `pytest` (9 passed).
+11. **Checks:** `npm test` (57 passed), `npm run lint`, and `npm run build`. Backend: `pytest` (9 passed).
 
 ## Known issues
 
 - **Mapillary `captured_at` is often local time labelled as UTC** (per creator/camera). In the US this lands at night for 30–50% of spot panos; in Helsinki it causes +1–3 h shifts. The info panel shows the raw value as UTC. Stage 3 needs a per-pano correction (stored time vs. stored time minus the local UTC offset, picked by sun/shadow direction), saved in `meta.json`. Details are in SPIKE_RESULTS.md.
 - **Vector-tile image IDs above 2^53 are corrupted** when decoded. The app only *draws* tiles; every fetched ID comes from the Graph API as a string.
 - **"Nearby" arrows can cross into another capture year** (the link builder prefers the closest-in-time capture per direction, but uses another era if that's all there is). Stage 2 adds explicit year control.
+- The walking warp uses a *proxy* scene (flat ground 2.2 m below the camera, facades 12 m away, open sky), not real depth. Objects far from that shape (e.g. a building 40 m away, or a car close by) can smear slightly mid-step; both ends of a step are exact. Stage 4's depth-warp replaces the proxy with real depth.
 - Arrows are hidden when their ground point is off screen (e.g. zoomed in or looking up). Look down or zoom out to see them; ↑/↓ still walk.
 - The demo route's 2026 sequence is bike-mounted, so the cyclist's back is in the nadir. Stage 6 can swap in another year's sequence.
 - Graph API latency grows with result count (about 1 s for a 17 m box, 7 s for 120 m in Market Square), so searches stay small (see decisions).
@@ -97,6 +102,10 @@ Setup: `cd frontend && npm install && npm run dev`, then open http://localhost:5
 | 2026-11-20 | `LocalPanoSource` + Export use a Vite dev-server plugin (`frontend/vite-plugins/panoStore.ts`); without it, Export downloads the files instead | Frontend-only, no backend dependency; ID whitelist; atomic writes; meta must carry attribution |
 | 2026-11-20 | MapLibre worker set explicitly via `setWorkerUrl(…?url)` | MapLibre 6 resolves its worker from `import.meta.url`, which Vite pre-bundling breaks |
 | 2026-11-20 | Basemap: OpenFreeMap `dark` style; its credits come from the tile TileJSON | Matches the dark UI; no duplicate credit |
+| 2026-11-20 | **`Transition` interface plus `walk` and `crossfade` pulled forward from Stage 4** (owner asked for natural walking). `walk` = proxy-scene re-projection while the camera moves the SfM offset; depth-warp stays in Stage 4 | Walking felt choppy; the proxy gives real ground parallax with no backend |
+| 2026-11-20 | Transitions are pure `frame(t)` functions (mix, travel, warp); the viewer animates them | Unit-testable; Stage 4's depth-warp plugs in without viewer special cases |
+| 2026-11-20 | Steps animate with the 2K preview; full resolution loads after a 250 ms pause and is uploaded in ~4 MB strips per frame (`copyTextureToTexture`), then swapped in | A single 8K upload blocked ~230 ms; now max frame 16.8 ms while walking and no stall on sharpening |
+| 2026-11-20 | Step keys pressed mid-step are queued (auto-repeat steps are dropped on key release) | Holding ↑ walks continuously; a tap still counts |
 
 ## Next steps
 

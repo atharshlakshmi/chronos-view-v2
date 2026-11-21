@@ -74,7 +74,8 @@ cd scripts && npm install && npx tsx coverage_spike.ts
 - **Mapillary IDs are strings.** Vector-tile IDs come back as JS numbers and are corrupted above 2^53; use Graph API IDs for any fetch.
 - **Timestamps:** `captured_at` is sometimes local time labelled as UTC; never trust it blindly for sun/weather (see SPIKE_RESULTS.md).
 - **Errors:** use the typed errors in `frontend/src/core/errors.ts` (`MissingTokenError`, `NoImageryError`, `RateLimitError`, `BackendOfflineError`, `NetworkError`); the UI maps them to messages.
-- **Extension points:** add image sources by implementing `PanoSource`, and transitions by implementing `Transition`. Don't special-case them in the viewer.
+- **Extension points:** add image sources by implementing `PanoSource`, and transitions by implementing `Transition` (`frontend/src/transitions/`: a pure `frame(t) → {mix, travel, warp}`; the viewer animates it). Don't special-case them in the viewer.
+- **Smoothness:** never upload a large texture in one frame. `PanoViewer.updateTexture` streams anything wider than 2048 px in strips; animate with previews. Check with a frame-time measurement after changes to loading or the viewer.
 - **Cache keys:** `sha1(image bytes, op, params, model version)`; results go in `data/panos/<id>/looks/`.
 - **Code style:** small modules; brief comments only where something is non-obvious (maths, API quirks, licensing). TS strict mode; Python type hints.
 - **Git:** small commits on `main`; tag `stage-N` when a stage is approved.
