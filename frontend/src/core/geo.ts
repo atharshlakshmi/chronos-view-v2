@@ -90,3 +90,10 @@ export function yawToU(yawDeg: number, headingDeg: number): number {
 export function suncalcAzimuthToBearing(azimuthRad: number): number {
   return wrapDeg(azimuthRad / DEG + 180);
 }
+
+/** [minLng, minLat, maxLng, maxLat] of a square of half-size radiusM around center. */
+export function bboxAround(center: LatLng, radiusM: number): [number, number, number, number] {
+  const sw = fromEnu(center, { x: -radiusM, y: -radiusM });
+  const ne = fromEnu(center, { x: radiusM, y: radiusM });
+  return [sw.lng, sw.lat, ne.lng, ne.lat];
+}

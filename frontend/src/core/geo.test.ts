@@ -90,3 +90,18 @@ describe('suncalc azimuth → bearing', () => {
     expect(suncalcAzimuthToBearing(Math.PI)).toBeCloseTo(0);
   });
 });
+
+describe('bboxAround', () => {
+  it('spans 2·radius in both directions', async () => {
+    const { bboxAround } = await import('./geo');
+    const [w, s, e, n] = bboxAround(origin, 50);
+    expect(haversineM({ lat: s, lng: origin.lng }, { lat: n, lng: origin.lng })).toBeCloseTo(
+      100,
+      0,
+    );
+    expect(haversineM({ lat: origin.lat, lng: w }, { lat: origin.lat, lng: e })).toBeCloseTo(
+      100,
+      0,
+    );
+  });
+});

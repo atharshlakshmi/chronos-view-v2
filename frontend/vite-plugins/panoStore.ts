@@ -1,0 +1,124 @@
+/**
+ * Dev-server plugin: a tiny file store for data/panos/<panoId>/{equirect.jpg,meta.json}.
+ * Used by LocalPanoSource (read) and the Export button (write). Dev only: production
+ * builds have no such endpoint, and the app falls back to browser downloads.
+ *
+ *   GET  /__chronos/panos                      -> { panos: meta[] }
+ *   GET  /__chronos/panos/<id>/<file>          -> file
+ *   PUT  /__chronos/panos/<id>/<file>          -> write (file: equirect.jpg | meta.json)
+ */
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join } from 'node:path';
+import type { Plugin } from 'vite';
+
+export const PANO_ROUTE = '/__chronos/panos';
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const FILES: Record<string, string> = {
+  'equirect.jpg': 'image/jpeg',
+  'meta.json': 'application/json',
+};
+const MAX_BODY = 200 * 1024 * 1024;
+
+function send(res: ServerResponse, status: number, body: unknown, type = 'application/json'): void {
+  res.statusCode = status;
+  res.setHeader('content-type', type);
+  res.end(type === 'application/json' ? JSON.stringify(body) : (body as Buffer));
+}
+
+async function readBody(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY) throw new Error('Body too large');
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** Write atomically so a half-written file is never read back. */
+async function writeAtomic(path: string, data: Buffer | string): Promise<void> {
+  const tmp = `${path}.tmp-${process.pid}`;
+  await writeFile(tmp, data);
+  await rename(tmp, path);
+}
+
+/** Connect-style handler; `url` is relative to PANO_ROUTE. Exported for tests. */
+export function createPanoStoreHandler(dataDir: string) {
+  const panosDir = join(dataDir, 'panos');
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      const path = (req.url ?? '/').split('?')[0]!.replace(/\/+$/, '');
+      if (path === '' && req.method === 'GET') {
+        let ids: string[] = [];
+        try {
+          ids = (await readdir(panosDir, { withFileTypes: true }))
+            .filter((d) => d.isDirectory() && ID_RE.test(d.name))
+            .map((d) => d.name);
+        } catch {
+          // no data/panos yet
+        }
+        const panos = [];
+        for (const id of ids) {
+          try {
+            panos.push(JSON.parse(await readFile(join(panosDir, id, 'meta.json'), 'utf8')));
+          } catch {
+            // incomplete export; skip
+          }
+        }
+        return send(res, 200, { panos });
+      }
+      const m = /^\/([^/]+)\/([^/]+)$/.exec(path);
+      const id = m?.[1];
+      const file = m?.[2];
+      if (!id || !file || !ID_RE.test(id) || !(file in FILES)) {
+        return send(res, 400, { error: 'Bad pano id or file name' });
+      }
+      const target = join(panosDir, id, file);
+      if (req.method === 'GET') {
+        try {
+          return send(res, 200, await readFile(target), FILES[file]);
+        } catch {
+          return send(res, 404, { error: 'Not found' });
+        }
+      }
+      if (req.method === 'PUT') {
+        const body = await readBody(req);
+        if (file === 'meta.json') {
+          const meta = JSON.parse(body.toString('utf8')) as {
+            panoId?: unknown;
+            attribution?: unknown;
+          };
+          if (meta.panoId !== id)
+            return send(res, 400, { error: 'meta.panoId does not match the URL' });
+          // Licensing: never store a pano without its attribution.
+          if (typeof meta.attribution !== 'string' || !meta.attribution) {
+            return send(res, 400, { error: 'meta.attribution is required' });
+          }
+        } else if (body.length < 3 || body[0] !== 0xff || body[1] !== 0xd8) {
+          return send(res, 400, { error: 'equirect.jpg must be a JPEG' });
+        }
+        await mkdir(join(panosDir, id), { recursive: true });
+        await writeAtomic(
+          target,
+          file === 'meta.json' ? JSON.stringify(JSON.parse(body.toString()), null, 2) : body,
+        );
+        return send(res, 200, { ok: true, path: join('data', 'panos', id, file) });
+      }
+      return send(res, 405, { error: 'Method not allowed' });
+    } catch (err) {
+      return send(res, 500, { error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+}
+
+export function panoStorePlugin(dataDir: string): Plugin {
+  return {
+    name: 'chronos-pano-store',
+    configureServer(server) {
+      const handler = createPanoStoreHandler(dataDir);
+      server.middlewares.use(PANO_ROUTE, (req, res) => void handler(req, res));
+    },
+  };
+}

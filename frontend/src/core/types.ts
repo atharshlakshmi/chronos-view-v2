@@ -1,4 +1,4 @@
-/** Shared types. Interfaces are filled in from Stage 1 (see PLAN.md §1.3). */
+/** Shared types (see PLAN.md §1.3). */
 
 export type SourceName = 'mapillary' | 'local';
 
@@ -7,4 +7,55 @@ export interface PanoRef {
   source: SourceName;
   lat: number;
   lng: number;
+}
+
+export type LinkKind = 'sequence-prev' | 'sequence-next' | 'nearby';
+
+export interface PanoLink {
+  panoId: string;
+  /** Compass bearing from this pano to the linked one, degrees. */
+  heading: number;
+  distanceM: number;
+  kind: LinkKind;
+}
+
+export interface PanoPose {
+  lat: number;
+  lng: number;
+  altitude?: number;
+  /** Mapillary computed_rotation (axis-angle, radians), kept as-is for Stage 4. */
+  rotation?: [number, number, number];
+}
+
+export interface PanoMetadata {
+  panoId: string;
+  source: SourceName;
+  lat: number;
+  lng: number;
+  /** Degrees clockwise from north at the image centre column (u = 0.5). */
+  heading: number;
+  /** ISO 8601, as reported by the source (Mapillary: may be local time labelled UTC). */
+  capturedAt: string;
+  sequenceId?: string;
+  creator?: string;
+  width?: number;
+  height?: number;
+  links: PanoLink[];
+  /** Always displayed, e.g. "© kino / Mapillary, CC-BY-SA 4.0". */
+  attribution: string;
+  license: string;
+  pose?: PanoPose;
+  /** Link to the original on the source's website. */
+  sourceUrl?: string;
+}
+
+export interface ViewState {
+  /** Compass yaw of the view centre, degrees. */
+  yaw: number;
+  /** Degrees above the horizon. */
+  pitch: number;
+  /** Vertical field of view, degrees. */
+  fov: number;
+  /** Horizontal field of view, degrees (derived from fov and aspect). */
+  hfov: number;
 }
