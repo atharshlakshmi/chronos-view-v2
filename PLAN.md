@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> Status: **v3. Stage 0 approved (`stage-0`); Stage 1 done, awaiting approval.** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
+> Status: **v3. Stages 0–1 approved (`stage-0`, `stage-1`); Stage 2 in progress.** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
 >
 > **Decisions so far** (full log in [HANDOFF.md](HANDOFF.md)):
 > - **Free only.** No paid services, no services that need a card (so no Google Maps Platform).

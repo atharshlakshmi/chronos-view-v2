@@ -4,7 +4,7 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
 
 ## Current state
 
-- **Stage:** Stage 1 complete, **waiting for approval** (then tag `stage-1`). Stage 0 is tagged `stage-0`.
+- **Stage:** Stage 1 **approved** (`stage-1`). **Stage 2 (time travel) in progress.**
 - **Last updated:** 2026-11-20
 - **What exists:**
   - `frontend/`: the working Stage 1 app. Its main parts:
@@ -25,8 +25,8 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
 | Stage | Status | Tag |
 |---|---|---|
 | 0 Scaffold + coverage spike | approved | `stage-0` |
-| 1 Foundation | done, awaiting approval | – |
-| 2 Time travel | not started | – |
+| 1 Foundation | approved | `stage-1` |
+| 2 Time travel | in progress | – |
 | 3 Weather + sun | not started | – |
 | 4 Backend + depth + walking | not started | – |
 | 5 Relight + stylize | not started | – |
