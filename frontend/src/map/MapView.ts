@@ -11,7 +11,8 @@ import {
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
 import type { LatLng } from '../core/geo';
-import type { SourceName } from '../core/types';
+import type { HistoricalCapture, SourceName } from '../core/types';
+import { yearCountCells, type CapturePoint } from './multiYear';
 import { TILES_URL } from '../sources/mapillaryApi';
 
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
@@ -21,6 +22,13 @@ const MAPILLARY_ATTRIBUTION =
 setWorkerUrl(workerUrl);
 
 const COVERAGE_COLOR = '#3ddc84';
+/** Spots with more capture years get stronger violet/pink (Stage 2 time travel). */
+const YEAR_COLORS: [number, string][] = [
+  [2, '#a78bfa'],
+  [4, '#8b5cf6'],
+  [6, '#ec4899'],
+];
+const YEAR_CELLS_MIN_ZOOM = 15;
 const LOCAL_COLOR = '#fbbf24';
 
 export interface MapViewOptions {
@@ -38,6 +46,7 @@ export class MapView {
   private hasPano = false;
   private source: SourceName = 'mapillary';
   private localPoints: LatLng[] = [];
+  private yearCellsTimer = 0;
 
   constructor(
     container: HTMLElement,
@@ -63,6 +72,9 @@ export class MapView {
     this.setCone(90);
 
     this.map.on('load', () => this.addLayers());
+    // Recount capture years once tiles for the new view have loaded.
+    this.map.on('idle', () => this.scheduleYearCells());
+    this.addLegend(container);
     this.map.on('click', (e) =>
       opts.onClick({ lat: e.lngLat.lat, lng: e.lngLat.lng }, this.map.getZoom()),
     );
@@ -107,6 +119,53 @@ export class MapView {
         },
       });
     }
+    this.map.addSource('year-cells', { type: 'geojson', data: toGeoJson([]) });
+    this.map.addLayer({
+      id: 'year-cells',
+      type: 'circle',
+      source: 'year-cells',
+      minzoom: YEAR_CELLS_MIN_ZOOM,
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 15, 2.5, 17, 4.5, 19, 8],
+        'circle-color': [
+          'step',
+          ['get', 'years'],
+          YEAR_COLORS[0]![1],
+          YEAR_COLORS[1]![0],
+          YEAR_COLORS[1]![1],
+          YEAR_COLORS[2]![0],
+          YEAR_COLORS[2]![1],
+        ],
+        'circle-opacity': 0.9,
+        'circle-stroke-color': '#0f1115',
+        'circle-stroke-width': 0.8,
+      },
+    });
+    this.map.addSource('spot-captures', { type: 'geojson', data: toGeoJson([]) });
+    this.map.addLayer({
+      id: 'spot-captures',
+      type: 'circle',
+      source: 'spot-captures',
+      paint: {
+        'circle-radius': ['case', ['get', 'current'], 6, 4.5],
+        'circle-color': ['case', ['get', 'current'], COVERAGE_COLOR, '#ffffff'],
+        'circle-stroke-color': '#0f1115',
+        'circle-stroke-width': 1.5,
+      },
+    });
+    this.map.addLayer({
+      id: 'spot-captures-label',
+      type: 'symbol',
+      source: 'spot-captures',
+      layout: {
+        'text-field': ['to-string', ['get', 'year']],
+        'text-font': ['Noto Sans Regular'],
+        'text-size': 11,
+        'text-offset': [0, -1.2],
+        'text-allow-overlap': false,
+      },
+      paint: { 'text-color': '#e6e8ec', 'text-halo-color': '#0f1115', 'text-halo-width': 1.5 },
+    });
     this.map.addSource('local-panos', { type: 'geojson', data: toGeoJson(this.localPoints) });
     this.map.addLayer({
       id: 'local-panos',
@@ -131,7 +190,7 @@ export class MapView {
   private applyVisibility(): void {
     if (!this.map.isStyleLoaded()) return;
     const mly = this.source === 'mapillary' ? 'visible' : 'none';
-    for (const id of ['mly-sequences', 'mly-images']) {
+    for (const id of ['mly-sequences', 'mly-images', 'year-cells']) {
       if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', mly);
     }
     if (this.map.getLayer('local-panos')) {
@@ -146,6 +205,70 @@ export class MapView {
   setLocalPanos(points: LatLng[]): void {
     this.localPoints = points;
     (this.map.getSource('local-panos') as GeoJSONSource | undefined)?.setData(toGeoJson(points));
+  }
+
+  /** Year-labelled dots for each capture year at the current spot. */
+  setSpotCaptures(captures: HistoricalCapture[], currentId: string): void {
+    const fc: FeatureCollection = {
+      type: 'FeatureCollection',
+      features: captures.map((c) => ({
+        type: 'Feature',
+        properties: { year: c.year, current: c.panoId === currentId },
+        geometry: { type: 'Point', coordinates: [c.lng, c.lat] },
+      })),
+    };
+    (this.map.getSource('spot-captures') as GeoJSONSource | undefined)?.setData(fc);
+  }
+
+  private scheduleYearCells(): void {
+    clearTimeout(this.yearCellsTimer);
+    this.yearCellsTimer = window.setTimeout(() => this.updateYearCells(), 120);
+  }
+
+  /** Count capture years per ~10 m cell from the Mapillary tiles already loaded for this view. */
+  private updateYearCells(): void {
+    const src = this.map.getSource('year-cells') as GeoJSONSource | undefined;
+    if (!src || !this.map.getSource('mapillary')) return;
+    if (this.map.getZoom() < YEAR_CELLS_MIN_ZOOM) return;
+    const bounds = this.map.getBounds();
+    const points: CapturePoint[] = [];
+    // Vector-tile ids are unsafe (> 2^53); we only use positions and capture times here.
+    for (const f of this.map.querySourceFeatures('mapillary', {
+      sourceLayer: 'image',
+      filter: ['==', ['get', 'is_pano'], true],
+    })) {
+      if (f.geometry.type !== 'Point') continue;
+      const [lng, lat] = f.geometry.coordinates as [number, number];
+      if (!bounds.contains([lng, lat])) continue;
+      const t = Number(f.properties.captured_at);
+      if (Number.isFinite(t)) points.push({ lat, lng, year: new Date(t).getUTCFullYear() });
+    }
+    const center = this.map.getCenter();
+    const cells = yearCountCells(points, { lat: center.lat, lng: center.lng }).filter(
+      (c) => c.yearCount >= 2,
+    );
+    src.setData({
+      type: 'FeatureCollection',
+      features: cells.map((c) => ({
+        type: 'Feature',
+        properties: { years: c.yearCount },
+        geometry: { type: 'Point', coordinates: [c.lng, c.lat] },
+      })),
+    });
+  }
+
+  private addLegend(container: HTMLElement): void {
+    const el = document.createElement('div');
+    el.className = 'map-legend';
+    el.innerHTML =
+      '<span>Years at a spot</span>' +
+      YEAR_COLORS.map(
+        ([n, color], i) =>
+          `<span class="map-legend__item"><i style="background:${color}"></i>${
+            i < YEAR_COLORS.length - 1 ? `${n}–${YEAR_COLORS[i + 1]![0] - 1}` : `${n}+`
+          }</span>`,
+      ).join('');
+    container.appendChild(el);
   }
 
   /** Move the marker only (cheap; called every frame while walking). */

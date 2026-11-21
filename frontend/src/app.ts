@@ -18,6 +18,10 @@ import { toast } from './ui/toasts';
 import { Toolbar } from './ui/toolbar';
 import { crossfadeTransition } from './transitions/crossfade';
 import { walkTransition } from './transitions/walk';
+import { yearSwitchTransition } from './transitions/yearSwitch';
+import { TimeTravel } from './timeTravel';
+import { Timeline } from './ui/timeline';
+import { WipeHandle } from './ui/wipeHandle';
 import { PanoViewer } from './viewer/PanoViewer';
 
 interface AppState {
@@ -114,6 +118,33 @@ export async function startApp(): Promise<void> {
     onExport: () => void exportCurrent(),
   });
 
+  // ---------- time travel (Stage 2) ----------
+  let compareMeta: PanoMetadata | null = null;
+  const timeline = new Timeline(viewerPane, {
+    onSwitchYear: (c) => void timeTravel.switchYear(c),
+    onCompareToggle: (on) => void timeTravel.toggleCompare(on),
+    onCompareYear: (c) => void timeTravel.compareWith(c),
+    onSlider: (v) => timeTravel.setSlider(v),
+    onMode: (m) => timeTravel.setMode(m),
+    onNudge: (d) => timeTravel.nudge(d),
+  });
+  const wipe = new WipeHandle(viewerPane, (split) => timeTravel.setSlider(split));
+  const timeTravel = new TimeTravel({
+    viewer,
+    info,
+    timeline,
+    wipe,
+    map,
+    source: () => sources[store.get().source],
+    current: () => store.get().current,
+    switchTo: (panoId) => loadPano(sources[store.get().source], panoId, { kind: 'year' }),
+    onCompareChanged: (m) => {
+      compareMeta = m;
+      renderAttribution(footer, store.get().current, m);
+    },
+    onError: (err) => handleError(err),
+  });
+
   // ---------- URL hash (reload restores the pano and view) ----------
   let hashTimer = 0;
   function writeHash(): void {
@@ -168,7 +199,7 @@ export async function startApp(): Promise<void> {
   );
 
   function walkTo(panoId: string): Promise<void> {
-    return loadPano(sources[store.get().source], panoId, { walk: true });
+    return loadPano(sources[store.get().source], panoId, { kind: 'walk' });
   }
 
   function continuePendingStep(): void {
@@ -181,15 +212,16 @@ export async function startApp(): Promise<void> {
   async function loadPano(
     source: PanoSource,
     panoId: string,
-    opts: { view?: HashState; walk?: boolean } = {},
+    opts: { view?: HashState; kind?: 'walk' | 'year' } = {},
   ): Promise<void> {
     loadCtl?.abort();
     const ctl = new AbortController();
     loadCtl = ctl;
     const { signal } = ctl;
     const prev = store.get().current;
-    stepping = !!opts.walk;
+    stepping = opts.kind === 'walk';
     if (prev) info.setStage('loading');
+    if (opts.kind !== 'year') timeTravel.onLeave();
     try {
       const meta = await source.getMetadata(panoId, signal);
       const size = source.hasPreview ? 'preview' : 'full';
@@ -201,17 +233,24 @@ export async function startApp(): Promise<void> {
       if (signal.aborted) return preview.close();
 
       viewer.setLinks([], () => undefined);
+      // Year-aligned orientation (0 unless this pano's sequence was aligned in Stage 2).
+      const pose = { ...meta, yawOffsetDeg: timeTravel.yawOffsetFor(meta) };
       let arrived: Promise<void>;
       if (!prev) {
-        viewer.showPano(panoId, preview, meta);
+        viewer.showPano(panoId, preview, pose);
         map.setPosition(meta);
         arrived = Promise.resolve();
       } else {
         const e = toEnu(prev, meta);
-        const walking = !!opts.walk && Math.hypot(e.x, e.y) <= MAX_WALK_M;
+        const near = Math.hypot(e.x, e.y) <= MAX_WALK_M;
+        const walking = opts.kind !== undefined && near;
         // Viewer world frame: x east, z south.
-        arrived = viewer.transitionTo(panoId, preview, meta, {
-          transition: walking ? walkTransition : crossfadeTransition,
+        arrived = viewer.transitionTo(panoId, preview, pose, {
+          transition: !walking
+            ? crossfadeTransition
+            : opts.kind === 'year'
+              ? yearSwitchTransition
+              : walkTransition,
           offset: walking ? [e.x, 0, -e.y] : [0, 0, 0],
           onProgress: walking ? (f) => map.setMarker(lerpLatLng(prev, meta, f)) : undefined,
         });
@@ -235,6 +274,7 @@ export async function startApp(): Promise<void> {
             }
           }
           stepping = false;
+          void timeTravel.onArrive({ ...meta, links }, opts.kind === 'year' ? 'year' : 'other');
           continuePendingStep();
         })
         .catch((err: unknown) => {
@@ -249,7 +289,7 @@ export async function startApp(): Promise<void> {
       } else if (!prev) viewer.setView({ yaw: meta.heading, pitch: 0 });
       if (store.get().current?.panoId !== meta.panoId) store.set({ current: meta });
       info.show(meta, source.hasPreview ? 'preview' : 'full');
-      renderAttribution(footer, meta);
+      renderAttribution(footer, meta, compareMeta);
       updateExport();
       writeHash();
 

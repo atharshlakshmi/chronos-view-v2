@@ -60,6 +60,27 @@ export class InfoPanel {
     }
   }
 
+  /** While comparing years, show the second capture's date and creator too. */
+  showCompare(meta: PanoMetadata | null, distanceM?: number): void {
+    this.el.querySelector('.info-panel__compare')?.remove();
+    if (!meta) return;
+    const box = document.createElement('dl');
+    box.className = 'info-panel__compare';
+    const rows: [string, string][] = [
+      ['Compare', formatCaptured(meta.capturedAt)],
+      ['Creator', meta.creator ?? 'unknown'],
+      ['Apart', distanceM === undefined ? '–' : `${distanceM.toFixed(1)} m`],
+    ];
+    for (const [k, v] of rows) {
+      const dt = document.createElement('dt');
+      dt.textContent = k;
+      const dd = document.createElement('dd');
+      dd.textContent = v;
+      box.append(dt, dd);
+    }
+    this.el.append(box);
+  }
+
   setStage(stage: LoadStage): void {
     const s = this.el.querySelector('.info-panel__stage');
     if (s) {
