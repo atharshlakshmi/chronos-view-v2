@@ -1,97 +1,87 @@
-# CLAUDE.md: chronos-view-v2 project context
+# CLAUDE.md: chronos-view-v2
 
-Read this first, then [HANDOFF.md](HANDOFF.md) for current status, then [PLAN.md](PLAN.md) for the roadmap.
+Read this first, then [HANDOFF.md](HANDOFF.md) (status) and [PLAN.md](PLAN.md) (roadmap).
 
-## What this is
-
-Chronos-View (repo: `chronos-view-v2`, the free Mapillary-based version; a separate older repo is named `Chronos-View`) is a course project: a time-travelling, weather-aware, restylable street explorer. It shows a 2D map next to our own three.js 360° panorama viewer. Users can jump between capture years at the same spot, see the real weather and sun for the capture time, apply ML relighting and art styles, and walk with smooth depth-warped transitions.
+**What it is:** a course project. It is a time-travelling, weather-aware, restylable street explorer: a 2D map next to our own three.js 360° viewer. Users can switch capture years, see the real weather and sun at capture time, apply ML relighting and styles, and walk with depth-warped transitions. (`chronos-view-v2` is the free Mapillary-based version; the older repo is `Chronos-View`.)
 
 ## Hard rules
 
-- **Free only.** No paid APIs and no services that need a credit card. Imagery comes from **Mapillary** (CC-BY-SA 4.0), the map from **MapLibre + OpenFreeMap**, and weather from **Open-Meteo**. Google Maps Platform is out of scope.
-- **Always show attribution** (Mapillary creator + licence, OSM/OpenFreeMap) and keep it in each pano's `meta.json`.
-- **Secrets only in `.env`** (gitignored); keep `.env.example` in sync. Never hard-code tokens.
-- **The frontend must never block on the backend.** Backend features fail soft (disabled with an explanation); everything else keeps working when it's offline.
-- **GPU/ML work lives only in `backend/`.** Default device is Apple Silicon `mps`; code must also run on `cuda`/`cpu`.
-- **Work one stage at a time** (see PLAN.md). At the end of a stage, stop, run it, write manual test steps, and wait for approval.
+- **Free only:** Mapillary (CC-BY-SA 4.0), MapLibre + OpenFreeMap, Open-Meteo. No paid APIs, no card-gated services, no Google Maps.
+- **Always show attribution** (Mapillary creator + licence, OSM/OpenFreeMap), and keep it in each pano's `meta.json`.
+- **Secrets only in `.env`** (gitignored); keep `.env.example` in sync.
+- **The frontend never blocks on the backend:** backend features fail soft with an explanation.
+- **ML/GPU code lives only in `backend/`.** It defaults to `mps` and must also run on `cuda`/`cpu`.
+- **One stage at a time:** at the end of a stage, stop, write manual test steps, and wait for approval.
 
-## Repo map (target layout; check HANDOFF.md for what exists yet)
+## Repo map
 
 ```
-frontend/            Vite + TypeScript + three.js (plain TS, no UI framework)
-  vite-plugins/      dev-server pano store (data/panos read/write for Local + Export)
-  src/app.ts         wires sources, viewer, map and UI
-  src/timeTravel.ts  Stage 2 controller: spot history, year switch, compare, alignment
-  src/depth/         DepthProvider: depth from disk (dev plugin) → backend cache → backend job
-  src/map/           MapLibre map, Mapillary coverage layer
-  src/viewer/        three.js pano viewer, shaders, effects
-  src/sources/       PanoSource interface + MapillaryPanoSource, LocalPanoSource
-  src/transitions/   Transition interface + registry (walk dropdown): depth-warp, proxy walk, crossfade
-  src/weather/       Open-Meteo, suncalc, effects state
-  src/ui/            panels, slider, prompt box, toasts
-  src/backend/       FastAPI client (fails soft)
-  src/core/          state, types, coordinate maths, errors, config
-backend/             Python 3.12 + FastAPI
-  api/               routes, job queue (jobs.py), cache keys, depth service
-  pipeline/          depth, stylize, relight, consistency, segmentation
-  eval/              metrics, eval runner, study aggregation
-  scripts/           precompute_depth (demo route), later: precompute looks, video export
-data/                gitignored except data/routes/
-  panos/<panoId>/    equirect.jpg, meta.json, depth.png, looks/
-scripts/             one-off tools (coverage spike; own package.json)
-notebooks/           optional Colab notebooks
+frontend/              Vite + TS + three.js (no UI framework)
+  vite-plugins/        dev-server store for data/panos (Local, Export, depth files)
+  src/app.ts           wiring; src/timeTravel.ts: years, compare, alignment
+  src/{map,viewer,sources,transitions,depth,weather,ui,backend,core}/
+backend/               Python 3.12 + FastAPI
+  api/                 routes (main.py), jobs.py, cache.py, depth_service.py
+  pipeline/            equirect, depth (later: stylize, relight, segmentation)
+  eval/  scripts/      timing, metrics; precompute_depth
+data/                  gitignored except routes/; panos/<id>/{equirect.jpg, meta.json, depth.png, depth.json, looks/}
+scripts/               coverage spike (own package.json)
 ```
 
 ## Commands
 
-> Fill these in as stages land. Keep them accurate.
-
 ```bash
-# Python env (repo-root venv, Python 3.12)
-source .venv/bin/activate
-pip install -r backend/requirements.txt
+source .venv/bin/activate && pip install -r backend/requirements.txt
+uvicorn backend.api.main:app --reload --port 8000        # /health /depth /jobs
+pytest                                                   # repo root; fake models
+python -m backend.scripts.precompute_depth --demo-route
 
-# Frontend (reads the repo-root .env via envDir)
-cd frontend && npm install && npm run dev     # http://localhost:5173
-npm test                                      # Vitest (src + vite-plugins)
-npm run lint && npm run typecheck             # ESLint; tsc for app and node configs
-npm run build                                 # typecheck + vite build
-VITE_MAPILLARY_TOKEN= npm run dev             # try the no-token state (env overrides .env)
+cd frontend && npm install && npm run dev                # http://localhost:5173
+npm test && npm run lint && npm run typecheck && npm run build
+VITE_MAPILLARY_TOKEN= npm run dev                        # no-token state
 
-# Backend
-uvicorn backend.api.main:app --reload --port 8000   # /health, /depth, /jobs
-pytest                                              # from repo root (pytest.ini -> backend/)
-python -m backend.scripts.precompute_depth --demo-route   # depth for the 20 demo stops
-
-# Coverage spike tools (Stage 0)
-cd scripts && npm install && npx tsx coverage_spike.ts
-.venv/bin/python scripts/spike_contact_sheet.py "Helsinki centre"
-.venv/bin/python scripts/spike_timestamps.py "Helsinki centre"
+cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
 ```
 
 ## Conventions
 
-- **Coordinates:** local ENU metres; yaw 0 = north, clockwise positive. Equirect column `u` maps to yaw `heading + (u − 0.5)·360°`. suncalc azimuth converts with `bearing = azimuth_deg + 180`. All of this lives in `frontend/src/core/geo.ts` (and the Python mirror `backend/pipeline/geo.py`) with unit tests. Don't re-derive it elsewhere.
-- **Pano orientation:** the viewer orients each pano by Mapillary `computed_rotation` (OpenSfM world→camera axis-angle, world = ENU, camera x right / y down / z forward), falling back to a level camera at `heading`. Code: `frontend/src/viewer/viewMath.ts` (`panoRotation`, `equirectUvRot`), mirrored in GLSL in `panoShader.ts`. Viewer world frame: x east, y up, z south.
-- **Year alignment:** `core/align.ts` estimates a yaw correction per capture (relative to the spot's anchor); `TimeTravel` stores it per sequence and the viewer applies it via `PanoPose.yawOffsetDeg` (`correctedPanoRotation`). Show any pano through `timeTravel.yawOffsetFor(meta)` so years stay aligned. Debug estimates are logged with `console.debug('[align]', …)`.
-- **Attribution while comparing:** every pano on screen is credited (`renderAttribution(el, meta, compareMeta)`).
-- **Sources:** `getMetadata()` must be fast (it gates the first image); `getLinks()` may query the neighbourhood and runs in the background. Keep Graph API bbox queries small (latency grows with result count).
-- **Mapillary IDs are strings.** Vector-tile IDs come back as JS numbers and are corrupted above 2^53; use Graph API IDs for any fetch.
-- **Depth maps:** `data/panos/<id>/depth.png` is 16-bit greyscale in the equirect's layout, value = distance from the camera in **centimetres**, 65000 = sky/far (`backend/pipeline/depth.py`, decoded by `frontend/src/core/depthMap.ts`). Depth is calibrated so the ground is 2.2 m below the camera (the model's own scale is ~3.5× too far on these wide views); SfM offsets are metric, so this keeps them consistent. `depth.json` holds provenance; results are reused while `modelVersion` matches.
-- **Depth warp:** each pano is a sphere mesh displaced by its depth around its SfM position (`viewer/depthShader.ts`); both panos render from the moving camera into targets and are blended, down-weighting depth-edge triangles. The viewer chooses the warp once per step: `depth` needs depth for both panos, else `proxy`. Pass known depth into `transitionTo({ depth })`; don't attach it afterwards.
-- **Backend jobs:** one worker thread, one model on the GPU at a time; same key while queued/running → the same job. Long work = a job reporting `ctx.progress()` and checking `ctx.cancelled()`. Tests inject fake models (`create_app(load_models=…)`), so pytest never downloads weights.
-- **Timestamps:** `captured_at` is sometimes local time labelled as UTC; never trust it blindly for sun/weather (see SPIKE_RESULTS.md).
-- **Errors:** use the typed errors in `frontend/src/core/errors.ts` (`MissingTokenError`, `NoImageryError`, `RateLimitError`, `BackendOfflineError`, `NetworkError`); the UI maps them to messages.
-- **Extension points:** add image sources by implementing `PanoSource`, and transitions by implementing `Transition` (`frontend/src/transitions/`: a pure `frame(t) → {mix, travel, warp: 'none' | 'proxy' | 'depth'}`; the viewer animates it; list walking options in `registry.ts`). Don't special-case them in the viewer.
-- **Smoothness:** never upload a large texture in one frame. `PanoViewer.updateTexture` streams anything wider than 2048 px in strips; animate with previews. Check with a frame-time measurement after changes to loading or the viewer.
-- **Cache keys:** `sha1(image bytes, op, params, model version)`; results go in `data/panos/<id>/looks/`.
-- **Code style:** small modules; brief comments only where something is non-obvious (maths, API quirks, licensing). TS strict mode; Python type hints.
-- **Git:** small commits on `main`; tag `stage-N` when a stage is approved.
+- **Coordinates:** ENU metres; yaw 0 = north, clockwise. Equirect column `u` maps to yaw `heading + (u − 0.5)·360°`. suncalc bearing = `azimuth_deg + 180`. Use `core/geo.ts` (Python mirror: `pipeline/geo.py`); don't re-derive.
+- **Orientation:**
+  - Panos are oriented by Mapillary `computed_rotation` (world→camera; camera x right, y down, z forward), falling back to a level camera at `heading`.
+  - Code: `viewer/viewMath.ts`, mirrored in GLSL (`panoShader.ts`).
+  - Viewer frame: x east, y up, z south.
+- **Year alignment:** `core/align.ts` estimates a yaw offset per sequence. Show any pano through `timeTravel.yawOffsetFor(meta)`.
+- **Attribution while comparing:** credit every pano on screen with `renderAttribution(el, meta, compareMeta)`.
+- **Sources:**
+  - `getMetadata()` must be fast; `getLinks()` runs in the background.
+  - Keep Graph API bboxes small.
+  - IDs are strings: never fetch with vector-tile IDs.
+- **Timestamps:** `captured_at` may be local time labelled UTC. Don't trust it for sun or weather without a correction.
+- **Depth maps:**
+  - `depth.png` is 16-bit, in the equirect layout, distance in cm; 65000 = sky.
+  - Calibrated so the ground is 2.2 m below the camera.
+  - `depth.json` holds provenance; a result is reused while `modelVersion` matches.
+  - Decoded in the browser by `core/depthMap.ts`.
+- **Depth warp:**
+  - Each pano is a displaced sphere mesh at its SfM position (`viewer/depthShader.ts`), and both render from the moving camera.
+  - The warp mode is chosen once per step: `depth` needs depth for both panos, else `proxy`.
+  - Pass known depth into `transitionTo({ depth })`. Attaching it afterwards is too late.
+- **Backend jobs:**
+  - One worker thread; the same key while active returns the same job.
+  - Long work reports `ctx.progress()` and checks `ctx.cancelled()`.
+  - Tests inject fake models (`create_app(load_models=…)`).
+- **Extension points:**
+  - Add a source by implementing `PanoSource`.
+  - Add a transition with `Transition.frame(t) → {mix, travel, warp: 'none'|'proxy'|'depth'}` and list it in `transitions/registry.ts`.
+  - Never special-case sources or transitions in the viewer.
+- **Errors:** use the typed errors in `core/errors.ts`; the UI maps them to messages.
+- **Smoothness:** never upload a large texture in one frame (`updateTexture` streams in strips). Measure frame times after viewer or loading changes.
+- **Cache keys:** `sha1(image bytes, op, params, model version)`. Looks go in `data/panos/<id>/looks/`.
+- **Style:** small modules; comments only for maths, API quirks and licensing; TS strict; Python type hints.
 
 ## End-of-stage ritual
 
-1. Tick the completed tasks in PLAN.md.
-2. Update HANDOFF.md: status, manual test steps, known issues, decisions, next steps.
-3. Update this file's Commands/Conventions if anything changed.
-4. Update README.md.
-5. Commit, and tag `stage-N` after approval.
+1. Tick the tasks in PLAN.md.
+2. Update HANDOFF.md: status, test steps, known issues, decisions, next steps.
+3. Update this file if commands or conventions changed, and update README.md.
+4. Commit in small pieces on `main`; tag `stage-N` after approval.
