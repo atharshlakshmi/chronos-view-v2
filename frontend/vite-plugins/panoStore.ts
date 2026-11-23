@@ -4,7 +4,10 @@
  * builds have no such endpoint, and the app falls back to browser downloads.
  *
  *   GET  /__chronos/panos                      -> { panos: meta[] }
- *   GET  /__chronos/panos/<id>/<file>          -> file
+ *   GET  /__chronos/panos/<id>/<file>          -> file (also depth.png / depth.json, written
+ *                                                by the backend; read-only here). With
+ *                                                ?optional, a missing file is 204, not 404
+ *                                                (probes don't spam the browser console).
  *   PUT  /__chronos/panos/<id>/<file>          -> write (file: equirect.jpg | meta.json)
  */
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -17,7 +20,11 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const FILES: Record<string, string> = {
   'equirect.jpg': 'image/jpeg',
   'meta.json': 'application/json',
+  'depth.png': 'image/png',
+  'depth.json': 'application/json',
 };
+/** Files the browser may write (depth comes from the backend). */
+const WRITABLE = new Set(['equirect.jpg', 'meta.json']);
 const MAX_BODY = 200 * 1024 * 1024;
 
 function send(res: ServerResponse, status: number, body: unknown, type = 'application/json'): void {
@@ -49,7 +56,9 @@ export function createPanoStoreHandler(dataDir: string) {
   const panosDir = join(dataDir, 'panos');
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
-      const path = (req.url ?? '/').split('?')[0]!.replace(/\/+$/, '');
+      const [rawPath, query = ''] = (req.url ?? '/').split('?');
+      const path = rawPath!.replace(/\/+$/, '');
+      const optional = new URLSearchParams(query).has('optional');
       if (path === '' && req.method === 'GET') {
         let ids: string[] = [];
         try {
@@ -80,10 +89,14 @@ export function createPanoStoreHandler(dataDir: string) {
         try {
           return send(res, 200, await readFile(target), FILES[file]);
         } catch {
+          if (optional) {
+            res.statusCode = 204;
+            return void res.end();
+          }
           return send(res, 404, { error: 'Not found' });
         }
       }
-      if (req.method === 'PUT') {
+      if (req.method === 'PUT' && WRITABLE.has(file)) {
         const body = await readBody(req);
         if (file === 'meta.json') {
           const meta = JSON.parse(body.toString('utf8')) as {

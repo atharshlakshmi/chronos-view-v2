@@ -1,15 +1,24 @@
 /**
  * Pano-to-pano transitions. A transition is a pure function of time, so the viewer stays
- * free of special cases: add a new one by implementing this interface (Stage 4 adds a
- * depth-based warp next to these).
+ * free of special cases: add a new one by implementing this interface and listing it in
+ * registry.ts.
  */
+
+/**
+ * How panos are re-projected while the camera is between them:
+ *  - none:  plain directional sampling (only valid with travel 0 or 1)
+ *  - proxy: stand-in scene (ground plane + facade cylinder), no depth needed
+ *  - depth: displaced meshes from real depth; the viewer uses proxy if a pano has no depth
+ */
+export type WarpMode = 'none' | 'proxy' | 'depth';
+
 export interface TransitionFrame {
   /** Blend from pano A (0) to pano B (1). */
   mix: number;
   /** Fraction of the A→B offset the camera has travelled (0..1). */
   travel: number;
-  /** Re-project panos through the proxy scene (needed whenever travel is not 0 or 1). */
-  warp: boolean;
+  /** Re-projection to use (anything but 'none' whenever travel is not 0 or 1). */
+  warp: WarpMode;
 }
 
 export interface Transition {

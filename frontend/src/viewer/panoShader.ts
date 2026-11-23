@@ -5,7 +5,8 @@
  *
  * Walking: the camera sits at uCam (metres, viewer world frame) while panos A and B sit at
  * uPosA/uPosB. With uWarp on, each pano is re-projected via the proxy scene (ground plane +
- * facade cylinder), giving ground parallax as the camera moves; Stage 4 swaps in real depth.
+ * facade cylinder), giving ground parallax as the camera moves. With real depth the viewer
+ * uses the displaced meshes in depthShader.ts instead.
  *
  * three.js compiles ShaderMaterial as GLSL ES 3.00, so textureGrad is available. We pass
  * gradients from a seam-free copy of u to avoid the 1-px mip-level seam where u wraps.
@@ -18,7 +19,51 @@ void main() {
 }
 `;
 
+/**
+ * Shared GLSL: equirect texture coordinates for a viewer-world direction through a pano's
+ * rotation (mirror of viewMath.equirectUvRot). Safe in vertex shaders.
+ */
+export const equirectGlsl = /* glsl */ `
+const float PI = 3.141592653589793;
+
+vec2 equirectUv(mat3 rot, vec3 dir) {
+  vec3 c = normalize(rot * dir);
+  float lon = atan(c.x, c.z);
+  float lat = -asin(clamp(c.y, -1.0, 1.0));
+  return vec2(fract(lon / (2.0 * PI) + 0.5), 0.5 - lat / PI);
+}
+`;
+
+/** Fragment-only (uses derivatives): seam-free equirect lookup and the depth debug colours. */
+export const equirectSampleGlsl = /* glsl */ `
+vec4 sampleEquirect(sampler2D tex, vec2 uv) {
+  vec2 uvSeam = vec2(fract(uv.x + 0.5), uv.y);  // continuous where u wraps
+  vec2 dx = dFdx(uv), dy = dFdy(uv);
+  vec2 dxs = dFdx(uvSeam), dys = dFdy(uvSeam);
+  if (abs(dxs.x) < abs(dx.x)) dx.x = dxs.x;
+  if (abs(dys.x) < abs(dy.x)) dy.x = dys.x;
+  return textureGrad(tex, uv, dx, dy);
+}
+
+// Debug colouring of metric depth (log scale, 1–80 m; sky dark). Polynomial turbo approximation.
+vec3 depthColor(float d) {
+  if (d > 600.0) return vec3(0.12, 0.05, 0.2);
+  float x = clamp(1.0 - log(max(d, 1.0)) / log(80.0), 0.0, 1.0);
+  vec4 kr = vec4(0.13572138, 4.61539260, -42.66032258, 132.13108234);
+  vec4 kg = vec4(0.09140261, 2.19418839, 4.84296658, -14.18503333);
+  vec4 kb = vec4(0.10667330, 12.64194608, -60.58204836, 110.36276771);
+  vec2 kr2 = vec2(-152.94239396, 59.28637943);
+  vec2 kg2 = vec2(4.27729857, 2.82956604);
+  vec2 kb2 = vec2(-89.90310912, 27.34824973);
+  vec4 v4 = vec4(1.0, x, x * x, x * x * x);
+  vec2 v2 = v4.zw * v4.z;
+  return vec3(dot(v4, kr) + dot(v2, kr2), dot(v4, kg) + dot(v2, kg2), dot(v4, kb) + dot(v2, kb2));
+}
+`;
+
 export const panoFragmentShader = /* glsl */ `
+${equirectGlsl}
+${equirectSampleGlsl}
 uniform sampler2D uPanoA;
 uniform sampler2D uPanoB;
 uniform mat3 uRotA; // viewer world -> camera (x right, y down, z forward)
@@ -31,9 +76,11 @@ uniform vec3 uPosB;
 uniform vec3 uProxy;  // (cameraHeight, radius, capHeight)
 uniform float uSplit; // wipe: A left of this screen fraction, B right; < 0 = off (blend by uMix)
 uniform vec2 uResolution;
+uniform sampler2D uDepthA;  // Stage 4 depth of pano A (debug view only here)
+uniform float uHasDepthA;
+uniform float uDebugDepth;  // 1 = show depth instead of colour (dimmed colour if none yet)
 varying vec3 vDir;
 
-const float PI = 3.141592653589793;
 const float INF = 1e9;
 
 vec3 proxyDir(vec3 ro, vec3 rd, vec3 p) {
@@ -58,17 +105,7 @@ vec3 proxyDir(vec3 ro, vec3 rd, vec3 p) {
 
 vec4 samplePano(sampler2D tex, mat3 rot, vec3 pos, vec3 dir) {
   vec3 d = uWarp > 0.5 ? proxyDir(uCam, dir, pos) : dir;
-  vec3 c = normalize(rot * d);
-  float lon = atan(c.x, c.z);
-  float lat = -asin(clamp(c.y, -1.0, 1.0));
-  float u = fract(lon / (2.0 * PI) + 0.5);
-  vec2 uv = vec2(u, 0.5 - lat / PI);
-  vec2 uvSeam = vec2(fract(u + 0.5), uv.y);     // continuous where u wraps
-  vec2 dx = dFdx(uv), dy = dFdy(uv);
-  vec2 dxs = dFdx(uvSeam), dys = dFdy(uvSeam);
-  if (abs(dxs.x) < abs(dx.x)) dx.x = dxs.x;
-  if (abs(dys.x) < abs(dy.x)) dy.x = dys.x;
-  return textureGrad(tex, uv, dx, dy);
+  return sampleEquirect(tex, equirectUv(rot, d));
 }
 
 void main() {
@@ -81,6 +118,10 @@ void main() {
     color = gl_FragCoord.x / uResolution.x < uSplit ? a : b;
   } else if (uMix > 0.0) {
     color = mix(a, samplePano(uPanoB, uRotB, uPosB, dir), uMix);
+  }
+  if (uDebugDepth > 0.5) {
+    float d = texture(uDepthA, equirectUv(uRotA, dir)).r;
+    color = vec4(uHasDepthA > 0.5 ? mix(depthColor(d), color.rgb, 0.15) : color.rgb * 0.3, 1.0);
   }
   gl_FragColor = color;
   #include <colorspace_fragment>

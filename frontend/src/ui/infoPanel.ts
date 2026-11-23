@@ -19,6 +19,7 @@ function formatCaptured(iso: string): string {
 /** Overlay with the current pano's details. */
 export class InfoPanel {
   private readonly el: HTMLElement;
+  private depth: { text: string; kind: 'ok' | 'busy' | 'off' } | null = null;
 
   constructor(container: HTMLElement) {
     this.el = document.createElement('aside');
@@ -50,6 +51,7 @@ export class InfoPanel {
       dl.append(dt, dd);
     }
     this.el.append(h, dl);
+    if (this.depth) this.setDepth(this.depth.text, this.depth.kind);
     if (meta.sourceUrl) {
       const a = document.createElement('a');
       a.href = meta.sourceUrl;
@@ -58,6 +60,19 @@ export class InfoPanel {
       a.textContent = 'Open on Mapillary ↗';
       this.el.append(a);
     }
+  }
+
+  /** Depth status line (Stage 4), e.g. "ready", "computing 40%", "unavailable: backend offline". */
+  setDepth(text: string, kind: 'ok' | 'busy' | 'off'): void {
+    this.depth = { text, kind };
+    let line = this.el.querySelector<HTMLElement>('.info-panel__depth');
+    if (!line) {
+      line = document.createElement('div');
+      line.className = 'info-panel__depth';
+      this.el.querySelector('.info-panel__stage')?.after(line);
+    }
+    line.dataset.kind = kind;
+    line.textContent = `Depth: ${text}`;
   }
 
   /** While comparing years, show the second capture's date and creator too. */

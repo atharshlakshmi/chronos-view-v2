@@ -79,6 +79,10 @@ code {
 .toolbar button:disabled {
   opacity: 0.5;
 }
+.toolbar__depth.is-on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
 .badge {
   font-size: 0.8rem;
   padding: 0.15rem 0.5rem;
@@ -434,4 +438,14 @@ code {
   border-top: 1px solid var(--border);
   padding-top: 0.35rem;
   color: #c4b5fd;
+}
+
+/* ---------- depth status (Stage 4) ---------- */
+.info-panel__depth {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-bottom: 0.35rem;
+}
+.info-panel__depth[data-kind='ok'] {
+  color: var(--ok);
 }

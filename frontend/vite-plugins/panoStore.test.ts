@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -61,5 +61,18 @@ describe('pano store dev plugin', () => {
     expect((await put('meta.json', JSON.stringify({ ...META }))).status).toBe(400); // id mismatch
     expect((await put('meta.json', JSON.stringify({ panoId: 'zzz' }))).status).toBe(400); // no attribution
     expect((await put('equirect.jpg', 'not a jpeg')).status).toBe(400);
+  });
+
+  it('serves backend depth files read-only', async () => {
+    expect((await fetch(`${base}/abc123/depth.png`)).status).toBe(404);
+    expect((await fetch(`${base}/abc123/depth.png?optional`)).status).toBe(204);
+    await mkdir(join(dir, 'panos/abc123'), { recursive: true });
+    await writeFile(join(dir, 'panos/abc123/depth.png'), new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    const res = await fetch(`${base}/abc123/depth.png`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect((await fetch(`${base}/abc123/depth.png`, { method: 'PUT', body: JPEG })).status).toBe(
+      405,
+    );
   });
 });

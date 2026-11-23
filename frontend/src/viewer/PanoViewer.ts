@@ -1,12 +1,21 @@
 import {
   BackSide,
   Box2,
+  ClampToEdgeWrapping,
   DataTexture,
+  DoubleSide,
+  FloatType,
+  HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
   Matrix3,
   Mesh,
+  NearestFilter,
+  OrthographicCamera,
   PerspectiveCamera,
+  PlaneGeometry,
+  RedFormat,
+  RepeatWrapping,
   RGBAFormat,
   Scene,
   ShaderMaterial,
@@ -17,11 +26,20 @@ import {
   Vector2,
   Vector3,
   WebGLRenderer,
+  WebGLRenderTarget,
 } from 'three';
-import type { Transition } from '../transitions/Transition';
+import type { DepthMap } from '../core/depthMap';
+import type { Transition, WarpMode } from '../transitions/Transition';
 import { wrapDeg } from '../core/geo';
 import type { PanoLink, PanoMetadata, ViewState } from '../core/types';
 import { NavArrows } from './navArrows';
+import {
+  compositeFragmentShader,
+  compositeVertexShader,
+  DEPTH_EDGE,
+  depthMeshFragmentShader,
+  depthMeshVertexShader,
+} from './depthShader';
 import { panoFragmentShader, panoVertexShader } from './panoShader';
 import {
   DEFAULT_PROXY,
@@ -41,6 +59,10 @@ const MAX_TEXTURE_WIDTH = 8192;
 const DIRECT_UPLOAD_MAX_WIDTH = 2048;
 /** Bytes uploaded per frame in progressive mode (~4 MB keeps frames under budget). */
 const UPLOAD_BYTES_PER_FRAME = 4 * 1024 * 1024;
+/** Depth mesh resolution (vertices ≈ 0.7° apart; the depth maps are 0.35°/texel). */
+const DEPTH_MESH_SEGMENTS: [number, number] = [512, 256];
+/** Far plane for the depth pass: sky sits at 650 m. */
+const DEPTH_FAR = 2000;
 
 type Slot = 'A' | 'B';
 /** Orientation of a pano; yawOffsetDeg is the Stage 2 year-alignment correction. */
@@ -52,6 +74,8 @@ export interface TransitionOptions {
   offset: Vec3;
   /** Called every frame with the camera's travel fraction (0..1), e.g. to move the map marker. */
   onProgress?: (travel: number) => void;
+  /** Depth of the new pano if already known (needed up front for a depth-warped step). */
+  depth?: DepthMap;
 }
 
 /** A large texture being filled strip by strip while the current image stays on screen. */
@@ -68,7 +92,19 @@ interface Animation {
   start: number;
   duration: number;
   opts: TransitionOptions;
+  /** Re-projection actually used (the transition's wish, downgraded if depth is missing). */
+  mode: WarpMode;
   resolve: () => void;
+}
+
+/** GPU resources for depth-warped steps, created on first use. */
+interface DepthPass {
+  scene: Scene;
+  meshes: Record<Slot, Mesh<SphereGeometry, ShaderMaterial>>;
+  targets: Record<Slot, WebGLRenderTarget>;
+  composite: Mesh<PlaneGeometry, ShaderMaterial>;
+  compositeScene: Scene;
+  compositeCamera: OrthographicCamera;
 }
 
 /** three.js 360° viewer: equirect on an inverted sphere, drag to look, scroll to zoom. */
@@ -91,6 +127,12 @@ export class PanoViewer {
   private readonly blank: DataTexture;
   private anim: Animation | null = null;
   private upload: UploadJob | null = null;
+  private readonly slotDepth: Record<Slot, DataTexture | null> = { A: null, B: null };
+  private depthPass: DepthPass | null = null;
+  private debugDepth = false;
+  private depthWarm = false;
+  /** Warp mode of the most recent step (for status display and debugging). */
+  lastWarp: WarpMode = 'none';
   private readonly cleanup: (() => void)[] = [];
 
   constructor(private readonly container: HTMLElement) {
@@ -119,6 +161,9 @@ export class PanoViewer {
         uPosB: { value: new Vector3() },
         uSplit: { value: -1 },
         uResolution: { value: new Vector2(1, 1) },
+        uDepthA: { value: blank },
+        uHasDepthA: { value: 0 },
+        uDebugDepth: { value: 0 },
         uProxy: {
           value: new Vector3(
             DEFAULT_PROXY.cameraHeight,
@@ -150,10 +195,11 @@ export class PanoViewer {
   }
 
   /** Show a pano immediately (first load). The viewer takes ownership of the bitmap. */
-  showPano(panoId: string, bitmap: ImageBitmap, meta: PanoPose): void {
+  showPano(panoId: string, bitmap: ImageBitmap, meta: PanoPose, depth?: DepthMap): void {
     this.clearCompare();
     this.finishTransition();
     this.setSlot('A', panoId, bitmap, meta);
+    if (depth) this.setDepth(panoId, depth);
     this.clearSlot('B');
     this.resetMotion();
     this.requestRender();
@@ -172,10 +218,11 @@ export class PanoViewer {
     this.clearCompare();
     this.finishTransition();
     if (!this.slotIds.A) {
-      this.showPano(panoId, bitmap, meta);
+      this.showPano(panoId, bitmap, meta, opts.depth);
       return Promise.resolve();
     }
     this.setSlot('B', panoId, bitmap, meta);
+    if (opts.depth) this.setDepth(panoId, opts.depth);
     const u = this.material.uniforms;
     (u.uPosA!.value as Vector3).set(0, 0, 0);
     (u.uPosB!.value as Vector3).set(...opts.offset);
@@ -183,11 +230,17 @@ export class PanoViewer {
     const dist = Math.hypot(...opts.offset);
     // The facade cylinder must contain both pano centres.
     (u.uProxy!.value as Vector3).setY(Math.max(DEFAULT_PROXY.radius, dist + 4));
+    // Decided once per step, so depth arriving mid-step doesn't switch methods.
+    let mode = opts.transition.frame(0.5).warp;
+    if (mode === 'depth' && !(this.slotDepth.A && this.slotDepth.B)) mode = 'proxy';
+    this.lastWarp = mode;
+    if (mode === 'depth') this.prepareDepthPass(opts.offset);
     return new Promise((resolve) => {
       this.anim = {
         start: performance.now(),
         duration: opts.transition.durationMs(dist),
         opts,
+        mode,
         resolve,
       };
       this.requestRender();
@@ -305,7 +358,173 @@ export class PanoViewer {
     u[`uPano${slot}`]!.value = this.makeTexture(bitmap);
     this.slotIds[slot] = panoId;
     this.slotPoses[slot] = { ...meta };
+    this.setSlotDepth(slot, null);
     this.applyRotation(slot);
+  }
+
+  // ---------- depth (Stage 4) ----------
+
+  /** Attach a depth map to a pano on screen (ignored if it isn't). */
+  setDepth(panoId: string, map: DepthMap | null): void {
+    const slot = this.slotOf(panoId);
+    if (slot) this.setSlotDepth(slot, map ? this.makeDepthTexture(map) : null);
+  }
+
+  hasDepth(panoId: string): boolean {
+    const slot = this.slotOf(panoId);
+    return !!slot && !!this.slotDepth[slot];
+  }
+
+  /** Colour the current pano by depth (debug view). */
+  setDebugDepth(on: boolean): void {
+    this.debugDepth = on;
+    this.material.uniforms.uDebugDepth!.value = on ? 1 : 0;
+    this.requestRender();
+  }
+
+  private setSlotDepth(slot: Slot, tex: DataTexture | null): void {
+    this.slotDepth[slot]?.dispose();
+    this.slotDepth[slot] = tex;
+    if (tex) this.warmDepthPass();
+    if (slot === 'A') {
+      this.material.uniforms.uDepthA!.value = tex ?? this.blank;
+      this.material.uniforms.uHasDepthA!.value = tex ? 1 : 0;
+    }
+    this.requestRender();
+  }
+
+  private makeDepthTexture(map: DepthMap): DataTexture {
+    const tex = new DataTexture(map.data, map.width, map.height, RedFormat, FloatType);
+    // Linear filtering of 32-bit floats needs OES_texture_float_linear (present on Macs).
+    const linear = this.renderer.extensions.has('OES_texture_float_linear');
+    tex.minFilter = tex.magFilter = linear ? LinearFilter : NearestFilter;
+    tex.wrapS = RepeatWrapping; // u wraps around the pano
+    tex.wrapT = ClampToEdgeWrapping;
+    tex.generateMipmaps = false;
+    tex.flipY = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  private ensureDepthPass(): DepthPass {
+    if (this.depthPass) return this.depthPass;
+    const geometry = new SphereGeometry(1, ...DEPTH_MESH_SEGMENTS);
+    const makeMesh = (): Mesh<SphereGeometry, ShaderMaterial> => {
+      const mesh = new Mesh(
+        geometry,
+        new ShaderMaterial({
+          vertexShader: depthMeshVertexShader,
+          fragmentShader: depthMeshFragmentShader,
+          uniforms: {
+            uPano: { value: this.blank },
+            uDepth: { value: this.blank },
+            uRot: { value: new Matrix3() },
+            uPos: { value: new Vector3() },
+            uTexel: { value: new Vector2(1 / 1024, 1 / 512) },
+            uEdge: { value: new Vector2(...DEPTH_EDGE) },
+          },
+          side: DoubleSide,
+        }),
+      );
+      // Vertices are displaced in the shader, so the geometry's 1 m bounding sphere is
+      // meaningless (and lies behind the camera once it has moved a metre).
+      mesh.frustumCulled = false;
+      return mesh;
+    };
+    const makeTarget = (): WebGLRenderTarget =>
+      new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: true });
+    const composite = new Mesh(
+      new PlaneGeometry(2, 2),
+      new ShaderMaterial({
+        vertexShader: compositeVertexShader,
+        fragmentShader: compositeFragmentShader,
+        uniforms: { uA: { value: null }, uB: { value: null }, uMix: { value: 0 } },
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    const compositeScene = new Scene();
+    compositeScene.add(composite);
+    const meshes = { A: makeMesh(), B: makeMesh() };
+    // No background: targets clear to alpha 0, which the composite reads as "not covered".
+    const scene = new Scene();
+    this.depthPass = {
+      scene,
+      meshes,
+      targets: { A: makeTarget(), B: makeTarget() },
+      composite,
+      compositeScene,
+      compositeCamera: new OrthographicCamera(-1, 1, 1, -1, 0, 1),
+    };
+    return this.depthPass;
+  }
+
+  /**
+   * Compile the depth shaders ahead of the first depth-warped step (otherwise that step
+   * stalls for ~350 ms). Uses parallel compilation where the browser supports it.
+   */
+  private warmDepthPass(): void {
+    if (this.depthWarm) return;
+    this.depthWarm = true;
+    const pass = this.ensureDepthPass();
+    pass.scene.add(pass.meshes.A);
+    void this.renderer
+      .compileAsync(pass.scene, this.camera)
+      .then(() => this.renderer.compileAsync(pass.compositeScene, pass.compositeCamera))
+      .catch(() => undefined)
+      .finally(() => pass.scene.remove(pass.meshes.A));
+  }
+
+  /** Point both depth meshes at the current slots; B sits at `offset`. */
+  private prepareDepthPass(offset: Vec3): void {
+    const pass = this.ensureDepthPass();
+    const u = this.material.uniforms;
+    for (const slot of ['A', 'B'] as const) {
+      const mu = pass.meshes[slot].material.uniforms;
+      const depth = this.slotDepth[slot]!;
+      mu.uPano!.value = u[`uPano${slot}`]!.value;
+      mu.uDepth!.value = depth;
+      (mu.uTexel!.value as Vector2).set(1 / depth.image.width, 1 / depth.image.height);
+      (mu.uRot!.value as Matrix3).copy(u[`uRot${slot}`]!.value as Matrix3);
+      (mu.uPos!.value as Vector3).set(...(slot === 'A' ? ([0, 0, 0] as Vec3) : offset));
+    }
+  }
+
+  /** Render both depth meshes from the camera position into targets, then blend to screen. */
+  private renderDepthPass(mix: number, cam: Vector3): void {
+    const pass = this.ensureDepthPass();
+    const size = this.renderer.getDrawingBufferSize(new Vector2());
+    const u = this.material.uniforms;
+    for (const slot of ['A', 'B'] as const) {
+      const t = pass.targets[slot];
+      if (t.width !== size.x || t.height !== size.y) t.setSize(size.x, size.y);
+      // The full-resolution texture may have been swapped in since prepareDepthPass.
+      pass.meshes[slot].material.uniforms.uPano!.value = u[`uPano${slot}`]!.value;
+    }
+    const { position, far } = this.camera;
+    const saved = position.clone();
+    position.copy(cam);
+    this.camera.far = DEPTH_FAR;
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+    for (const slot of ['A', 'B'] as const) {
+      pass.scene.add(pass.meshes[slot]);
+      this.renderer.setRenderTarget(pass.targets[slot]);
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.clear();
+      this.renderer.render(pass.scene, this.camera);
+      pass.scene.remove(pass.meshes[slot]);
+    }
+    this.renderer.setRenderTarget(null);
+    position.copy(saved);
+    this.camera.far = far;
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+    const cu = pass.composite.material.uniforms;
+    cu.uA!.value = pass.targets.A.texture;
+    cu.uB!.value = pass.targets.B.texture;
+    cu.uMix!.value = mix;
+    this.renderer.render(pass.compositeScene, pass.compositeCamera);
   }
 
   private applyRotation(slot: Slot): void {
@@ -368,6 +587,7 @@ export class PanoViewer {
     u.value = this.blank;
     this.slotIds[slot] = null;
     this.slotPoses[slot] = null;
+    this.setSlotDepth(slot, null);
   }
 
   private resetMotion(): void {
@@ -394,6 +614,9 @@ export class PanoViewer {
     this.slotIds.B = null;
     this.slotPoses.A = this.slotPoses.B;
     this.slotPoses.B = null;
+    const depthB = this.slotDepth.B;
+    this.slotDepth.B = null;
+    this.setSlotDepth('A', depthB);
     this.resetMotion();
     this.requestRender();
     anim.resolve();
@@ -411,7 +634,7 @@ export class PanoViewer {
     const f = anim.opts.transition.frame(t);
     const u = this.material.uniforms;
     u.uMix!.value = f.mix;
-    u.uWarp!.value = f.warp ? 1 : 0;
+    u.uWarp!.value = anim.mode === 'none' ? 0 : 1; // depth frames don't use the sphere
     const [x, y, z] = anim.opts.offset;
     (u.uCam!.value as Vector3).set(x * f.travel, y * f.travel, z * f.travel);
     anim.opts.onProgress?.(f.travel);
@@ -470,7 +693,12 @@ export class PanoViewer {
     this.camera.rotation.set(this.view.pitch * DEG, -this.view.yaw * DEG, 0);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
-    this.renderer.render(this.scene, this.camera);
+    const u = this.material.uniforms;
+    if (this.anim?.mode === 'depth' && !this.debugDepth) {
+      this.renderDepthPass(u.uMix!.value as number, u.uCam!.value as Vector3);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     const { clientWidth: w, clientHeight: h } = this.container;
     this.arrows.update(this.camera, w, h, this.view.pitch);
   }
@@ -569,6 +797,17 @@ export class PanoViewer {
     cancelAnimationFrame(this.frame);
     this.cancelUpload();
     for (const fn of this.cleanup) fn();
+    for (const slot of ['A', 'B'] as const) this.slotDepth[slot]?.dispose();
+    if (this.depthPass) {
+      const p = this.depthPass;
+      p.meshes.A.geometry.dispose();
+      for (const slot of ['A', 'B'] as const) {
+        p.meshes[slot].material.dispose();
+        p.targets[slot].dispose();
+      }
+      p.composite.geometry.dispose();
+      p.composite.material.dispose();
+    }
     this.renderer.dispose();
     this.material.dispose();
   }

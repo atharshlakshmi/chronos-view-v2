@@ -1,10 +1,11 @@
-import { fetchHealth } from './backend/client';
+import { BackendClient } from './backend/client';
 import { loadConfig } from './core/config';
 import { MissingTokenError, NoImageryError } from './core/errors';
 import { toEnu, type LatLng } from './core/geo';
 import { isAbortError } from './core/http';
 import { Store } from './core/state';
-import type { PanoMetadata, SourceName } from './core/types';
+import type { PanoLink, PanoMetadata, SourceName } from './core/types';
+import { DepthProvider, type DepthState } from './depth/DepthProvider';
 import { MapView } from './map/MapView';
 import { exportPano } from './sources/exportPano';
 import { LocalPanoSource } from './sources/LocalPanoSource';
@@ -17,7 +18,7 @@ import { showSetupBanner } from './ui/setupBanner';
 import { toast } from './ui/toasts';
 import { Toolbar } from './ui/toolbar';
 import { crossfadeTransition } from './transitions/crossfade';
-import { walkTransition } from './transitions/walk';
+import { walkOption, WALK_OPTIONS } from './transitions/registry';
 import { yearSwitchTransition } from './transitions/yearSwitch';
 import { TimeTravel } from './timeTravel';
 import { Timeline } from './ui/timeline';
@@ -38,6 +39,7 @@ interface HashState {
 }
 
 const HEALTH_POLL_MS = 15_000;
+const WALK_PREF_KEY = 'chronos.walk';
 /** Neighbours further apart than this are a teleport (crossfade), not a walk. */
 const MAX_WALK_M = 35;
 /** Pause on a pano before fetching its full-resolution image. */
@@ -59,6 +61,39 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 function lerpLatLng(a: LatLng, b: LatLng, f: number): LatLng {
   return { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
+}
+
+function readPref(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writePref(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // private mode etc.: the choice just isn't remembered
+  }
+}
+
+function depthLabel(state: DepthState | undefined): [string, 'ok' | 'busy' | 'off'] {
+  if (!state) return ['checking…', 'busy'];
+  switch (state.kind) {
+    case 'ready':
+      return [state.from === 'disk' ? 'ready (stored)' : 'ready', 'ok'];
+    case 'computing':
+      return [
+        state.message === 'queued'
+          ? 'queued on backend'
+          : `computing ${Math.round(state.progress * 100)}%`,
+        'busy',
+      ];
+    case 'missing':
+      return [`none (${state.reason}); walking uses the proxy warp`, 'off'];
+  }
 }
 
 function el<T extends HTMLElement>(selector: string): T {
@@ -113,10 +148,60 @@ export async function startApp(): Promise<void> {
   });
   new ResizeObserver(() => map.resize()).observe(mapPane);
 
-  const toolbar = new Toolbar(el<HTMLElement>('#toolbar'), {
-    onSourceChange: (s) => void switchSource(s),
-    onExport: () => void exportCurrent(),
+  let walkChoice = walkOption(readPref(WALK_PREF_KEY));
+  const toolbar = new Toolbar(
+    el<HTMLElement>('#toolbar'),
+    {
+      onSourceChange: (s) => void switchSource(s),
+      onExport: () => void exportCurrent(),
+      onWalkChange: (id) => {
+        walkChoice = walkOption(id);
+        writePref(WALK_PREF_KEY, walkChoice.id);
+      },
+      onDepthView: (on) => setDepthView(on),
+    },
+    WALK_OPTIONS,
+  );
+  toolbar.setWalk(walkChoice.id);
+  let debugDepthOn = false;
+  function setDepthView(on: boolean): void {
+    debugDepthOn = on;
+    toolbar.setDepthView(on);
+    viewer.setDebugDepth(on);
+  }
+  viewerPane.addEventListener('keydown', (e) => {
+    if (e.key === 'v' && !e.metaKey && !e.ctrlKey && !e.altKey) setDepthView(!debugDepthOn);
   });
+
+  // ---------- depth (Stage 4; fails soft) ----------
+  const backend = new BackendClient(config.backendUrl);
+  let backendOnline = false;
+  const depth = new DepthProvider(() => (backendOnline ? backend : null));
+  depth.onChange((panoId, state, map) => {
+    if (map) viewer.setDepth(panoId, map);
+    if (panoId === store.get().current?.panoId) info.setDepth(...depthLabel(state));
+  });
+
+  /** Attach cached depth now, and fetch or compute it in the background. */
+  function ensureDepth(source: PanoSource, panoId: string): void {
+    const cached = depth.get(panoId);
+    if (cached) viewer.setDepth(panoId, cached);
+    void depth.ensure(panoId, {
+      compute: true,
+      preferStored: source.name === 'local',
+      image: () => source.getEquirectBlob(panoId, { size: source.hasPreview ? 'preview' : 'full' }),
+    });
+  }
+
+  /** Depth for the panos you are most likely to step to next: the one ahead first. */
+  function prefetchDepth(source: PanoSource, links: PanoLink[]): void {
+    const ahead = viewer.pickLink(false);
+    const order = [
+      ...(ahead ? [ahead] : []),
+      ...links.filter((l) => l.kind !== 'nearby' && l.panoId !== ahead?.panoId),
+    ];
+    for (const link of order) ensureDepth(source, link.panoId);
+  }
 
   // ---------- time travel (Stage 2) ----------
   let compareMeta: PanoMetadata | null = null;
@@ -233,11 +318,12 @@ export async function startApp(): Promise<void> {
       if (signal.aborted) return preview.close();
 
       viewer.setLinks([], () => undefined);
+      info.setDepth(...depthLabel(depth.state(panoId)));
       // Year-aligned orientation (0 unless this pano's sequence was aligned in Stage 2).
       const pose = { ...meta, yawOffsetDeg: timeTravel.yawOffsetFor(meta) };
       let arrived: Promise<void>;
       if (!prev) {
-        viewer.showPano(panoId, preview, pose);
+        viewer.showPano(panoId, preview, pose, depth.get(panoId));
         map.setPosition(meta);
         arrived = Promise.resolve();
       } else {
@@ -250,15 +336,19 @@ export async function startApp(): Promise<void> {
             ? crossfadeTransition
             : opts.kind === 'year'
               ? yearSwitchTransition
-              : walkTransition,
+              : walkChoice.transition,
           offset: walking ? [e.x, 0, -e.y] : [0, 0, 0],
+          depth: depth.get(panoId),
           onProgress: walking ? (f) => map.setMarker(lerpLatLng(prev, meta, f)) : undefined,
         });
         if (!walking) map.setPosition(meta);
         void arrived.then(() => {
           if (!signal.aborted) map.setPosition(meta);
         });
+        if (walking)
+          console.debug('[walk]', viewer.lastWarp, `${Math.hypot(e.x, e.y).toFixed(1)} m`);
       }
+      ensureDepth(source, panoId);
 
       // Links can need a neighbourhood query: fetch them without delaying the image, and
       // show the arrows once we have arrived.
@@ -274,6 +364,7 @@ export async function startApp(): Promise<void> {
             }
           }
           stepping = false;
+          prefetchDepth(source, links);
           void timeTravel.onArrive({ ...meta, links }, opts.kind === 'year' ? 'year' : 'other');
           continuePendingStep();
         })
@@ -405,11 +496,22 @@ export async function startApp(): Promise<void> {
   // ---------- backend status (fails soft) ----------
   async function pollBackend(): Promise<boolean> {
     try {
-      const h = await fetchHealth(config.backendUrl);
+      const h = await backend.health();
       toolbar.setBackend(true, h.device);
+      if (!backendOnline) {
+        backendOnline = true;
+        // Back online: retry depth for where we are.
+        depth.resetFailures();
+        const cur = store.get().current;
+        if (cur) {
+          ensureDepth(sources[store.get().source], cur.panoId);
+          prefetchDepth(sources[store.get().source], cur.links);
+        }
+      }
       return true;
     } catch {
       toolbar.setBackend(false, '');
+      backendOnline = false;
       return false;
     }
   }

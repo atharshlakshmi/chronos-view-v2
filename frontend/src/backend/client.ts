@@ -1,20 +1,158 @@
-import { BackendOfflineError } from '../core/errors';
+import { BackendOfflineError, NetworkError } from '../core/errors';
+import { isAbortError } from '../core/http';
 
 export interface Health {
   status: 'ok';
   device: string;
   torch: string | null;
+  features?: { depth?: boolean };
+}
+
+export type JobState = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
+
+export interface JobStatus<R = unknown> {
+  id: string;
+  op: string;
+  status: JobState;
+  progress: number;
+  message: string;
+  result: R | null;
+  error: string | null;
+}
+
+export interface DepthInfo {
+  panoId: string;
+  /** Path on the backend, e.g. /panos/<id>/depth.png */
+  url: string;
+  width: number;
+  height: number;
+}
+
+export type DepthRequest =
+  | { status: 'done'; depth: DepthInfo }
+  | { status: Exclude<JobState, 'done'>; job: JobStatus<DepthInfo> };
+
+/** The backend answered, but with an error status (e.g. 404: nothing stored for this pano). */
+export class BackendHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'BackendHttpError';
+  }
+}
+
+/**
+ * Typed FastAPI client. Network failures become BackendOfflineError; callers must fail soft
+ * (CLAUDE.md: the frontend never blocks on the backend).
+ */
+export class BackendClient {
+  readonly baseUrl: string;
+
+  constructor(
+    baseUrl: string,
+    private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
+  ) {
+    this.baseUrl = baseUrl.replace(/\/$/, '');
+  }
+
+  private async call(path: string, init: RequestInit = {}): Promise<Response> {
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${this.baseUrl}${path}`, init);
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+      throw new BackendOfflineError(`Backend unreachable at ${this.baseUrl}`, { cause: err });
+    }
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+      const detail = typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`;
+      throw new BackendHttpError(res.status, detail);
+    }
+    return res;
+  }
+
+  async health(timeoutMs = 2000): Promise<Health> {
+    const res = await this.call('/health', { signal: AbortSignal.timeout(timeoutMs) }).catch(
+      (err: unknown) => {
+        throw err instanceof BackendOfflineError
+          ? err
+          : new BackendOfflineError(`Backend unreachable at ${this.baseUrl}`, { cause: err });
+      },
+    );
+    return (await res.json()) as Health;
+  }
+
+  /** Ask for a pano's depth. Without `image` the backend uses its stored copy (404 if none). */
+  async requestDepth(
+    panoId: string,
+    image: Blob | null,
+    signal?: AbortSignal,
+  ): Promise<DepthRequest> {
+    const form = new FormData();
+    form.set('panoId', panoId);
+    if (image) form.set('image', image, 'equirect.jpg');
+    const res = await this.call('/depth', { method: 'POST', body: form, signal });
+    return (await res.json()) as DepthRequest;
+  }
+
+  async job<R>(id: string, signal?: AbortSignal): Promise<JobStatus<R>> {
+    const res = await this.call(`/jobs/${encodeURIComponent(id)}`, { signal });
+    return (await res.json()) as JobStatus<R>;
+  }
+
+  async cancelJob(id: string): Promise<void> {
+    await this.call(`/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }).catch(
+      () => undefined,
+    );
+  }
+
+  /** Poll until the job finishes; resolves with its result, rejects on error/cancel. */
+  async waitForJob<R>(
+    id: string,
+    opts: {
+      signal?: AbortSignal;
+      intervalMs?: number;
+      onProgress?: (j: JobStatus<R>) => void;
+    } = {},
+  ): Promise<R> {
+    for (;;) {
+      const j = await this.job<R>(id, opts.signal);
+      opts.onProgress?.(j);
+      if (j.status === 'done') return j.result as R;
+      if (j.status === 'error' || j.status === 'cancelled') {
+        throw new NetworkError(`Backend job ${j.op} ${j.status}: ${j.error ?? ''}`.trim());
+      }
+      await new Promise<void>((resolve, reject) => {
+        const t = setTimeout(resolve, opts.intervalMs ?? 400);
+        opts.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(t);
+            reject(opts.signal!.reason);
+          },
+          { once: true },
+        );
+      });
+    }
+  }
+
+  /** Bytes of a file that may not exist (the backend answers 204 instead of 404). */
+  async optionalBytes(path: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
+    const sep = path.includes('?') ? '&' : '?';
+    const res = await this.call(`${path}${sep}optional=1`, { signal });
+    return res.status === 204 ? null : res.arrayBuffer();
+  }
+
+  /** Raw bytes of a backend file, e.g. /panos/<id>/depth.png. */
+  async bytes(path: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+    const res = await this.call(path, { signal });
+    return res.arrayBuffer();
+  }
 }
 
 /** GET /health with a short timeout. Throws BackendOfflineError; callers must fail soft. */
-export async function fetchHealth(baseUrl: string, timeoutMs = 2000): Promise<Health> {
-  try {
-    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/health`, {
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return (await res.json()) as Health;
-  } catch (err) {
-    throw new BackendOfflineError(`Backend unreachable at ${baseUrl}`, { cause: err });
-  }
+export function fetchHealth(baseUrl: string, timeoutMs = 2000): Promise<Health> {
+  return new BackendClient(baseUrl).health(timeoutMs);
 }

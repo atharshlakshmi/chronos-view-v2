@@ -4,5 +4,5 @@ import { easeInOutSine, type Transition } from './Transition';
 export const crossfadeTransition: Transition = {
   name: 'crossfade',
   durationMs: () => 380,
-  frame: (t) => ({ travel: 0, mix: easeInOutSine(t), warp: false }),
+  frame: (t) => ({ travel: 0, mix: easeInOutSine(t), warp: 'none' }),
 };

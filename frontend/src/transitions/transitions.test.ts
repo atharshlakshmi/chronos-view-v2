@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { directionFor, proxyDirection, type Vec3 } from '../viewer/viewMath';
 import { crossfadeTransition } from './crossfade';
-import { walkTransition } from './walk';
+import { depthWarpTransition } from './depthWarp';
+import { walkOption, WALK_OPTIONS } from './registry';
+import { proxyWalkTransition as walkTransition } from './walk';
 import { yearSwitchTransition } from './yearSwitch';
 
 describe('transitions', () => {
-  for (const tr of [walkTransition, crossfadeTransition, yearSwitchTransition]) {
+  for (const tr of [
+    walkTransition,
+    depthWarpTransition,
+    crossfadeTransition,
+    yearSwitchTransition,
+  ]) {
     it(`${tr.name}: exact endpoints, monotonic`, () => {
       expect(tr.frame(0)).toMatchObject({ mix: 0, travel: 0 });
       expect(tr.frame(1).mix).toBeCloseTo(1, 9);
@@ -19,6 +26,22 @@ describe('transitions', () => {
       }
     });
   }
+
+  it('moving transitions always re-project; crossfade never moves', () => {
+    for (const t of [0.1, 0.5, 0.9]) {
+      expect(walkTransition.frame(t).warp).toBe('proxy');
+      expect(depthWarpTransition.frame(t).warp).toBe('depth');
+      expect(yearSwitchTransition.frame(t).warp).toBe('depth');
+      expect(crossfadeTransition.frame(t)).toMatchObject({ warp: 'none', travel: 0 });
+    }
+  });
+
+  it('registry: depth warp is the default, unknown ids fall back to it', () => {
+    expect(WALK_OPTIONS.map((o) => o.id)).toEqual(['depth', 'proxy', 'crossfade']);
+    expect(walkOption('proxy').transition).toBe(walkTransition);
+    expect(walkOption('nope').transition).toBe(depthWarpTransition);
+    expect(walkOption(null).id).toBe('depth');
+  });
 
   it('walk duration grows with distance within bounds', () => {
     expect(walkTransition.durationMs(1)).toBe(550);
