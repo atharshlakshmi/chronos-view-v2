@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> Status: **v3. Stages 0–1 approved (`stage-0`, `stage-1`); Stage 2 done, awaiting approval.** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
+> Status: **v3. Stages 0–2 approved (`stage-0`…`stage-2`); Stage 4 in progress (done before Stage 3).** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
 >
 > **Decisions so far** (full log in [HANDOFF.md](HANDOFF.md)):
 > - **Free only.** No paid services, no services that need a card (so no Google Maps Platform).
@@ -189,6 +189,7 @@ Your order, with four changes:
 2. **Change highlighting moves to Stage 7** (it needs the backend).
 3. **Stages 1–3 are frontend-only**, giving an early, demoable app.
 4. **Evaluation is threaded:** timing from Stage 4, warp error in Stage 6, final tables plus study in Stage 8.
+5. **Stage 4 runs before Stage 3** (decided 2026-11-22). Neither depends on the other; Stage 5 needs both. Depth-based fog moved from Stage 4 to Stage 3.
 
 With a 36 GB M3 Pro, ML runs locally. Generation is still slow (minutes per pano), so the demo relies on **precomputed looks** and live prompts run in the background.
 
@@ -293,7 +294,7 @@ Every stage's "done when" implicitly includes the **end-of-stage ritual** (§0.2
 - [ ] `weather/openMeteo.ts`: archive client (hourly temperature, precipitation, cloud cover, weather code, visibility, wind) at the capture hour, with caching
 - [ ] `weather/sun.ts`: suncalc at the capture time, converted to the pano's local yaw/elevation; sunrise, sunset, golden hour
 - [ ] Two separate UI tabs: **Historical ("what was")** is read-only, with source cited; **Creative ("what if")** has presets (rain, fog, snow, night, golden hour, twilight), a time-of-day slider, and a prompt field (used in Stage 5)
-- [ ] Viewer effects: fog, rain/snow particles, colour grading for night/twilight/golden hour, sky gradient, sun marker
+- [ ] Viewer effects: fog (depth-based where `depth.png` exists, from Stage 4), rain/snow particles, colour grading for night/twilight/golden hour, sky gradient, sun marker
 - [ ] Historical mode drives the effects from the weather code and sun altitude
 
 **Files:** `frontend/src/weather/*`, `frontend/src/viewer/effects/*`, `frontend/src/ui/weatherPanel.ts`
@@ -323,7 +324,6 @@ Every stage's "done when" implicitly includes the **end-of-stage ritual** (§0.2
   - [ ] `Transition` interface plus registry plus dropdown *(interface done early in Stage 1; registry/dropdown still to do)*
   - [x] `CrossfadeTransition` *(done early in Stage 1, 380 ms; plus a proxy-scene `walk` transition)*
   - [ ] **`DepthWarpTransition`:** depth-displaced sphere meshes in shared ENU coordinates from Mapillary SfM poses; the camera moves A to B; distance-weighted crossfade; stretched triangles at depth edges masked; falls back to crossfade
-  - [ ] Depth-based fog
   - [ ] Optional browser depth (transformers.js + WebGPU) for a backend-free depth-warp
 
 **Files:** `backend/api/*`, `backend/pipeline/{equirect,depth}.py`, `backend/eval/timing.py`, `frontend/src/{backend,transitions}/*`

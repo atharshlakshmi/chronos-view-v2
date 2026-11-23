@@ -4,8 +4,8 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
 
 ## Current state
 
-- **Stage:** Stage 2 (time travel) complete, **waiting for approval** (then tag `stage-2`). Stages 0–1 are tagged.
-- **Last updated:** 2026-11-20
+- **Stage:** Stage 4 (backend, depth, depth-warp walking) **in progress**. Stages 0–2 are approved and tagged. Stage 3 now comes after Stage 4.
+- **Last updated:** 2026-11-22
 - **What exists:**
   - `frontend/`: the working Stage 1 app. Its main parts:
     - **Map:** MapLibre with the OpenFreeMap dark style, the Mapillary 360° coverage layer, a marker and a heading cone.
@@ -32,9 +32,9 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
 |---|---|---|
 | 0 Scaffold + coverage spike | approved | `stage-0` |
 | 1 Foundation | approved | `stage-1` |
-| 2 Time travel | done, awaiting approval | – |
-| 3 Weather + sun | not started | – |
-| 4 Backend + depth + walking | not started | – |
+| 2 Time travel | approved | `stage-2` |
+| 4 Backend + depth + walking | in progress (done before 3) | – |
+| 3 Weather + sun | not started (after 4) | – |
 | 5 Relight + stylize | not started | – |
 | 6 Consistency + precompute | not started | – |
 | 7 Change highlighting | not started | – |
@@ -124,6 +124,8 @@ Setup: `cd frontend && npm install && npm run dev`, then open http://localhost:5
 | 2026-11-21 | History = closest pano per year within 15 m from other sequences (`sources/history.ts`), computed from the cached link area (no extra Graph API call) | PLAN Stage 2; cheap |
 | 2026-11-21 | Multi-year map highlight computed in the browser from loaded vector tiles (positions + `captured_at` only) | No extra requests; unsafe tile IDs never used |
 | 2026-11-21 | While comparing, the footer credits both creators | CC-BY-SA attribution for every image on screen |
+| 2026-11-22 | Stage 2 approved; tagged `stage-2` locally | Owner approved |
+| 2026-11-22 | **Stage 4 before Stage 3.** Depth-based fog moves to Stage 3 | Nothing in 4 needs 3; depth fixes Stage 2 ghosting and the proxy-walk smear, and front-loads the MPS/ML risk. Stage 5 needs both, so the swap costs nothing |
 
 ## Next steps
 
