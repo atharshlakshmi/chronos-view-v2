@@ -183,6 +183,7 @@ export async function startApp(): Promise<void> {
       viewer.preloadDepth(panoId, map); // no-op if it's already on screen
     }
     if (panoId === store.get().current?.panoId) info.setDepth(...depthLabel(state));
+    if (map) timeTravel.onDepth();
   });
 
   /** Attach cached depth now, and fetch or compute it in the background. */
@@ -231,7 +232,22 @@ export async function startApp(): Promise<void> {
       renderAttribution(footer, store.get().current, m);
     },
     onError: (err) => handleError(err),
+    depth: {
+      get: (panoId) => depth.get(panoId),
+      ensure: (panoId) => {
+        const source = sources[store.get().source];
+        return depth.ensure(panoId, {
+          compute: true,
+          preferStored: source.name === 'local',
+          image: () =>
+            source.getEquirectBlob(panoId, { size: source.hasPreview ? 'preview' : 'full' }),
+        });
+      },
+    },
   });
+
+  // Dev-only handle for debugging and browser-driven checks (absent from production builds).
+  if (import.meta.env.DEV) Object.assign(window, { __chronos: { viewer, timeTravel, depth } });
 
   // ---------- URL hash (reload restores the pano and view) ----------
   let hashTimer = 0;

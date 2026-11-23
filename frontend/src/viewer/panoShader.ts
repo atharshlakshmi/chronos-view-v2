@@ -78,6 +78,10 @@ uniform float uSplit; // wipe: A left of this screen fraction, B right; < 0 = of
 uniform vec2 uResolution;
 uniform sampler2D uDepthA;  // Stage 4 depth of pano A (debug view only here)
 uniform float uHasDepthA;
+uniform sampler2D uDepthB;
+uniform float uHasDepthB;
+uniform float uReproject;   // compare: show B as seen from A's position, via A's depth
+uniform float uDepthScale;  // compare: per-pair multiplier on A's depth (see core/align.ts)
 uniform float uDebugDepth;  // 1 = show depth instead of colour (dimmed colour if none yet)
 varying vec3 vDir;
 
@@ -108,14 +112,38 @@ vec4 samplePano(sampler2D tex, mat3 rot, vec3 pos, vec3 dir) {
   return sampleEquirect(tex, equirectUv(rot, d));
 }
 
+/**
+ * Compare (Stage 2 + depth): the other year's pano B was taken uPosB metres away. Each view
+ * ray hits the scene at A's depth; sampling B towards that 3D point shows what B saw *from
+ * here*, so near objects line up instead of ghosting. Where B's own depth says the point
+ * was hidden from B (it saw something nearer), fall back to B's plain image.
+ */
+vec4 sampleCompareB(vec3 dir) {
+  vec4 plain = sampleEquirect(uPanoB, equirectUv(uRotB, dir));
+  if (uReproject < 0.5) return plain;
+  float dA = texture(uDepthA, equirectUv(uRotA, dir)).r;
+  if (dA < 600.0) dA *= uDepthScale;  // sky stays far
+  vec3 toPoint = dir * dA - uPosB;
+  vec2 uvB = equirectUv(uRotB, toPoint);
+  vec4 projected = sampleEquirect(uPanoB, uvB);
+  float seen = 1.0;
+  if (uHasDepthB > 0.5) {
+    float dB = texture(uDepthB, uvB).r;
+    seen = 1.0 - smoothstep(1.15, 1.4, length(toPoint) / max(dB, 0.3));
+  }
+  return mix(plain, projected, seen);
+}
+
 void main() {
   vec3 dir = normalize(vDir);
   vec4 a = samplePano(uPanoA, uRotA, uPosA, dir);
   vec4 color = a;
-  // Both branches are uniform, so the derivatives inside samplePano stay well defined.
+  // All branches are uniform, so the derivatives inside the samplers stay well defined.
   if (uSplit >= 0.0) {
-    vec4 b = samplePano(uPanoB, uRotB, uPosB, dir);
+    vec4 b = uReproject > 0.5 ? sampleCompareB(dir) : samplePano(uPanoB, uRotB, uPosB, dir);
     color = gl_FragCoord.x / uResolution.x < uSplit ? a : b;
+  } else if (uReproject > 0.5) {
+    color = mix(a, sampleCompareB(dir), uMix);
   } else if (uMix > 0.0) {
     color = mix(a, samplePano(uPanoB, uRotB, uPosB, dir), uMix);
   }

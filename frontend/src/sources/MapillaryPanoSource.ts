@@ -1,5 +1,5 @@
 import { MissingTokenError, NetworkError } from '../core/errors';
-import { bboxAround, haversineM, toEnu, type LatLng } from '../core/geo';
+import { bboxAround, fromEnu, haversineM, toEnu, type LatLng } from '../core/geo';
 import { fetchWithRetry, isAbortError, redact } from '../core/http';
 import { Lru } from '../core/lru';
 import type { HistoricalCapture, PanoLink, PanoMetadata, PanoRef } from '../core/types';
@@ -26,10 +26,18 @@ const LINK_RADIUS_M = 30;
 const AREA_HALF_M = 60;
 /** First, cheap search radius for findNearest; widened only if it finds nothing. */
 const NEAREST_FIRST_M = 12;
+/** Links of a pano are usable from an area while it lies this far inside the area's edge. */
+const AREA_MARGIN_M = AREA_HALF_M - LINK_RADIUS_M;
+/**
+ * Once a walk gets this far from its area's centre, the next area is fetched in the
+ * background, centred ahead (an area query takes 1–7 s; walking 15 m takes ~4 s).
+ */
+const PREFETCH_AT_M = 15;
 
 interface Area {
   center: LatLng;
   images: Promise<MlyImage[]>;
+  ready: boolean;
 }
 const MAX_AREAS = 6;
 
@@ -147,7 +155,25 @@ export class MapillaryPanoSource implements PanoSource {
     const around = await this.areaAround(positionOf(img)!, signal);
     const links = buildLinks(toCandidate(img), around.map(toCandidate));
     this.links.set(panoId, links);
+    this.prefetchAhead(positionOf(img)!);
     return links;
+  }
+
+  /**
+   * Walking towards the edge of the loaded area: start loading the next one, centred
+   * PREFETCH_AT_M beyond the walker in the direction away from the current centre, so
+   * later steps find their links already cached instead of pausing for a query.
+   */
+  private prefetchAhead(p: LatLng): void {
+    const home = this.areas.find((a) => a.ready && covers(a.center, p, AREA_MARGIN_M));
+    if (!home) return;
+    const e = toEnu(home.center, p);
+    const dist = Math.hypot(e.x, e.y);
+    if (dist < PREFETCH_AT_M) return;
+    const ahead = fromEnu(p, { x: (e.x / dist) * PREFETCH_AT_M, y: (e.y / dist) * PREFETCH_AT_M });
+    // Already loaded or loading an area that keeps us covered for the next stretch?
+    if (this.areas.some((a) => a !== home && covers(a.center, ahead, AREA_MARGIN_M))) return;
+    this.newArea(ahead);
   }
 
   async getHistory(panoId: string, signal?: AbortSignal): Promise<HistoricalCapture[]> {
@@ -158,22 +184,32 @@ export class MapillaryPanoSource implements PanoSource {
     return capturesByYear(withCreator(img), around.map(withCreator), HISTORY_RADIUS_M);
   }
 
-  /** Panos in a cached area that covers p's link radius, or in a new area centred on p. */
+  /**
+   * Panos in a cached area that covers p's link radius (preferring one already loaded over a
+   * prefetch still in flight), or in a new area centred on p.
+   */
   private async areaAround(p: LatLng, signal?: AbortSignal): Promise<MlyImage[]> {
-    const margin = AREA_HALF_M - LINK_RADIUS_M;
-    const hit = this.areas.find((a) => {
-      const e = toEnu(a.center, p);
-      return Math.abs(e.x) <= margin && Math.abs(e.y) <= margin;
-    });
-    // Not tied to the caller's signal: an area is shared by later steps and prefetches.
-    const area = hit ?? { center: p, images: this.panosAround(p.lat, p.lng, AREA_HALF_M) };
-    this.areas = [area, ...this.areas.filter((a) => a !== area)].slice(0, MAX_AREAS);
-    area.images.catch(() => {
-      this.areas = this.areas.filter((a) => a !== area);
-    });
+    const hits = this.areas.filter((a) => covers(a.center, p, AREA_MARGIN_M));
+    const area = hits.find((a) => a.ready) ?? hits[0] ?? this.newArea(p);
+    this.areas = [area, ...this.areas.filter((a) => a !== area)];
     const images = await area.images;
     signal?.throwIfAborted();
     return images;
+  }
+
+  /** Start an area query. Not tied to any caller's signal: areas are shared by later steps. */
+  private newArea(center: LatLng): Area {
+    const area: Area = {
+      center,
+      images: this.panosAround(center.lat, center.lng, AREA_HALF_M),
+      ready: false,
+    };
+    area.images.then(
+      () => (area.ready = true),
+      () => (this.areas = this.areas.filter((a) => a !== area)),
+    );
+    this.areas = [area, ...this.areas].slice(0, MAX_AREAS);
+    return area;
   }
 
   async getEquirectBlob(panoId: string, opts: EquirectOptions = {}): Promise<Blob> {
@@ -223,6 +259,11 @@ export class MapillaryPanoSource implements PanoSource {
   async getEquirect(panoId: string, opts: EquirectOptions = {}): Promise<ImageBitmap> {
     return decodeEquirect(await this.getEquirectBlob(panoId, opts), opts.maxWidth);
   }
+}
+
+function covers(center: LatLng, p: LatLng, margin: number): boolean {
+  const e = toEnu(center, p);
+  return Math.abs(e.x) <= margin && Math.abs(e.y) <= margin;
 }
 
 function toCandidate(img: MlyImage): LinkCandidate {

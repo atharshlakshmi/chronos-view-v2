@@ -123,6 +123,8 @@ export class PanoViewer {
   private readonly slotIds: Record<Slot, string | null> = { A: null, B: null };
   private readonly slotPoses: Record<Slot, PanoPose | null> = { A: null, B: null };
   private comparing = false;
+  /** Position of the compare pano relative to the current one (metres), if known. */
+  private compareOffset: Vec3 | null = null;
   private compareMix = 0.5;
   private readonly blank: DataTexture;
   private anim: Animation | null = null;
@@ -165,6 +167,10 @@ export class PanoViewer {
         uResolution: { value: new Vector2(1, 1) },
         uDepthA: { value: blank },
         uHasDepthA: { value: 0 },
+        uDepthB: { value: blank },
+        uHasDepthB: { value: 0 },
+        uReproject: { value: 0 },
+        uDepthScale: { value: 1 },
         uDebugDepth: { value: 0 },
         uProxy: {
           value: new Vector3(
@@ -418,11 +424,24 @@ export class PanoViewer {
     this.slotDepth[slot]?.dispose();
     this.slotDepth[slot] = tex;
     if (tex) this.warmDepthPass();
-    if (slot === 'A') {
-      this.material.uniforms.uDepthA!.value = tex ?? this.blank;
-      this.material.uniforms.uHasDepthA!.value = tex ? 1 : 0;
-    }
+    const u = this.material.uniforms;
+    u[`uDepth${slot}`]!.value = tex ?? this.blank;
+    u[`uHasDepth${slot}`]!.value = tex ? 1 : 0;
+    this.updateReprojection();
     this.requestRender();
+  }
+
+  /** Compare re-projects the other year whenever the current pano has depth. */
+  private updateReprojection(): void {
+    const on = this.comparing && !!this.compareOffset && !!this.slotDepth.A;
+    const u = this.material.uniforms;
+    u.uReproject!.value = on ? 1 : 0;
+    if (on) (u.uPosB!.value as Vector3).set(...this.compareOffset!);
+  }
+
+  /** True while Compare shows the other year re-projected through depth. */
+  get compareReprojected(): boolean {
+    return (this.material.uniforms.uReproject!.value as number) > 0.5;
   }
 
   private makeDepthTexture(map: DepthMap): DataTexture {
@@ -582,12 +601,26 @@ export class PanoViewer {
     return this.comparing;
   }
 
-  /** Show a second pano in slot B, blended (setCompareMix) or wiped (setWipe) against A. */
-  setCompare(panoId: string, bitmap: ImageBitmap, meta: PanoPose): void {
+  /**
+   * Show a second pano in slot B, blended (setCompareMix) or wiped (setWipe) against A.
+   * With `offset` (B's position relative to A) and depth for A, B is re-projected to A's
+   * viewpoint (A's depth × `depthScale`); B's depth keeps surfaces B couldn't see from
+   * smearing. Omit `offset` for a plain blend.
+   */
+  setCompare(
+    panoId: string,
+    bitmap: ImageBitmap,
+    meta: PanoPose,
+    opts: { offset?: Vec3; depth?: DepthMap; depthScale?: number } = {},
+  ): void {
     this.finishTransition();
     this.setSlot('B', panoId, bitmap, meta);
     this.resetMotion();
     this.comparing = true;
+    this.compareOffset = opts.offset ?? null;
+    this.material.uniforms.uDepthScale!.value = opts.depthScale ?? 1;
+    if (opts.depth) this.setDepth(panoId, opts.depth);
+    this.updateReprojection();
     this.material.uniforms.uMix!.value = this.compareMix;
     this.requestRender();
   }
@@ -607,6 +640,8 @@ export class PanoViewer {
   clearCompare(): void {
     if (!this.comparing) return;
     this.comparing = false;
+    this.compareOffset = null;
+    this.updateReprojection();
     this.clearSlot('B');
     this.material.uniforms.uMix!.value = 0;
     this.material.uniforms.uSplit!.value = -1;
@@ -647,7 +682,9 @@ export class PanoViewer {
     this.slotPoses.A = this.slotPoses.B;
     this.slotPoses.B = null;
     const depthB = this.slotDepth.B;
-    this.slotDepth.B = null;
+    this.slotDepth.B = null; // moved to A, not disposed
+    u.uDepthB!.value = this.blank;
+    u.uHasDepthB!.value = 0;
     this.setSlotDepth('A', depthB);
     this.resetMotion();
     this.requestRender();

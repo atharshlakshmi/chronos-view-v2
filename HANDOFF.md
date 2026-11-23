@@ -54,12 +54,13 @@ Setup:
 **Depth and walking**
 - Depth scale is calibrated to a 2.2 m camera height, not measured, so car-roof or head-height captures are slightly off (`depth.json` → `stats.scale`).
 - Depth isn't computed while you walk: backend jobs wait until you've stood still for 1.2 s (the model shares the GPU with the browser). Off the precomputed route, a continuous walk therefore uses the proxy warp; depth catches up when you pause. Precompute any route you'll demo.
-- Walking can pause for 1–4 s when you leave the cached 60 m link area (a new Graph API query).
+- Walking far in one go can still pause if Mapillary is slow: the next 60 m link area is prefetched once you're 15 m from the current area's centre, and a query takes 1–7 s.
 - Occluded areas seen badly by both panos can smear mid-step; both ends of a step are exact.
 - Sky edges are blocky in the depth view (coarse SegFormer mask).
 
 **Time travel**
-- Years 8–12 m apart ghost in Compare: yaw alignment fixes one direction only, and Compare doesn't use depth yet (planned for Stage 7's year alignment). Wipe hides it.
+- Compare re-projects the other year through the current pano's depth, with a per-pair depth scale found by image matching (2021 at the 8-year spot needs 2.8×: cross-year SfM positions and monocular depth are both rough). Facades line up much better, but objects present in only one year still ghost, and wavy depth can ripple fine detail. Pairs where depth doesn't help fall back to the plain blend automatically.
+- Depth scale for *walking* is still the 2.2 m ground calibration. The bike-mounted captures are tilted ~23°, which the backend doesn't level yet (calibration off by ~1.1×).
 - Yaw corrections last only for the session and aren't saved to `meta.json`.
 - "Nearby" arrows can cross into another capture year when no same-era pano is in that direction.
 
@@ -98,6 +99,8 @@ Setup:
 | 11-22 | Depth source order: dev-plugin file → backend cache → job (upload the 2K preview) | Works offline once computed; no backend access to Mapillary needed |
 | 11-22 | Warp mode chosen once per step with depth passed into `transitionTo`; shaders compiled with `compileAsync`; missing-file probes return 204 | Fixed bugs found in browser testing: never-used depth, a 367 ms first-step stall, console 404 noise |
 | 11-23 | Backend depth jobs start only after 1.2 s without a step; depth PNGs decode in a Web Worker; neighbours' depth textures are uploaded ahead of use | Owner saw stutter: a depth job running mid-walk dropped frames (up to 100 ms), and each decode cost ~10 ms on the main thread. Now 60 fps with continuous walking |
+| 11-23 | Link areas prefetched ahead of the walker (15 m from the area centre, centred 15 m further out); steps prefer a loaded area over one in flight | Walking paused 1–4 s on each new area query |
+| 11-23 | Compare re-projects the other year through the current pano's depth × a per-pair scale, searched by gradient NCC against plain blending (the infinite-depth limit); yaw alignment runs at that scale | Raw depth + cross-year SfM made facades worse (2021 needed ~2.5×); the search picks 2.8× there and 1.19× for 2017, and falls back to plain when depth doesn't help |
 | 11-22 | `/looks` deferred to Stage 5; browser depth and the Colab notebook skipped | Depth on disk already covers the offline demo |
 
 ## Next steps

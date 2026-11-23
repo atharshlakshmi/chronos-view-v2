@@ -8,6 +8,7 @@
  * (transitivity error median 0.4–0.9° vs 3.4°), proxy re-projection made it worse, and
  * SfM is usually within a few degrees, hence the narrow search and the "beats zero" gate.
  */
+import { depthAt, type DepthMap } from './depthMap';
 import { equirectUvRot, type Mat3, type Vec3 } from '../viewer/viewMath';
 
 /** Luminance (0..1), row-major, row 0 = top of the equirect. */
@@ -62,11 +63,34 @@ function sampleBilinear(px: EquirectPixels, u: number, v: number): number {
   );
 }
 
+/**
+ * Re-project B to A's viewpoint while sampling the band: each world direction from A hits
+ * the scene at A's depth, and B is sampled towards that point from its own position.
+ */
+export interface Reprojection {
+  depthA: DepthMap;
+  rotA: Mat3;
+  /** B's position relative to A (metres, viewer world frame). */
+  posB: Vec3;
+  /**
+   * Multiplier on A's depth. Scaling depth by s is the same as scaling the A→B offset by
+   * 1/s, so this absorbs both depth-scale and cross-year position errors.
+   */
+  scale: number;
+}
+
+/** Depths at or beyond this are sky / far, and stay put when scaled. */
+const FAR_M = 600;
+
+/** Depth scales tried for a pair (log-spaced). */
+export const DEPTH_SCALES = [0.5, 0.7, 1, 1.4, 2, 2.8, 4];
+
 /** Luminance on a world-aligned (yaw × elevation) grid; rows from high to low elevation. */
 export function worldBand(
   px: EquirectPixels,
   rot: Mat3,
   o: AlignOptions = DEFAULT_ALIGN,
+  reproject?: Reprojection,
 ): Float32Array {
   const cols = Math.round(360 / o.binDeg);
   const rows = Math.round((o.bandDeg[1] - o.bandDeg[0]) / o.binDeg);
@@ -80,7 +104,15 @@ export function worldBand(
       d[0] = Math.sin(yaw) * ce;
       d[1] = Math.sin(el);
       d[2] = -Math.cos(yaw) * ce;
-      const [u, v] = equirectUvRot(d, rot);
+      let target: Vec3 = d;
+      if (reproject) {
+        const [ua, va] = equirectUvRot(d, reproject.rotA);
+        const raw = depthAt(reproject.depthA, ua, va);
+        const dist = raw >= FAR_M ? raw : raw * reproject.scale;
+        const p = reproject.posB;
+        target = [d[0] * dist - p[0], d[1] * dist - p[1], d[2] * dist - p[2]];
+      }
+      const [u, v] = equirectUvRot(target, rot);
       out[r * cols + c] = sampleBilinear(px, u, v);
     }
   }
@@ -185,6 +217,104 @@ export function estimateYawOffset(
   const atEdge = i === 0 || i === scores.length - 1;
   const applied = !atEdge && score - scoreAtZero >= o.minGain;
   return { offsetDeg: applied ? bestDeg : 0, bestDeg, score, scoreAtZero, applied };
+}
+
+/**
+ * Like estimateYawOffset, but B is re-projected to A's viewpoint through A's depth, so the
+ * estimate measures heading error only (without depth, a capture several metres away also
+ * pulls the yaw towards whichever facade dominates the parallax). `rotBFor(δ)` is B's
+ * rotation with an extra yaw δ; candidates are searched coarse (2 bins) then fine.
+ */
+export function estimateYawOffsetWithDepth(
+  a: EquirectPixels,
+  rotA: Mat3,
+  depthA: DepthMap,
+  b: EquirectPixels,
+  rotBFor: (yawDeg: number) => Mat3,
+  posB: Vec3,
+  o: AlignOptions = DEFAULT_ALIGN,
+  depthScale = 1,
+): AlignResult {
+  const cols = Math.round(360 / o.binDeg);
+  const fa = gradientFeature(worldBand(a, rotA, o), cols, o);
+  const reproject: Reprojection = { depthA, rotA, posB, scale: depthScale };
+  const maxK = Math.round(o.searchDeg / o.binDeg);
+  const cache = new Map<number, number>();
+  const score = (k: number): number => {
+    let s = cache.get(k);
+    if (s === undefined) {
+      const fb = gradientFeature(worldBand(b, rotBFor(k * o.binDeg), o, reproject), cols, o);
+      s = scoreAt(fa, fb, cols, 0);
+      cache.set(k, s);
+    }
+    return s;
+  };
+  let best = 0;
+  for (let k = -maxK; k <= maxK; k += 2) if (score(k) > score(best)) best = k;
+  for (const k of [best - 1, best + 1]) {
+    if (Math.abs(k) <= maxK && score(k) > score(best)) best = k;
+  }
+  let frac = 0;
+  if (Math.abs(best) < maxK) {
+    const [l, m, r] = [score(best - 1), score(best), score(best + 1)];
+    const den = l - 2 * m + r;
+    if (Math.abs(den) > 1e-12) frac = Math.max(-0.5, Math.min(0.5, (0.5 * (l - r)) / den));
+  }
+  const bestDeg = (best + frac) * o.binDeg;
+  const atEdge = Math.abs(best) >= maxK;
+  const applied = !atEdge && score(best) - score(0) >= o.minGain;
+  return {
+    offsetDeg: applied ? bestDeg : 0,
+    bestDeg,
+    score: score(best),
+    scoreAtZero: score(0),
+    applied,
+  };
+}
+
+export interface DepthScaleResult {
+  /** Best depth multiplier, or null when plain (unprojected) blending matches better. */
+  scale: number | null;
+  score: number;
+  plainScore: number;
+}
+
+/**
+ * Find the depth scale at which B, re-projected to A's viewpoint, matches A best; compare
+ * against plain sampling (the infinite-depth limit). Monocular depth and cross-year SfM
+ * positions are both too rough to trust as-is: on the 8-year Helsinki spot the 2021 capture
+ * (8 m away) needed ~2–2.5× to line its facade up.
+ */
+export function estimateDepthScale(
+  a: EquirectPixels,
+  rotA: Mat3,
+  depthA: DepthMap,
+  b: EquirectPixels,
+  rotB: Mat3,
+  posB: Vec3,
+  o: AlignOptions = DEFAULT_ALIGN,
+  scales: readonly number[] = DEPTH_SCALES,
+): DepthScaleResult {
+  const cols = Math.round(360 / o.binDeg);
+  const fa = gradientFeature(worldBand(a, rotA, o), cols, o);
+  const at = (scale: number | null): number => {
+    const rep = scale === null ? undefined : { depthA, rotA, posB, scale };
+    return scoreAt(fa, gradientFeature(worldBand(b, rotB, o, rep), cols, o), cols, 0);
+  };
+  const plainScore = at(null);
+  let best = { scale: scales[0]!, score: at(scales[0]!) };
+  for (const s of scales.slice(1)) {
+    const score = at(s);
+    if (score > best.score) best = { scale: s, score };
+  }
+  // Refine between the neighbouring candidates.
+  for (const f of [0.85, 1.18]) {
+    const s = best.scale * f;
+    const score = at(s);
+    if (score > best.score) best = { scale: s, score };
+  }
+  const useDepth = best.score >= plainScore + o.minGain;
+  return { scale: useDepth ? best.scale : null, score: best.score, plainScore };
 }
 
 /** Decode an equirect blob to a small luminance image for alignment (browser only). */

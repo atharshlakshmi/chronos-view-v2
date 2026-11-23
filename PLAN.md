@@ -255,7 +255,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 - [x] Info panel and attribution show both captures while blending
 
 **Done when:** at a multi-year spot, ≥2 years are listed, switching keeps the view direction, and buildings align within a few degrees.
-**Fallback:** ghosting from position offsets is hidden by the wipe. Stage 4 depth exists, but Compare doesn't use it yet; depth reprojection of the compare year is part of Stage 7's year alignment.
+**Fallback:** ghosting from position offsets is hidden by the wipe. Since Stage 4, Compare also re-projects the other year through depth (per-pair scale), which removes most facade ghosting.
 
 ---
 
@@ -356,7 +356,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Goal:** Outline what changed between two years at the same spot.
 
 - [ ] Mask2Former (Mapillary Vistas) on perspective views merged to equirect: building, vegetation, lane-marking/bike-lane classes
-- [ ] Year alignment: Stage 2 yaw refinement + depth reprojection
+- [ ] Year alignment: Stage 2 yaw refinement + depth reprojection *(Compare already re-projects with a per-pair depth scale, done 2026-11-23 after Stage 4; reuse it for the change masks)*
 - [ ] Per-class XOR, morphology, area filter; ignore transient classes (cars, people, sky); labelled change polygons
 - [ ] Optional SAM 2 outline refinement
 - [ ] "Show changes" toggle: coloured contours, labels, legend

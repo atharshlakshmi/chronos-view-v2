@@ -8,12 +8,15 @@
  * year stays aligned while you walk along it.
  */
 import {
+  estimateDepthScale,
   estimateYawOffset,
+  estimateYawOffsetWithDepth,
   luminanceFromBlob,
   type AlignResult,
   type EquirectPixels,
 } from './core/align';
-import { haversineM } from './core/geo';
+import type { DepthMap } from './core/depthMap';
+import { haversineM, toEnu } from './core/geo';
 import { isAbortError } from './core/http';
 import { Lru } from './core/lru';
 import type { HistoricalCapture, PanoMetadata } from './core/types';
@@ -22,7 +25,7 @@ import type { PanoSource } from './sources/PanoSource';
 import type { InfoPanel } from './ui/infoPanel';
 import type { CompareMode, Timeline } from './ui/timeline';
 import type { WipeHandle } from './ui/wipeHandle';
-import { correctedPanoRotation } from './viewer/viewMath';
+import { correctedPanoRotation, type Vec3 } from './viewer/viewMath';
 import type { PanoViewer } from './viewer/PanoViewer';
 
 export interface TimeTravelDeps {
@@ -39,7 +42,17 @@ export interface TimeTravelDeps {
   /** Re-render the footer credits (both panos while comparing). */
   onCompareChanged: (compare: PanoMetadata | null) => void;
   onError: (err: unknown) => void;
+  /** Depth for a pano: cached now, or fetched/computed (null when unavailable). */
+  depth: {
+    get(panoId: string): DepthMap | undefined;
+    ensure(panoId: string): Promise<DepthMap | null>;
+  };
 }
+
+/** How long Compare waits for the current pano's depth before aligning without it. */
+const DEPTH_WAIT_MS = 4000;
+
+type AlignMethod = 'image' | 'depth';
 
 interface Spot {
   anchor: PanoMetadata;
@@ -60,7 +73,9 @@ export class TimeTravel {
   private spot: Spot | null = null;
   private spotCtl: AbortController | null = null;
   private readonly corrections = new Map<string, number>();
-  private readonly aligned = new Map<string, AlignResult>();
+  private readonly aligned = new Map<string, AlignResult & { method: AlignMethod }>();
+  /** Depth scale per (current, target) pair; null = plain blend matched better. */
+  private readonly pairScales = new Map<string, number | null>();
   private readonly pixels = new Lru<string, Promise<EquirectPixels>>(8);
   private compare: CompareState | null = null;
   private mode: CompareMode = 'blend';
@@ -90,6 +105,7 @@ export class TimeTravel {
     this.spotCtl = ctl;
     this.spot = null;
     this.aligned.clear();
+    this.pairScales.clear();
     this.d.timeline.setLoading();
     try {
       const source = this.d.source();
@@ -134,17 +150,29 @@ export class TimeTravel {
     const { signal } = ctl;
     const source = this.d.source();
     try {
+      // Depth lets Compare re-project the other year to this viewpoint (and align better).
+      void this.d.depth.ensure(target.panoId);
+      await this.waitForDepth(this.spot?.anchor.panoId ?? cur.panoId);
       await this.ensureAligned(target);
+      const depthScale = await this.pairScale(cur, target.panoId);
       const meta = await source.getMetadata(target.panoId, signal);
       const size = source.hasPreview ? 'preview' : 'full';
       const maxWidth = this.d.viewer.maxTextureWidth;
       const bmp = await source.getEquirect(target.panoId, { size, signal, maxWidth });
       if (signal.aborted || this.compare?.ctl !== ctl) return bmp.close();
       this.compare.meta = meta;
-      this.d.viewer.setCompare(target.panoId, bmp, {
-        ...meta,
-        yawOffsetDeg: this.yawOffsetFor(meta),
-      });
+      this.d.viewer.setCompare(
+        target.panoId,
+        bmp,
+        { ...meta, yawOffsetDeg: this.yawOffsetFor(meta) },
+        depthScale === null
+          ? {}
+          : {
+              offset: offsetBetween(cur, meta),
+              depth: this.d.depth.get(target.panoId),
+              depthScale,
+            },
+      );
       this.applyMode();
       this.d.info.showCompare(meta, haversineM(cur, meta));
       this.d.onCompareChanged(meta);
@@ -224,6 +252,7 @@ export class TimeTravel {
           ? `aligned ${off >= 0 ? '+' : ''}${off.toFixed(1)}°`
           : 'aligned by SfM',
       );
+      if (this.d.viewer.compareReprojected) parts.push('depth-corrected');
       parts.push('nudge with , and .');
     }
     this.d.timeline.setCompare({
@@ -235,11 +264,31 @@ export class TimeTravel {
     });
   }
 
-  /** Estimate (once per spot) the yaw correction of a capture relative to the spot's anchor. */
+  /** Depth (e.g. stored, or computed since) changed for a pano: refresh the compare note. */
+  onDepth(): void {
+    this.render();
+  }
+
+  private async waitForDepth(panoId: string): Promise<void> {
+    if (this.d.depth.get(panoId)) return;
+    await Promise.race([
+      this.d.depth.ensure(panoId),
+      new Promise((r) => setTimeout(r, DEPTH_WAIT_MS)),
+    ]);
+  }
+
+  /**
+   * Estimate (once per spot) the yaw correction of a capture relative to the spot's anchor.
+   * With the anchor's depth, the capture is re-projected first, so the estimate isn't
+   * pulled by parallax; an image-only estimate is redone once depth is available.
+   */
   private async ensureAligned(c: HistoricalCapture): Promise<void> {
     const spot = this.spot;
-    if (!spot || c.panoId === spot.anchor.panoId || this.aligned.has(c.panoId)) return;
+    if (!spot || c.panoId === spot.anchor.panoId) return;
     const anchor = spot.anchor;
+    const depthA = this.d.depth.get(anchor.panoId);
+    const prev = this.aligned.get(c.panoId);
+    if (prev && (prev.method === 'depth' || !depthA)) return;
     // Same reconstruction as the anchor: SfM is already consistent.
     if (c.sequenceId && c.sequenceId === anchor.sequenceId) return;
     const source = this.d.source();
@@ -251,14 +300,59 @@ export class TimeTravel {
     const base = this.yawOffsetFor(anchor);
     const rotA = correctedPanoRotation(anchor.heading, anchor.pose?.rotation, base);
     const rotB = correctedPanoRotation(meta.heading, meta.pose?.rotation, 0);
-    const r = estimateYawOffset(pa, rotA, pb, rotB);
-    this.aligned.set(c.panoId, r);
+    const posB = offsetBetween(anchor, meta);
+    // Find the depth scale first (yaw search at a wrong scale is meaningless); if plain
+    // sampling matches better, fall back to the image-only estimate.
+    const scale = depthA ? estimateDepthScale(pa, rotA, depthA, pb, rotB, posB).scale : null;
+    const method: AlignMethod = depthA ? 'depth' : 'image';
+    const r =
+      depthA && scale !== null
+        ? estimateYawOffsetWithDepth(
+            pa,
+            rotA,
+            depthA,
+            pb,
+            (yaw) => correctedPanoRotation(meta.heading, meta.pose?.rotation, yaw),
+            posB,
+            undefined,
+            scale,
+          )
+        : estimateYawOffset(pa, rotA, pb, rotB);
+    this.aligned.set(c.panoId, { ...r, method });
     console.debug('[align]', c.year, c.panoId, {
+      method,
+      scale: scale === null ? 'plain' : +scale.toFixed(2),
       best: +r.bestDeg.toFixed(2),
       applied: r.applied,
       gain: +(r.score - r.scoreAtZero).toFixed(4),
     });
     this.corrections.set(meta.sequenceId ?? meta.panoId, r.applied ? r.offsetDeg : 0);
+  }
+
+  /**
+   * Depth scale for re-projecting `targetId` to the current pano's viewpoint (null: blend
+   * plainly). Uses both panos' yaw corrections, so it runs after ensureAligned.
+   */
+  private async pairScale(cur: PanoMetadata, targetId: string): Promise<number | null> {
+    const key = `${cur.panoId}>${targetId}`;
+    if (this.pairScales.has(key)) return this.pairScales.get(key)!;
+    const depthA = this.d.depth.get(cur.panoId);
+    if (!depthA) return null; // not cached: Compare stays plain (no result cached either)
+    const source = this.d.source();
+    const [meta, pa, pb] = await Promise.all([
+      source.getMetadata(targetId),
+      this.lum(cur.panoId),
+      this.lum(targetId),
+    ]);
+    const rotA = correctedPanoRotation(cur.heading, cur.pose?.rotation, this.yawOffsetFor(cur));
+    const rotB = correctedPanoRotation(meta.heading, meta.pose?.rotation, this.yawOffsetFor(meta));
+    const r = estimateDepthScale(pa, rotA, depthA, pb, rotB, offsetBetween(cur, meta));
+    console.debug('[align] pair scale', targetId, {
+      scale: r.scale === null ? 'plain' : +r.scale.toFixed(2),
+      gain: +(r.score - r.plainScore).toFixed(4),
+    });
+    this.pairScales.set(key, r.scale);
+    return r.scale;
   }
 
   private lum(panoId: string): Promise<EquirectPixels> {
@@ -273,6 +367,12 @@ export class TimeTravel {
     }
     return p;
   }
+}
+
+/** Position of `to` relative to `from`, viewer world frame (x east, y up, z south). */
+function offsetBetween(from: PanoMetadata, to: PanoMetadata): Vec3 {
+  const e = toEnu(from, to);
+  return [e.x, 0, -e.y];
 }
 
 function selfCapture(meta: PanoMetadata): HistoricalCapture {

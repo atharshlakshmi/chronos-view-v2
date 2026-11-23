@@ -50,7 +50,7 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Panos are oriented by Mapillary `computed_rotation` (world→camera; camera x right, y down, z forward), falling back to a level camera at `heading`.
   - Code: `viewer/viewMath.ts`, mirrored in GLSL (`panoShader.ts`).
   - Viewer frame: x east, y up, z south.
-- **Year alignment:** `core/align.ts` estimates a yaw offset per sequence. Show any pano through `timeTravel.yawOffsetFor(meta)`.
+- **Year alignment:** `core/align.ts` estimates a yaw offset per sequence (with the anchor's depth: after finding a per-pair depth scale, `estimateDepthScale`). Show any pano through `timeTravel.yawOffsetFor(meta)`. Compare passes `{ offset, depth, depthScale }` to `viewer.setCompare` to re-project the other year; omit them for a plain blend.
 - **Attribution while comparing:** credit every pano on screen with `renderAttribution(el, meta, compareMeta)`.
 - **Sources:**
   - `getMetadata()` must be fast; `getLinks()` runs in the background.
