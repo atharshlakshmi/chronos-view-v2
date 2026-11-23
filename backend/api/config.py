@@ -20,6 +20,8 @@ class Settings:
     data_dir: Path
     device_pref: str
     cors_origins: list[str]
+    depth_model: str = "depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf"
+    sky_model: str = "nvidia/segformer-b2-finetuned-ade-512-512"
 
 
 def load_settings() -> Settings:
@@ -31,4 +33,6 @@ def load_settings() -> Settings:
         data_dir=data_dir,
         device_pref=os.getenv("CHRONOS_DEVICE", "mps").strip().lower(),
         cors_origins=[o.strip() for o in origins.split(",") if o.strip()],
+        depth_model=os.getenv("CHRONOS_DEPTH_MODEL") or Settings.depth_model,
+        sky_model=os.getenv("CHRONOS_SKY_MODEL") or Settings.sky_model,
     )

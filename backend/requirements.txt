@@ -6,6 +6,10 @@ python-dotenv>=1.0
 numpy>=2.0
 torch>=2.5
 pillow>=11.0
+python-multipart>=0.0.12  # FastAPI form uploads
+transformers>=4.45  # Depth Anything V2, SegFormer
+opencv-python-headless>=4.10
+safetensors>=0.4
 certifi>=2024.0  # CA bundle; python.org macOS builds ship without one
 # dev
 pytest>=8.3

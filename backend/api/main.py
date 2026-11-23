@@ -1,32 +1,160 @@
-"""FastAPI app. Run: uvicorn backend.api.main:app --reload --port 8000"""
+"""FastAPI app. Run: uvicorn backend.api.main:app --reload --port 8000
+
+Routes
+  GET  /health                     device, models, job counts
+  POST /depth                      form: panoId, image? (JPEG/PNG equirect), force?
+                                   200 {status: "done", depth} when cached, else
+                                   202 {status, job} (poll /jobs/{id})
+  GET  /depth/{panoId}             cached depth info (404 if none)
+  GET  /panos/{panoId}/depth.png   16-bit depth PNG (centimetres); ?optional=1 -> 204 if none
+  GET  /jobs                       recent jobs
+  GET  /jobs/{id}                  status + progress
+  GET  /jobs/{id}/result           result once done (409 before)
+  POST /jobs/{id}/cancel           cooperative cancel
+"""
 
 from __future__ import annotations
 
-import torch
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from collections.abc import Callable
+from typing import Annotated, Any
 
-from backend.api.config import load_settings
+import torch
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
+
+from backend.api.cache import valid_pano_id
+from backend.api.config import Settings, load_settings
+from backend.api.depth_service import BadImage, DepthService, Models
+from backend.api.jobs import Job, JobQueue
+from backend.eval.timing import TimingSink
+from backend.pipeline.depth import DEPTH_PIPELINE_VERSION
 from backend.pipeline.device import available_devices, select_device
 
-settings = load_settings()
-device = select_device(settings.device_pref)
-
-app = FastAPI(title="Chronos-View backend", version="0.0.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+MAX_UPLOAD = 60 * 1024 * 1024
 
 
-@app.get("/health")
-def health() -> dict[str, object]:
-    return {
-        "status": "ok",
-        "device": device.type,
-        "preferred_device": settings.device_pref,
-        "available_devices": available_devices(),
-        "torch": torch.__version__,
-    }
+def _hf_models(settings: Settings, device: torch.device) -> Callable[[], Models]:
+    def load() -> Models:
+        from backend.pipeline.depth import HfDepthModel, HfSkySegmenter
+
+        return HfDepthModel(settings.depth_model, device), HfSkySegmenter(settings.sky_model, device)
+
+    return load
+
+
+def create_app(
+    settings: Settings | None = None, load_models: Callable[[], Models] | None = None
+) -> FastAPI:
+    settings = settings or load_settings()
+    device = select_device(settings.device_pref)
+    jobs = JobQueue()
+    model_version = f"{DEPTH_PIPELINE_VERSION}|{settings.depth_model}|{settings.sky_model}"
+    depth = DepthService(
+        settings.data_dir,
+        jobs,
+        load_models or _hf_models(settings, device),
+        model_version,
+        TimingSink(settings.data_dir / "eval" / "timings.jsonl", device.type),
+    )
+
+    app = FastAPI(title="Chronos-View backend", version="0.4.0")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.state.jobs = jobs
+    app.state.depth = depth
+
+    def check_id(pano_id: str) -> str:
+        if not valid_pano_id(pano_id):
+            raise HTTPException(400, "Bad pano id")
+        return pano_id
+
+    def get_job(job_id: str) -> Job:
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, "No such job")
+        return job
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "device": device.type,
+            "preferred_device": settings.device_pref,
+            "available_devices": available_devices(),
+            "torch": torch.__version__,
+            "features": {"depth": True},
+            "models": {
+                "depth": settings.depth_model,
+                "sky": settings.sky_model,
+                "loaded": depth.models_loaded,
+            },
+            "jobs": jobs.counts(),
+        }
+
+    @app.post("/depth")
+    async def request_depth(
+        pano_id: Annotated[str, Form(alias="panoId")],
+        image: Annotated[UploadFile | None, File()] = None,
+        force: Annotated[bool, Form()] = False,
+    ) -> JSONResponse:
+        check_id(pano_id)
+        data = None
+        if image is not None:
+            data = await image.read(MAX_UPLOAD + 1)
+            if len(data) > MAX_UPLOAD:
+                raise HTTPException(413, "Image too large")
+        try:
+            job, info = depth.request(pano_id, data, force=force)
+        except BadImage as err:
+            raise HTTPException(422, str(err)) from err
+        except FileNotFoundError as err:
+            raise HTTPException(404, str(err)) from err
+        if job is None:
+            return JSONResponse({"status": "done", "depth": info})
+        return JSONResponse({"status": job.status, "job": job.to_dict()}, status_code=202)
+
+    @app.get("/depth/{pano_id}")
+    def depth_info(pano_id: str) -> dict[str, Any]:
+        info = depth.info(check_id(pano_id))
+        if info is None:
+            raise HTTPException(404, "No depth for this pano yet")
+        return info
+
+    @app.get("/panos/{pano_id}/depth.png", response_model=None)
+    def depth_png(pano_id: str, optional: bool = False) -> FileResponse | Response:
+        png, _ = depth.paths(check_id(pano_id))
+        if depth.info(pano_id) is None:
+            if optional:  # a probe: don't make the browser log a failed request
+                return Response(status_code=204)
+            raise HTTPException(404, "No depth for this pano yet")
+        return FileResponse(png, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/jobs")
+    def list_jobs() -> list[dict[str, Any]]:
+        return [j.to_dict() for j in jobs.list()]
+
+    @app.get("/jobs/{job_id}")
+    def job_status(job_id: str) -> dict[str, Any]:
+        return get_job(job_id).to_dict()
+
+    @app.get("/jobs/{job_id}/result")
+    def job_result(job_id: str) -> dict[str, Any]:
+        job = get_job(job_id)
+        if job.status != "done":
+            raise HTTPException(409, f"Job is {job.status}")
+        return job.result or {}
+
+    @app.post("/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str) -> dict[str, Any]:
+        get_job(job_id)
+        return jobs.cancel(job_id).to_dict()  # type: ignore[union-attr]
+
+    return app
+
+
+app = create_app()
