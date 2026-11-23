@@ -122,4 +122,26 @@ describe('DepthProvider', () => {
     p.resetFailures();
     expect(await p.ensure('p1', { compute: true, image })).not.toBeNull();
   }, 5000);
+
+  it('holds backend jobs while the user walks, then starts them after a pause', async () => {
+    const be = fakeBackend();
+    const p = new DepthProvider(() => be.client, noDisk as typeof fetch, undefined, 300);
+    p.setWalking(true);
+    const done = p.ensure('p1', { compute: true, image });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(be.calls.filter((c) => c.startsWith('POST'))).toEqual([]); // still walking
+    expect(p.state('p1')).toMatchObject({ kind: 'computing', message: 'queued' });
+    const stoppedAt = Date.now();
+    p.setWalking(false);
+    expect(await done).not.toBeNull();
+    expect(Date.now() - stoppedAt).toBeGreaterThanOrEqual(280); // waited for the pause
+    expect(be.calls.filter((c) => c.startsWith('POST'))).toEqual(['POST /depth']);
+  }, 5000);
+
+  it('never holds back depth that is already stored', async () => {
+    const disk = vi.fn(async () => png());
+    const p = new DepthProvider(() => null, disk as typeof fetch, undefined, 60_000);
+    p.setWalking(true);
+    expect(await p.ensure('p1', { compute: true, image })).not.toBeNull();
+  });
 });

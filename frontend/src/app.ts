@@ -178,7 +178,10 @@ export async function startApp(): Promise<void> {
   let backendOnline = false;
   const depth = new DepthProvider(() => (backendOnline ? backend : null));
   depth.onChange((panoId, state, map) => {
-    if (map) viewer.setDepth(panoId, map);
+    if (map) {
+      viewer.setDepth(panoId, map);
+      viewer.preloadDepth(panoId, map); // no-op if it's already on screen
+    }
     if (panoId === store.get().current?.panoId) info.setDepth(...depthLabel(state));
   });
 
@@ -266,6 +269,11 @@ export async function startApp(): Promise<void> {
   // A step is "busy" from its start until the new pano's arrows are shown. Step keys pressed
   // meanwhile are queued, so holding ↑ walks continuously instead of cutting steps short.
   let stepping = false;
+  /** Also tells the depth provider, which holds backend jobs (same GPU) until we stop. */
+  function setStepping(on: boolean): void {
+    stepping = on;
+    depth.setWalking(on);
+  }
   let pendingStep: { backwards: boolean; fromRepeat: boolean } | null = null;
 
   viewer.onStep(
@@ -304,7 +312,7 @@ export async function startApp(): Promise<void> {
     loadCtl = ctl;
     const { signal } = ctl;
     const prev = store.get().current;
-    stepping = opts.kind === 'walk';
+    setStepping(opts.kind === 'walk');
     if (prev) info.setStage('loading');
     if (opts.kind !== 'year') timeTravel.onLeave();
     try {
@@ -363,13 +371,13 @@ export async function startApp(): Promise<void> {
               source.getEquirectBlob(link.panoId, { size: 'preview' }).catch(() => undefined);
             }
           }
-          stepping = false;
+          setStepping(false);
           prefetchDepth(source, links);
           void timeTravel.onArrive({ ...meta, links }, opts.kind === 'year' ? 'year' : 'other');
           continuePendingStep();
         })
         .catch((err: unknown) => {
-          stepping = false;
+          setStepping(false);
           if (!isAbortError(err) && !signal.aborted) handleError(err);
         });
 
@@ -400,7 +408,7 @@ export async function startApp(): Promise<void> {
       }
     } catch (err) {
       if (isAbortError(err) || signal.aborted) return;
-      stepping = false;
+      setStepping(false);
       info.setStage('error');
       handleError(err);
     }

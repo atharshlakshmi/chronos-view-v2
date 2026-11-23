@@ -1,11 +1,17 @@
 import { BackendHttpError, type BackendClient, type DepthInfo } from '../backend/client';
-import { decodeDepthPng, type DepthMap } from '../core/depthMap';
+import type { DepthMap } from '../core/depthMap';
 import { isAbortError } from '../core/http';
 import { Lru } from '../core/lru';
+import { createDepthDecoder, type DepthDecoder } from './decodeAsync';
 
 /** Served read-only by the Vite dev plugin, so stored depth works with the backend offline. */
 const LOCAL_ROUTE = '/__chronos/panos';
 const RETRY_AFTER_FAIL_MS = 60_000;
+/**
+ * Backend jobs wait until the user has stood still this long. The depth model runs on the
+ * same GPU as the browser, and a job running mid-walk drops frames (measured: up to 100 ms).
+ */
+export const IDLE_BEFORE_COMPUTE_MS = 1200;
 
 export type DepthState =
   | { kind: 'ready'; from: 'disk' | 'backend' }
@@ -27,7 +33,8 @@ type Listener = (panoId: string, state: DepthState, map?: DepthMap) => void;
  * Depth maps for panos: the dev-server copy in data/panos/<id>/depth.png first, then the
  * backend's cache, then a backend job. Fails soft: with no backend, panos simply have no
  * depth and walking falls back to the proxy warp. Jobs are started one at a time, in the
- * order asked for (the current pano first, then its neighbours).
+ * order asked for (the current pano first, then its neighbours), and only while the user
+ * isn't walking (see IDLE_BEFORE_COMPUTE_MS).
  */
 export class DepthProvider {
   private readonly maps = new Lru<string, DepthMap>(16);
@@ -36,11 +43,27 @@ export class DepthProvider {
   private readonly failedAt = new Map<string, number>();
   private readonly listeners = new Set<Listener>();
   private chain: Promise<unknown> = Promise.resolve();
+  private walking = false;
+  private idleSince = 0;
 
   constructor(
     private readonly backend: () => BackendClient | null,
     private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
+    private readonly decode: DepthDecoder = createDepthDecoder(),
+    private readonly idleMs = IDLE_BEFORE_COMPUTE_MS,
   ) {}
+
+  /** Tell the provider whether the user is walking; backend jobs wait for a pause. */
+  setWalking(walking: boolean): void {
+    if (this.walking && !walking) this.idleSince = Date.now();
+    this.walking = walking;
+  }
+
+  private async waitUntilIdle(): Promise<void> {
+    while (this.walking || Date.now() - this.idleSince < this.idleMs) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
 
   get(panoId: string): DepthMap | undefined {
     return this.maps.get(panoId);
@@ -103,7 +126,7 @@ export class DepthProvider {
       return null;
     }
     const stored = await backend.optionalBytes(`/panos/${encodeURIComponent(panoId)}/depth.png`);
-    if (stored) return this.done(panoId, decodeDepthPng(stored), 'backend');
+    if (stored) return this.done(panoId, await this.decode(stored), 'backend');
     if (!opts.compute) {
       this.emit(panoId, { kind: 'missing', reason: 'not computed yet' });
       return null;
@@ -120,6 +143,7 @@ export class DepthProvider {
     opts: EnsureOptions,
   ): Promise<DepthMap> {
     this.emit(panoId, { kind: 'computing', progress: 0, message: 'queued' });
+    await this.waitUntilIdle();
     let req = opts.preferStored
       ? await backend.requestDepth(panoId, null).catch((err: unknown) => {
           if (err instanceof BackendHttpError && err.status === 404) return null;
@@ -143,7 +167,7 @@ export class DepthProvider {
               }),
           });
     if (!info) throw new Error('backend returned no depth');
-    return this.done(panoId, decodeDepthPng(await backend.bytes(info.url)), 'backend');
+    return this.done(panoId, await this.decode(await backend.bytes(info.url)), 'backend');
   }
 
   private async fromDisk(panoId: string): Promise<DepthMap | null> {
@@ -154,7 +178,7 @@ export class DepthProvider {
       // 204 = not on disk; anything but a PNG means no dev server behind this route.
       if (res.status !== 200 || !(res.headers.get('content-type') ?? '').includes('png'))
         return null;
-      return decodeDepthPng(await res.arrayBuffer());
+      return await this.decode(await res.arrayBuffer());
     } catch {
       return null; // no dev server (production build) or unreadable file
     }

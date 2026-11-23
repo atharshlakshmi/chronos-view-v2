@@ -131,6 +131,8 @@ export class PanoViewer {
   private depthPass: DepthPass | null = null;
   private debugDepth = false;
   private depthWarm = false;
+  /** Depth textures uploaded ahead of use, keyed by pano (small LRU; see preloadDepth). */
+  private readonly depthPreload = new Map<string, DataTexture>();
   /** Warp mode of the most recent step (for status display and debugging). */
   lastWarp: WarpMode = 'none';
   private readonly cleanup: (() => void)[] = [];
@@ -367,7 +369,37 @@ export class PanoViewer {
   /** Attach a depth map to a pano on screen (ignored if it isn't). */
   setDepth(panoId: string, map: DepthMap | null): void {
     const slot = this.slotOf(panoId);
-    if (slot) this.setSlotDepth(slot, map ? this.makeDepthTexture(map) : null);
+    if (!slot) return;
+    const pre = this.depthPreload.get(panoId);
+    this.depthPreload.delete(panoId);
+    const tex = map
+      ? pre && pre.image.data === map.data
+        ? pre
+        : this.makeDepthTexture(map)
+      : null;
+    if (pre && pre !== tex) pre.dispose();
+    this.setSlotDepth(slot, tex);
+  }
+
+  /**
+   * Upload a neighbour's depth to the GPU now (2 MB), so the step that needs it doesn't pay
+   * for the upload in its first frame. Deferred while a step animates.
+   */
+  preloadDepth(panoId: string, map: DepthMap): void {
+    if (this.slotOf(panoId) || this.depthPreload.has(panoId)) return;
+    const run = (): void => {
+      if (this.anim) return void setTimeout(run, 100);
+      if (this.slotOf(panoId) || this.depthPreload.has(panoId)) return;
+      const tex = this.makeDepthTexture(map);
+      this.renderer.initTexture(tex);
+      this.depthPreload.set(panoId, tex);
+      while (this.depthPreload.size > 4) {
+        const [oldest, t] = this.depthPreload.entries().next().value!;
+        this.depthPreload.delete(oldest);
+        t.dispose();
+      }
+    };
+    run();
   }
 
   hasDepth(panoId: string): boolean {
@@ -798,6 +830,7 @@ export class PanoViewer {
     this.cancelUpload();
     for (const fn of this.cleanup) fn();
     for (const slot of ['A', 'B'] as const) this.slotDepth[slot]?.dispose();
+    for (const t of this.depthPreload.values()) t.dispose();
     if (this.depthPass) {
       const p = this.depthPass;
       p.meshes.A.geometry.dispose();
