@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> Status: **v3. Stages 0–2 approved (`stage-0`…`stage-2`); Stage 4 in progress (done before Stage 3).** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
+> Status: **v3. Stages 0–2 approved (`stage-0`…`stage-2`); Stage 4 done, awaiting approval (done before Stage 3).** City: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). We build one stage at a time. At the end of each stage we stop, run it, test it manually, and wait for a go-ahead.
 >
 > **Decisions so far** (full log in [HANDOFF.md](HANDOFF.md)):
 > - **Free only.** No paid services, no services that need a card (so no Google Maps Platform).
@@ -313,18 +313,19 @@ Every stage's "done when" implicitly includes the **end-of-stage ritual** (§0.2
 
 **Tasks**
 - Backend
-  - [ ] FastAPI: `/health`, `/depth`, `/jobs` (create/status/progress/cancel), `/jobs/{id}/result`, `/looks/{cacheKey}`, `/upload`
-  - [ ] Single-worker job queue (one model on the GPU at a time) plus a content-addressed disk cache
-  - [ ] **Panoramic depth:** Depth Anything V2 *Metric outdoor* (Base/Large; fine on 36 GB) on 8 overlapping horizontal views plus up and down; per-view scale/shift aligned on overlaps; blended to equirect; 16-bit PNG
-  - [ ] Timing decorator → `data/eval/timings.jsonl`
-  - [ ] Device selection `mps` → `cuda` → `cpu`; documented MPS quirks (`PYTORCH_ENABLE_MPS_FALLBACK=1` for unsupported ops)
-  - [ ] Optional `notebooks/colab_backend.ipynb` (cloudflared tunnel) for heavy batches
+  - [x] FastAPI: `/health`, `/depth` (multipart: the image upload is part of the request), `/jobs` (status/progress/cancel; jobs are created by op routes such as `/depth`), `/jobs/{id}/result`, `/panos/{id}/depth.png`. *`/looks/{cacheKey}` moves to Stage 5, where looks exist*
+  - [x] Single-worker job queue (one model on the GPU at a time) plus content-addressed cache keys (`depth.json` records them)
+  - [x] **Panoramic depth:** Depth Anything V2 *Metric outdoor* (Base; Large via env) on 8 overlapping horizontal views plus up and down; per-view **log-scale** aligned on overlaps (shift was unstable); blended to equirect; 16-bit PNG. *Added: SegFormer sky mask (the model gives sky mid-range depth) and ground-plane calibration to a 2.2 m camera height (the model's scale was ~3.5× too far)*
+  - [x] Timing decorator → `data/eval/timings.jsonl`
+  - [x] Device selection `mps` → `cuda` → `cpu`; documented MPS quirks (`PYTORCH_ENABLE_MPS_FALLBACK=1` for unsupported ops)
+  - [x] *Added:* `backend/scripts/precompute_depth.py` (demo route / ID list, resumable)
+  - [ ] Optional `notebooks/colab_backend.ipynb` (cloudflared tunnel) for heavy batches *(not needed so far: depth is ~3–4 s per pano on the M3 Pro; revisit for Stage 5/6 batches)*
 - Frontend
-  - [ ] `backend/client.ts`: health polling, online/offline badge, jobs
-  - [ ] `Transition` interface plus registry plus dropdown *(interface done early in Stage 1; registry/dropdown still to do)*
+  - [x] `backend/client.ts`: health polling, online/offline badge, jobs (`BackendClient`, plus `depth/DepthProvider.ts`)
+  - [x] `Transition` interface plus registry plus dropdown
   - [x] `CrossfadeTransition` *(done early in Stage 1, 380 ms; plus a proxy-scene `walk` transition)*
-  - [ ] **`DepthWarpTransition`:** depth-displaced sphere meshes in shared ENU coordinates from Mapillary SfM poses; the camera moves A to B; distance-weighted crossfade; stretched triangles at depth edges masked; falls back to crossfade
-  - [ ] Optional browser depth (transformers.js + WebGPU) for a backend-free depth-warp
+  - [x] **`DepthWarpTransition`:** depth-displaced sphere meshes in shared ENU coordinates from Mapillary SfM poses; the camera moves A to B; distance-weighted crossfade; stretched triangles at depth edges down-weighted; falls back to the **proxy warp** (better than a crossfade) when a pano has no depth
+  - [ ] Optional browser depth (transformers.js + WebGPU) for a backend-free depth-warp *(skipped for now: depth already on disk is served by the dev plugin without the backend, which covers the offline demo)*
 
 **Files:** `backend/api/*`, `backend/pipeline/{equirect,depth}.py`, `backend/eval/timing.py`, `frontend/src/{backend,transitions}/*`
 **Libraries/models:** FastAPI, PyTorch (MPS), `transformers` Depth Anything V2, OpenCV, numpy, three.js

@@ -2,7 +2,7 @@
 
 A time-travelling, weather-aware, restylable street explorer: a 2D map next to our own three.js 360° panorama viewer, built on free services only (Mapillary, MapLibre + OpenFreeMap, Open-Meteo).
 
-Status: **Stage 2** (time travel: year switching, blend and wipe compare). See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
+Status: **Stage 4** (backend depth + depth-warped walking; Stage 3 weather comes next). See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
 
 ## Requirements
 
@@ -32,8 +32,15 @@ source .venv/bin/activate
 pip install -r backend/requirements.txt
 uvicorn backend.api.main:app --reload --port 8000
 # http://localhost:8000/health  ->  {"status":"ok","device":"mps",...}
-pytest                            # backend tests
+pytest                            # backend tests (fake models, no downloads)
+
+# Optional: precompute depth for the demo route (resumable; skips cached panos)
+python -m backend.scripts.precompute_depth --demo-route
 ```
+
+The first depth request downloads two models from Hugging Face (about 500 MB: Depth Anything V2 Metric-Outdoor Base and SegFormer-B2), then each pano takes about 3–4 s on an M3 Pro. Results are cached in `data/panos/<id>/depth.png` (16-bit, centimetres) with `depth.json` next to it; timings go to `data/eval/timings.jsonl`.
+
+**MPS notes:** `PYTORCH_ENABLE_MPS_FALLBACK=1` (set by the backend) lets ops MPS lacks run on the CPU. Set `CHRONOS_DEVICE=cpu` to rule MPS out when debugging. `CHRONOS_DEPTH_MODEL` switches to the Large model (sharper, about 3× slower).
 
 ## 4. Frontend (Vite + TypeScript + three.js)
 
@@ -50,12 +57,13 @@ npm run build      # typecheck + production build
 
 - **Map (left):** green lines are Mapillary 360° coverage. Click near one to load the nearest pano. The green cone shows where you're looking.
 - **Viewer (right):** drag to look around, scroll to zoom. Keys (click the viewer first): ←/→ or A/D to turn, ↑/W and ↓/S to walk, +/− to zoom.
-- **Walk:** click the arrows on the ground, or hold ↑ to keep walking down the street.
+- **Walk:** click the arrows on the ground, or hold ↑ to keep walking down the street. The **Walk** dropdown picks the transition: **Depth warp** (default: real parallax from backend depth), **Proxy warp** (flat ground + facade stand-in, no depth needed) or **Crossfade**. Depth warp falls back to the proxy for any step whose panos have no depth yet.
+- **Depth:** the info panel shows the current pano's depth status. **Depth view** (or `V`) colours the pano by distance (red near, blue far, dark sky).
 - **Export:** saves the current pano (original JPEG + `meta.json` with attribution) to `data/panos/<id>/`.
 - **Source → Local:** browse exported panos offline (amber dots on the map).
 - **Time travel:** the "Years here" bar lists every capture year at your spot. Click a year to jump (the view direction stays). **Compare** blends two years with a slider or a draggable **Wipe** split. Keys: `[` `]` change year, `,` `.` nudge the alignment, `Esc` leaves compare. On the map, violet and pink dots mark spots with several capture years.
 - The URL keeps the current pano and view, so a reload or a shared link reopens the same spot.
-- **Backend badge:** shows whether the FastAPI backend is reachable. ML features arrive from Stage 4; the app works fully without it.
+- **Backend badge:** shows whether the FastAPI backend is reachable. With it, depth is computed for each pano you visit and its neighbours. Without it, depth already on disk is still used (via the dev server) and everything else works.
 
 ## 5. Coverage spike (Stage 0 tool)
 

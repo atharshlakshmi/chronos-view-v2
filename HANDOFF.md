@@ -4,7 +4,7 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
 
 ## Current state
 
-- **Stage:** Stage 4 (backend, depth, depth-warp walking) **in progress**. Stages 0–2 are approved and tagged. Stage 3 now comes after Stage 4.
+- **Stage:** Stage 4 (backend, depth, depth-warp walking) complete, **waiting for approval** (then tag `stage-4`). Stages 0–2 are approved and tagged. Stage 3 comes next.
 - **Last updated:** 2026-11-22
 - **What exists:**
   - `frontend/`: the working Stage 1 app. Its main parts:
@@ -21,8 +21,13 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
       - **Compare** mode: blend slider or draggable wipe split, with automatic yaw alignment beyond SfM and a manual nudge.
       - The map colours spots by number of capture years and labels this spot's capture points by year.
       - The footer credits both creators while comparing.
-    - **Tests:** 66 Vitest tests.
-  - `backend/`: unchanged since Stage 0 (`/health` only).
+    - **Depth (Stage 4):**
+      - `DepthProvider` gets each pano's depth from disk (dev plugin) → backend cache → a backend job, for the current pano and the ones ahead/behind.
+      - **Depth-warped walking:** both panos become depth-displaced meshes at their SfM positions; the camera moves between them with real parallax. Steps fall back to the proxy warp when either pano lacks depth.
+      - **Walk** dropdown (Depth warp / Proxy warp / Crossfade, remembered), **Depth view** toggle (`V`), and a depth status line in the info panel.
+    - **Tests:** 79 Vitest tests.
+  - `backend/`: FastAPI with a single-worker job queue, `/depth` (Depth Anything V2 Metric-Outdoor on 10 views + SegFormer sky mask + ground calibration → `data/panos/<id>/depth.png`), `/jobs`, timings to `data/eval/timings.jsonl`, and `scripts/precompute_depth.py`. 22 pytest tests (fake models).
+  - `data/panos/`: depth for all 20 demo-route stops (plus the start pano) is already computed on the owner's Mac (gitignored; rerun the precompute script elsewhere).
   - `scripts/`, `SPIKE_RESULTS.md`, `README.md`: as in Stage 0.
 - **City:** Helsinki, Market Square. The start location is in `.env.example` (and the owner's `.env`).
 
@@ -41,35 +46,36 @@ Living document. Update it at the end of every stage (see the ritual in [CLAUDE.
 | 8 Evaluation + study | not started | – |
 | 9 Extras | not started | – |
 
-## How to test what exists (Stage 2)
+## How to test what exists (Stage 4)
 
-Setup: `cd frontend && npm install && npm run dev`, then open http://localhost:5173 (the start is the 7–8-year spot at Market Square).
+Setup (two terminals):
+- Backend: `source .venv/bin/activate && pip install -r backend/requirements.txt && uvicorn backend.api.main:app --port 8000`
+- Frontend: `cd frontend && npm install && npm run dev`, then open http://localhost:5173 (the start is on the demo route).
+- Optional, for an instant demo: `python -m backend.scripts.precompute_depth --demo-route` (first run downloads ~500 MB of models; then ~3–4 s per pano).
 
-1. **Timeline:** a "Years here" bar appears at the bottom of the viewer: 2017 2019 2021 2023 2024 2025 **2026** (current in green). Hover a chip to see its date, creator and distance from you.
-2. **Switch year:** click **2017**. The view glides about 3 m and dissolves into the overcast 2017 capture.
-   - You're still looking the same way; the cone and the URL `yaw` don't change.
-   - The info panel shows 2017-05-30 and creator `esario`.
-   - Use `[` and `]` to step through years.
-3. **Compare:** click **Compare**. The most distant year becomes the comparison (violet chip), blended 50/50.
-   - The info panel adds a "Compare … / Apart … m" section.
-   - The footer credits **both** creators.
-   - Drag the slider: at 2017 ↔ 2026, City Hall's roofline and the obelisk stay put. Only nearby things (lamp posts, people) ghost.
-4. **Wipe:** click **Wipe**. A white split line appears, with 2017 on the left and 2026 on the right. Drag the ⟷ grip (the panorama must not rotate) or use the slider. The bike lane and facades should continue across the line.
-5. **Alignment:**
-   - The note says "aligned by SfM" or "aligned ±x.x°" (automatic correction).
-   - Compare against **2021**, which is 8 m away. Expect "aligned −6.9°", and the main facade looking clearly less doubled than with SfM alone.
-   - Press `.` or `,` to nudge ±0.5°; the note updates.
-   - `Esc` leaves compare.
-6. **Map:**
-   - From zoom 15, violet and pink dots colour each spot by number of capture years (legend at top left).
-   - White dots labelled with years mark where each year of the current spot was captured.
-7. **Walk on:** step away with ↑. Compare closes and the timeline reloads for the new spot. If you switched to an older year first, you keep walking in that year.
-8. **Single year:** click somewhere with one capture year. The bar says "Only one capture here (YYYY)…" and Compare is disabled.
-9. **Stage 1 still works:**
-   - Walking is smooth (holding ↑ keeps the worst frame at 33 ms, nothing over 50 ms).
-   - Export to Local works.
-   - The no-token banner appears with `VITE_MAPILLARY_TOKEN= npm run dev`.
-10. **Checks:** `npm test` (66 passed), `npm run lint`, `npm run build`. Backend `pytest` (9 passed).
+1. **Badge and depth status:**
+   - The toolbar badge says "Backend: online (mps)".
+   - The info panel shows "Depth: ready (stored)" (or "computing NN%", then "ready", for a new pano).
+2. **Depth view:** press `V` (or click **Depth view**).
+   - The pano is coloured by distance: red near, through green and blue, dark purple sky. Poles and signs stand out from the facades behind them.
+   - Turn right round (the image's left/right edges meet behind the capture direction): no seam. Press `V` again to leave.
+3. **Depth-warped walk:** with **Walk: Depth warp**, look down the bike lane and tap ↑.
+   - The near poles and signs slide past faster than the buildings (real parallax), and the crossing stripes stay straight.
+   - The browser console shows `[walk] depth 3.1 m` (DevTools, verbose level).
+   - Hold ↑ along the demo route: every step should be `depth` if you ran the precompute; otherwise `proxy` until depth for the next pano arrives (about 3–4 s per pano).
+4. **Compare transitions:** switch **Walk** to **Proxy warp** and step: near objects visibly stretch and swell mid-step. **Crossfade** dissolves without moving. The choice survives a reload.
+5. **Fresh pano:** click a street off the route.
+   - The status goes "queued on backend", then "computing NN%", then "ready".
+   - `curl localhost:8000/jobs` lists the job.
+   - The next step from there depth-warps once its neighbour is done.
+6. **Fallback:** stop the backend (Ctrl-C).
+   - Within about 15 s the badge says "Backend: offline".
+   - Panos whose depth is on disk still depth-warp (the dev server serves `depth.png`).
+   - New panos say "Depth: none (backend offline); walking uses the proxy warp".
+   - No errors in the console. Restart the backend: depth for the current pano resumes on its own.
+7. **Smoothness:** walking holds 60 fps. Measured in Chrome: worst frame 16.8 ms on depth steps, including the first one.
+8. **Stages 1–2 still work:** years, compare/wipe, export, Local source, no-token banner.
+9. **Checks:** `npm test` (79), `npm run lint`, `npm run build`; backend `pytest` (22).
 
 ## Known issues
 
@@ -80,12 +86,18 @@ Setup: `cd frontend && npm install && npm run dev`, then open http://localhost:5
 - Yaw corrections live only for the session (per sequence) and aren't saved to `meta.json` yet.
 - The timeline sits over the bottom of the viewer and can cover a nav arrow when looking down; arrows also work with ↑/↓.
 - Year-count map dots come from Mapillary tiles loaded for the current view (zoom ≥ 15), so they can appear a moment after panning.
-- The walking warp uses a *proxy* scene (flat ground 2.2 m below the camera, facades 12 m away, open sky), not real depth. Objects far from that shape (e.g. a building 40 m away, or a car close by) can smear slightly mid-step; both ends of a step are exact. Stage 4's depth-warp replaces the proxy with real depth.
+- **Depth scale is calibrated, not measured:** each depth map is rescaled so the ground 20–50° below the horizon is 2.2 m down (the model's own metric scale came out ~3.5× too far). Panos taken from a car roof or a person's head height will be a little off. `depth.json` records the scale (`stats.scale`).
+- **Sky edges are blocky** in the depth view: the SegFormer mask is coarse at roof lines. In a walk, depth-edge weighting hides this.
+- **Depth lags a brisk walk.** The backend computes one pano at a time (~3.6 s each, including upload and polling). Steps without depth use the proxy warp. Run `precompute_depth` for routes you'll demo.
+- **Depth-edge fill:** where both panos see an occluded region badly (e.g. behind a pole close to both), it can still smear slightly mid-step. Both ends of a step are exact.
+- **Compare mode doesn't use depth yet:** years 8–12 m apart still ghost when blended. Depth reprojection of the compare year is Stage 7's "year alignment" task.
+- The proxy walk is still the fallback (flat ground 2.2 m below, facades 12 m away, open sky).
 - Arrows are hidden when their ground point is off screen (e.g. zoomed in or looking up). Look down or zoom out to see them; ↑/↓ still walk.
 - The demo route's 2026 sequence is bike-mounted, so the cyclist's back is in the nadir. Stage 6 can swap in another year's sequence.
 - Graph API latency grows with result count (about 1 s for a 17 m box, 7 s for 120 m in Market Square), so searches stay small (see decisions).
 - The dev plugin (`/__chronos/panos`) can write to `data/panos/`. Vite binds to localhost only; don't run `npm run dev -- --host` on an untrusted network.
 - `npm run build` warns about the 500 kB chunk size (three.js + MapLibre). Code-split later if needed.
+- The backend's `data/` writes are not locked across processes: don't run `precompute_depth` for the same pano while the server is computing it (the worst case is redundant work; files are written atomically).
 
 ## Decisions log
 
@@ -126,8 +138,18 @@ Setup: `cd frontend && npm install && npm run dev`, then open http://localhost:5
 | 2026-11-21 | While comparing, the footer credits both creators | CC-BY-SA attribution for every image on screen |
 | 2026-11-22 | Stage 2 approved; tagged `stage-2` locally | Owner approved |
 | 2026-11-22 | **Stage 4 before Stage 3.** Depth-based fog moves to Stage 3 | Nothing in 4 needs 3; depth fixes Stage 2 ghosting and the proxy-walk smear, and front-loads the MPS/ML risk. Stage 5 needs both, so the swap costs nothing |
+| 2026-11-22 | Depth = Depth Anything V2 **Metric-Outdoor Base** on 10 views (8 × 100° around the horizon, 2 × 110° up/down, 518 px), radial distance, per-view log-scale aligned by least squares on overlaps, log-space blend to 1024×512 | 1.8–3 s per pano on MPS; tests show seam-free output and recovery of ±25% per-view scale errors |
+| 2026-11-22 | **SegFormer-B2 (ADE20K) sky mask** → sky = 650 m | The depth model gives sky 30–70 m, so a depth threshold flagged only ~6% as sky; the mask gets ~43% (about the upper hemisphere) |
+| 2026-11-22 | **Ground calibration to 2.2 m camera height** | Raw model put the camera 5–8 m up (scale ~0.28 on every demo stop); after calibration a corner building is ~15 m and the crossing sign ~8.6 m, which is plausible. SfM step lengths are metric, so depth must be too |
+| 2026-11-22 | `depth.png` = 16-bit cm (65000 = sky) next to the pano; frontend decodes with `fast-png` | One format for backend, dev plugin and browser; browsers decode PNGs to 8 bits |
+| 2026-11-22 | Depth warp = displaced sphere meshes (512×256) rendered into two half-float targets and blended by weight; edge weight from the log-depth jump over 1.5 texels | Exact at both ends, real parallax in between, ~0 cost per pixel (vs per-pixel ray marching); meshes need `frustumCulled = false` because displacement happens in the shader |
+| 2026-11-22 | Depth source order: dev-plugin file → backend `/panos/{id}/depth.png` → backend job (upload the 2K preview; Local panos let the backend use its stored copy first) | Depth computed once also works with the backend offline; uploads avoid backend access to Mapillary and work through a Colab tunnel |
+| 2026-11-22 | Warp mode chosen once per step; known depth passed into `transitionTo` | Depth attached after the call was too late (bug found in browser testing) |
+| 2026-11-22 | Depth shaders compiled with `compileAsync` when the first depth map arrives | The first depth step stalled 367 ms; now 16.8 ms worst frame |
+| 2026-11-22 | Missing-file probes return 204 (`?optional`) on the dev plugin and backend | Browsers log every 404 as a console error |
+| 2026-11-22 | `/looks` deferred to Stage 5; browser depth (transformers.js) and the Colab notebook skipped for now | Not needed yet; depth on disk already covers the offline demo |
 
 ## Next steps
 
-1. Owner runs the manual test above and approves Stage 2, then tag `stage-2` (and push `main` + tags once wanted; `stage-1` is also unpushed).
-2. Stage 3: Open-Meteo archive client, suncalc sun position in the pano's frame (use `viewMath`; note the timestamp issue in SPIKE_RESULTS.md), Historical vs Creative tabs, cheap effects (fog, rain/snow, grading, sun marker).
+1. Owner runs the manual test above and approves Stage 4, then tag `stage-4` (tags `stage-1`, `stage-2` are also local only; push when wanted).
+2. Stage 3: Open-Meteo archive client, suncalc sun position in the pano's frame (use `viewMath`; note the timestamp issue in SPIKE_RESULTS.md), Historical vs Creative tabs, cheap effects (fog, which can now be depth-based where `depth.png` exists; rain/snow; grading; sun marker).

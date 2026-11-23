@@ -22,19 +22,20 @@ frontend/            Vite + TypeScript + three.js (plain TS, no UI framework)
   vite-plugins/      dev-server pano store (data/panos read/write for Local + Export)
   src/app.ts         wires sources, viewer, map and UI
   src/timeTravel.ts  Stage 2 controller: spot history, year switch, compare, alignment
+  src/depth/         DepthProvider: depth from disk (dev plugin) → backend cache → backend job
   src/map/           MapLibre map, Mapillary coverage layer
   src/viewer/        three.js pano viewer, shaders, effects
   src/sources/       PanoSource interface + MapillaryPanoSource, LocalPanoSource
-  src/transitions/   Transition interface + crossfade, depth-warp
+  src/transitions/   Transition interface + registry (walk dropdown): depth-warp, proxy walk, crossfade
   src/weather/       Open-Meteo, suncalc, effects state
   src/ui/            panels, slider, prompt box, toasts
   src/backend/       FastAPI client (fails soft)
   src/core/          state, types, coordinate maths, errors, config
 backend/             Python 3.12 + FastAPI
-  api/               routes, job queue, cache
+  api/               routes, job queue (jobs.py), cache keys, depth service
   pipeline/          depth, stylize, relight, consistency, segmentation
   eval/              metrics, eval runner, study aggregation
-  scripts/           precompute route, video export
+  scripts/           precompute_depth (demo route), later: precompute looks, video export
 data/                gitignored except data/routes/
   panos/<panoId>/    equirect.jpg, meta.json, depth.png, looks/
 scripts/             one-off tools (coverage spike; own package.json)
@@ -58,8 +59,9 @@ npm run build                                 # typecheck + vite build
 VITE_MAPILLARY_TOKEN= npm run dev             # try the no-token state (env overrides .env)
 
 # Backend
-uvicorn backend.api.main:app --reload --port 8000   # /health
+uvicorn backend.api.main:app --reload --port 8000   # /health, /depth, /jobs
 pytest                                              # from repo root (pytest.ini -> backend/)
+python -m backend.scripts.precompute_depth --demo-route   # depth for the 20 demo stops
 
 # Coverage spike tools (Stage 0)
 cd scripts && npm install && npx tsx coverage_spike.ts
@@ -75,9 +77,12 @@ cd scripts && npm install && npx tsx coverage_spike.ts
 - **Attribution while comparing:** every pano on screen is credited (`renderAttribution(el, meta, compareMeta)`).
 - **Sources:** `getMetadata()` must be fast (it gates the first image); `getLinks()` may query the neighbourhood and runs in the background. Keep Graph API bbox queries small (latency grows with result count).
 - **Mapillary IDs are strings.** Vector-tile IDs come back as JS numbers and are corrupted above 2^53; use Graph API IDs for any fetch.
+- **Depth maps:** `data/panos/<id>/depth.png` is 16-bit greyscale in the equirect's layout, value = distance from the camera in **centimetres**, 65000 = sky/far (`backend/pipeline/depth.py`, decoded by `frontend/src/core/depthMap.ts`). Depth is calibrated so the ground is 2.2 m below the camera (the model's own scale is ~3.5× too far on these wide views); SfM offsets are metric, so this keeps them consistent. `depth.json` holds provenance; results are reused while `modelVersion` matches.
+- **Depth warp:** each pano is a sphere mesh displaced by its depth around its SfM position (`viewer/depthShader.ts`); both panos render from the moving camera into targets and are blended, down-weighting depth-edge triangles. The viewer chooses the warp once per step: `depth` needs depth for both panos, else `proxy`. Pass known depth into `transitionTo({ depth })`; don't attach it afterwards.
+- **Backend jobs:** one worker thread, one model on the GPU at a time; same key while queued/running → the same job. Long work = a job reporting `ctx.progress()` and checking `ctx.cancelled()`. Tests inject fake models (`create_app(load_models=…)`), so pytest never downloads weights.
 - **Timestamps:** `captured_at` is sometimes local time labelled as UTC; never trust it blindly for sun/weather (see SPIKE_RESULTS.md).
 - **Errors:** use the typed errors in `frontend/src/core/errors.ts` (`MissingTokenError`, `NoImageryError`, `RateLimitError`, `BackendOfflineError`, `NetworkError`); the UI maps them to messages.
-- **Extension points:** add image sources by implementing `PanoSource`, and transitions by implementing `Transition` (`frontend/src/transitions/`: a pure `frame(t) → {mix, travel, warp}`; the viewer animates it). Don't special-case them in the viewer.
+- **Extension points:** add image sources by implementing `PanoSource`, and transitions by implementing `Transition` (`frontend/src/transitions/`: a pure `frame(t) → {mix, travel, warp: 'none' | 'proxy' | 'depth'}`; the viewer animates it; list walking options in `registry.ts`). Don't special-case them in the viewer.
 - **Smoothness:** never upload a large texture in one frame. `PanoViewer.updateTexture` streams anything wider than 2048 px in strips; animate with previews. Check with a frame-time measurement after changes to loading or the viewer.
 - **Cache keys:** `sha1(image bytes, op, params, model version)`; results go in `data/panos/<id>/looks/`.
 - **Code style:** small modules; brief comments only where something is non-obvious (maths, API quirks, licensing). TS strict mode; Python type hints.
