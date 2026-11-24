@@ -97,3 +97,10 @@ export function bboxAround(center: LatLng, radiusM: number): [number, number, nu
   const ne = fromEnu(center, { x: radiusM, y: radiusM });
   return [sw.lng, sw.lat, ne.lng, ne.lat];
 }
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+
+/** Nearest of the eight compass points for a bearing in degrees. */
+export function compassPoint(bearingDeg: number): string {
+  return COMPASS[Math.round(wrapDeg(bearingDeg) / 45) % 8]!;
+}

@@ -47,6 +47,18 @@ export interface PanoMetadata {
   pose?: PanoPose;
   /** Link to the original on the source's website. */
   sourceUrl?: string;
+  /** Stage 3: fix for a mislabelled capturedAt, saved by Export into meta.json. */
+  timeCorrection?: TimeCorrection;
+}
+
+/**
+ * Hours to add to `capturedAt` to get the true UTC instant. Some cameras store local time
+ * labelled as UTC, so the fix is minus the local UTC offset (e.g. −3 in a Helsinki summer).
+ */
+export interface TimeCorrection {
+  hours: number;
+  /** 'sun': chosen by matching the visible sun; 'manual': picked by the user. */
+  method: 'sun' | 'manual';
 }
 
 export interface ViewState {

@@ -105,3 +105,13 @@ describe('bboxAround', () => {
     );
   });
 });
+
+describe('compassPoint', () => {
+  it('names the nearest of eight points', async () => {
+    const { compassPoint } = await import('./geo');
+    expect(compassPoint(0)).toBe('N');
+    expect(compassPoint(215)).toBe('SW');
+    expect(compassPoint(350)).toBe('N');
+    expect(compassPoint(-90)).toBe('W');
+  });
+});
