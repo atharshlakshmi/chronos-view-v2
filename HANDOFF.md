@@ -9,8 +9,8 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 0 Scaffold + coverage spike | approved | `stage-0` |
 | 1 Foundation | approved | `stage-1` |
 | 2 Time travel | approved | `stage-2` |
-| 4 Backend + depth + walking (done before 3) | **done, awaiting approval** | – |
-| 3 Weather + sun | next | – |
+| 4 Backend + depth + walking (done before 3) | approved | `stage-4` |
+| 3 Weather + sun | **in progress** | – |
 | 5–9 | not started | – |
 
 Tags are local only (not pushed). City: **Helsinki Market Square**; start location in `.env.example`.
@@ -24,7 +24,7 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 - **Time travel (Stage 2):** a "Years here" timeline, year switching that keeps the view direction, and Compare (blend or wipe) with automatic yaw alignment and a manual nudge.
 - **Depth (Stage 4):** `DepthProvider` loads depth from disk → backend cache → a backend job, for the current pano and its neighbours. Also a **Depth view** toggle (`V`) and a depth status line.
 - **Backend:** FastAPI with a single-worker job queue, `/depth`, `/jobs`, timings in `data/eval/timings.jsonl`, and `scripts/precompute_depth.py`. Depth is already computed for all 20 demo stops on the owner's Mac (gitignored).
-- **Tests:** 79 Vitest, 22 pytest (fake models).
+- **Tests:** 86 Vitest, 22 pytest (fake models).
 
 ## How to test (Stage 4)
 

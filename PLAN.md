@@ -192,8 +192,8 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 | 0 | Scaffold and coverage spike | S | no | ✅ approved |
 | 1 | Street View foundation | L | no | ✅ approved |
 | 2 | Time travel | M | no | ✅ approved |
-| 3 | Weather, sun, cheap effects | M | no | next |
-| 4 | Backend, depth, smooth walking | L | yes | done, awaiting approval |
+| 3 | Weather, sun, cheap effects | M | no | in progress |
+| 4 | Backend, depth, smooth walking | L | yes | ✅ approved |
 | 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | |
 | 6 | Tour mode and consistency | L | yes | |
 | 7 | Change highlighting | M | yes | |

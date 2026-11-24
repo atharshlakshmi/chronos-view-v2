@@ -1,6 +1,6 @@
 # CLAUDE.md: chronos-view-v2
 
-Read this first, then [HANDOFF.md](HANDOFF.md) (status) and [PLAN.md](PLAN.md) (roadmap).
+Read this first, then [HANDOFF.md](HANDOFF.md) (status) and [PLAN.md](PLAN.md) (roadmap). [HOW_IT_WORKS.md](HOW_IT_WORKS.md) is the plain-language feature guide for humans.
 
 **What it is:** a course project. It is a time-travelling, weather-aware, restylable street explorer: a 2D map next to our own three.js 360° viewer. Users can switch capture years, see the real weather and sun at capture time, apply ML relighting and styles, and walk with depth-warped transitions. (`chronos-view-v2` is the free Mapillary-based version; the older repo is `Chronos-View`.)
 
@@ -85,4 +85,5 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
 1. Tick the tasks in PLAN.md.
 2. Update HANDOFF.md: status, test steps, known issues, decisions, next steps.
 3. Update this file if commands or conventions changed, and update README.md.
-4. Commit in small pieces on `main`; tag `stage-N` after approval.
+4. Update [HOW_IT_WORKS.md](HOW_IT_WORKS.md) for any new or changed feature. It is for humans: keep it brief, simple and free of code details.
+5. Commit in small pieces on `main`; tag `stage-N` after approval.
