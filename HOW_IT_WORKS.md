@@ -4,7 +4,7 @@ A plain-language tour of what the app does and how. For setup see [README.md](RE
 
 ## The idea
 
-Chronos View lets you walk down real streets in 360°, and go back in time to see how the same spot looked in earlier years. It uses only free services: street imagery from **Mapillary**, maps from **OpenFreeMap**, and (soon) historical weather from **Open-Meteo**.
+Chronos View lets you walk down real streets in 360°, and go back in time to see how the same spot looked in earlier years. You can also see the real weather and sun at the moment each photo was taken, or try other conditions. It uses only free services: street imagery from **Mapillary**, maps from **OpenFreeMap**, and historical weather from **Open-Meteo**.
 
 The screen has two halves: a **map** on the left and a **360° viewer** on the right.
 
@@ -32,6 +32,17 @@ The screen has two halves: a **map** on the left and a **360° viewer** on the r
 - The **Years here** bar lists every year this spot was photographed. Click a year to jump there; you keep facing the same way.
 - **Compare** shows two years at once, either blended with a slider or split by a draggable **wipe**.
 - The two years are lined up automatically. You can nudge the alignment by hand with `,` and `.`.
+
+### Weather and sun
+- The **Weather & sun** panel (top right) has two tabs.
+- **Historical** shows what it was really like when the photo was taken: the weather, temperature, cloud, rain and wind, the local time, and where the sun was.
+  - A yellow ring marks the sun in the panorama.
+  - If it was raining, snowing or foggy, light rain, snow or fog is added on top. Both can be switched off.
+- **Creative** lets you try other conditions:
+  - **Rain**, **Fog** or **Snow**.
+  - **Golden hour**, **Twilight** or **Night**, which also move the clock to that time of day.
+  - A **time-of-day** slider that moves the sun and changes the light.
+- Some cameras record the time wrongly. The app checks the time against the sun visible in the photo and corrects it when it can. You can also choose by hand under **Capture time**.
 
 ### Depth view
 - Press **V** to colour the panorama by distance: red is near, blue is far, and the sky is dark.
@@ -71,6 +82,12 @@ Each map takes about 3–4 seconds and is saved to disk next to the panorama, so
 - **No competition for the GPU:** the backend only computes new depth maps once you've stood still for over a second, because the AI model and the browser share the same graphics chip.
 - **Fallback:** if a step's panoramas have no depth map yet, that step uses the proxy warp instead.
 
+### Weather and sun
+- The weather comes from **Open-Meteo**'s historical records for that place and hour. It is saved in the browser, so revisiting a spot doesn't ask again.
+- The sun's position is worked out from the date, time and place; no internet is needed for that.
+- **Checking the time:** some cameras save local time as if it were world time, which puts the sun in the wrong place. There are only two possible readings, so the app looks where each one puts the sun. If the photo has a bright sun at one spot and not the other, it picks that reading. If the sky is overcast or hazy, it leaves the time as recorded and says it couldn't check.
+- **Effects:** after the panorama is drawn, one extra pass adds fog, rain, snow, a new sky, colour changes and the sun ring. Fog uses the depth map, so far buildings disappear first. The pass is skipped entirely when no effect is on.
+
 ### Lining up different years
 - Photos from different years are taken from slightly different places and angles.
 - The app compares the shapes of edges (window rows, rooflines) in both images and turns one until they match best.
@@ -82,6 +99,8 @@ Each map takes about 3–4 seconds and is saved to disk next to the panorama, so
 |---|---|---|
 | Depth maps | `data/panos/<id>/` | Permanently, until the depth model changes |
 | Exported panoramas | `data/panos/<id>/` | Permanently |
+| Weather for each place and day | Browser storage | Until the browser clears it |
+| Your capture-time choices | Browser storage (and `meta.json` on Export) | Permanently |
 | AI models (about 500 MB) | Hugging Face cache in your home folder | Downloaded once |
 | Nearby panorama lists, decoded depth maps, year alignments | Browser memory | Until you close the tab |
 | Panorama images | Fetched from Mapillary each time | Not saved by the app |
@@ -118,17 +137,31 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] The two years line up; `,` and `.` nudge the alignment.
 - [ ] Both photographers are credited while comparing.
 
+**Weather and sun**
+- [ ] The **Weather & sun** panel shows the weather, local time and sun for the current photo.
+- [ ] Turning towards the sun's direction shows the yellow ring on the visible sun (try 2019, 2024, 2025 at Market Square).
+- [ ] After standing still for a couple of seconds, the panel says whether the capture time was checked or corrected (2019 and 2023 are corrected by −3 h).
+- [ ] Changing **Capture time** by hand moves the sun ring, and the choice is remembered after a reload.
+- [ ] Unticking **Weather effects** and **Sun marker** shows the plain photo.
+- [ ] **Creative:** Rain, Fog and Snow each change the scene; Golden hour, Twilight and Night change the light and the clock.
+- [ ] The time-of-day slider moves the sun and changes the light.
+- [ ] Switching between Historical and Creative never mixes their settings.
+- [ ] Walking with rain on is still smooth.
+- [ ] With the internet blocked for Open-Meteo, the panel says weather is unavailable but the sun still works.
+
 **Saving**
-- [ ] **Export** saves the current panorama.
+- [ ] **Export** saves the current panorama (with any capture-time correction).
 - [ ] **Source → Local** shows saved panoramas on the map and opens them.
 
 ## Limits today
 - Depth scale is estimated (from the 2.2 m camera height), not measured.
+- Historical weather is for a ~25 km area, so it can disagree with what the photo shows.
+- The capture-time check needs a visible sun; on overcast or hazy days you choose by hand.
+- Weather effects are simple overlays: no wet streets, snow on the ground or lit windows at night.
 - Things that exist in only one year (cars, people) show as ghosts in Compare.
 - Walking can briefly pause if Mapillary is slow to answer.
 
 ## Coming next
-- Real weather and sun position at the moment each photo was taken.
-- AI relighting and artistic styles.
+- AI relighting and artistic styles (using the sun direction from the weather panel).
 
 See [PLAN.md](PLAN.md) for the full roadmap.

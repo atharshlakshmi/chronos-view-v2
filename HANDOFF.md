@@ -1,6 +1,6 @@
 # HANDOFF: current status
 
-Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-11-22.
+Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-11-24.
 
 ## Status
 
@@ -10,8 +10,9 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 1 Foundation | approved | `stage-1` |
 | 2 Time travel | approved | `stage-2` |
 | 4 Backend + depth + walking (done before 3) | approved | `stage-4` |
-| 3 Weather + sun | **in progress** | – |
-| 5–9 | not started | – |
+| 3 Weather + sun | **done, awaiting approval** | – |
+| 5 Vibes (ML relighting) | next | – |
+| 6–9 | not started | – |
 
 Tags are local only (not pushed). City: **Helsinki Market Square**; start location in `.env.example`.
 
@@ -23,25 +24,26 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 - **Sources:** Mapillary and Local (`data/panos/` via a Vite dev plugin); Export writes there.
 - **Time travel (Stage 2):** a "Years here" timeline, year switching that keeps the view direction, and Compare (blend or wipe) with automatic yaw alignment and a manual nudge.
 - **Depth (Stage 4):** `DepthProvider` loads depth from disk → backend cache → a backend job, for the current pano and its neighbours. Also a **Depth view** toggle (`V`) and a depth status line.
+- **Weather and sun (Stage 3):** a **Weather & sun** panel (top right). **Historical** shows Open-Meteo weather and the sun at the capture hour, in local time, with a sun marker and light rain/snow/fog effects from the weather code. **Creative** has Clear/Rain/Fog/Snow, Golden hour/Twilight/Night and a time-of-day slider. A per-sequence **capture-time check** compares the sun in the photo with the two readings of the timestamp; the user can override it, and Export saves it as `timeCorrection` in `meta.json`. No backend needed.
 - **Backend:** FastAPI with a single-worker job queue, `/depth`, `/jobs`, timings in `data/eval/timings.jsonl`, and `scripts/precompute_depth.py`. Depth is already computed for all 20 demo stops on the owner's Mac (gitignored).
-- **Tests:** 86 Vitest, 22 pytest (fake models).
+- **Tests:** 112 Vitest, 22 pytest (fake models).
 
-## How to test (Stage 4)
+## How to test (Stage 3)
 
-Setup:
-- `uvicorn backend.api.main:app --port 8000`
-- `cd frontend && npm run dev`, then open http://localhost:5173
-- Optional: `python -m backend.scripts.precompute_depth --demo-route` (the first run downloads about 500 MB of models, then 3–4 s per pano)
+Setup: `cd frontend && npm run dev`, then open http://localhost:5173 (the backend is optional; start it for depth-based fog). The default spot is Market Square, with 7 years.
 
-1. **Status:** the badge says "Backend: online (mps)" and the info panel says "Depth: ready (stored)".
-2. **Depth view (`V`):** red is near and blue far, with dark sky; poles stand out from the facades. Turn around: no seam.
-3. **Depth walk:** tap ↑ down the bike lane. Near poles slide past faster than the buildings, and the crossing stripes stay straight. The console shows `[walk] depth 3.1 m` (verbose level).
-4. **Compare modes:** with Proxy warp, near objects stretch mid-step; Crossfade dissolves without moving. The choice survives a reload.
-5. **Fresh pano:** click a street off the route. The status goes "queued", then "computing NN%", then "ready"; `curl localhost:8000/jobs` lists the job.
-6. **Fallback:** stop the backend. Within about 15 s the badge shows offline. Depth already on disk still warps; new panos use the proxy. No console errors. Restarting the backend resumes depth.
-7. **Smoothness:** worst frame 16.8 ms on depth steps (Chrome), including the first.
-8. **Earlier stages still work:** years, compare and wipe, export, Local source, the no-token banner (`VITE_MAPILLARY_TOKEN= npm run dev`).
-9. **Checks:** `npm test`, `npm run lint`, `npm run build`, `pytest`.
+1. **Historical:** the panel shows the weather (e.g. 2026: "Mainly clear, 11.4 °C"), the local time with its UTC offset, the sun's height and direction, sunrise/sunset, cloud, precipitation and wind. The Open-Meteo credit is in the panel and the footer.
+2. **Sun marker:** turn towards the sun's bearing (shown in the panel) and look up to its height. The yellow ring sits on the visible sun in 2019, 2024, 2025 and 2026.
+3. **Capture-time check:** stand still for about 2 s on each year. 2019 and 2023 say the camera stored local time and correct by −3 h (the weather and sun update); 2024–2026 say the recorded time matches; 2017 (overcast) and 2021 (hazy) say the photos can't tell. Change **Capture time** by hand: the marker moves, and the choice is remembered for that sequence after a reload.
+4. **Effects toggles:** untick **Weather effects** and **Sun marker**: the view is exactly the photo (the effects pass is skipped).
+5. **Creative:** Rain, Fog and Snow each change the scene; clicking the active one clears it. Golden hour, Twilight and Night move the clock to that time on the capture day and re-light the scene. Dragging the time slider moves the sun marker and changes the light by sun height.
+6. **Modes stay separate:** set Creative to Fog + Night, switch to Historical (no grade, no fog), then back to Creative (Fog + Night again).
+7. **Depth fog:** with Fog on, far buildings fade before near cobbles (needs depth; the info panel says "Depth: ready").
+8. **Smoothness:** with Rain on, walk with ↑: still 60 fps (worst frame 16.8 ms headless).
+9. **Offline weather:** block `open-meteo.com` (DevTools → Network → block request domain): the panel says "Weather unavailable", the local time is marked "approx.", the sun marker still works.
+10. **Export:** export a pano whose time was corrected; `data/panos/<id>/meta.json` has `"timeCorrection": {"hours": -3, ...}`.
+11. **Earlier stages still work:** walking (depth warp), years, compare and wipe, depth view (`V`: effects are hidden while it's on), Local source.
+12. **Checks:** `npm test`, `npm run lint`, `npm run build`, `pytest`.
 
 ## Known issues
 
@@ -57,6 +59,14 @@ Setup:
 - Walking far in one go can still pause if Mapillary is slow: the next 60 m link area is prefetched once you're 15 m from the current area's centre, and a query takes 1–7 s.
 - Occluded areas seen badly by both panos can smear mid-step; both ends of a step are exact.
 - Sky edges are blocky in the depth view (coarse SegFormer mask).
+
+**Weather and sun**
+- Weather is ERA5 reanalysis (a ~25 km grid, hourly), so it can disagree with the photo (2023 says 100% cloud with blue sky visible).
+- The capture-time check needs a visible, blown-out sun: overcast or hazy skies (2017, 2021) stay unverified until the user picks. It tries up to 3 panos per sequence, runs only after 1.5 s standing still, and stores automatic results in memory only (manual choices in `localStorage`, Export into `meta.json`).
+- Without Open-Meteo the time zone is guessed from longitude (no daylight saving) and marked "approx.".
+- Effects are cheap screen-space approximations: no wet reflections, no snow on the ground, no lit windows at night. Without depth, the sky is guessed from bright, bluish pixels above the horizon.
+- While walking, fog uses the starting pano's depth until the step ends.
+- `suncalc` is pinned to 1.9.0 (2.x appeared two weeks ago with a new API).
 
 **Time travel**
 - Compare re-projects the other year through the current pano's depth, with a per-pair depth scale found by image matching (2021 at the 8-year spot needs 2.8×: cross-year SfM positions and monocular depth are both rough). Facades line up much better, but objects present in only one year still ghost, and wavy depth can ripple fine detail. Pairs where depth doesn't help fall back to the plain blend automatically.
@@ -101,13 +111,13 @@ Setup:
 | 11-23 | Backend depth jobs start only after 1.2 s without a step; depth PNGs decode in a Web Worker; neighbours' depth textures are uploaded ahead of use | Owner saw stutter: a depth job running mid-walk dropped frames (up to 100 ms), and each decode cost ~10 ms on the main thread. Now 60 fps with continuous walking |
 | 11-23 | Link areas prefetched ahead of the walker (15 m from the area centre, centred 15 m further out); steps prefer a loaded area over one in flight | Walking paused 1–4 s on each new area query |
 | 11-23 | Compare re-projects the other year through the current pano's depth × a per-pair scale, searched by gradient NCC against plain blending (the infinite-depth limit); yaw alignment runs at that scale | Raw depth + cross-year SfM made facades worse (2021 needed ~2.5×); the search picks 2.8× there and 1.19× for 2017, and falls back to plain when depth doesn't help |
+| 11-24 | Stage 4 approved; Stage 3 built after it | Order swapped on 11-22 |
+| 11-24 | Weather: Open-Meteo archive with `timezone=auto&timeformat=unixtime`, three days around the capture, forecast API for recent days; cached per ~1 km cell and day in memory and `localStorage` | Unambiguous instants; the zone name gives exact daylight saving via `Intl` (`utc_offset_seconds` doesn't); archive has no visibility |
+| 11-24 | Capture-time check tests each reading of the timestamp (as recorded / local labelled UTC) for a clipped 1.5° sun core within 6° of where it puts the sun; decides only on ≥ 0.9 vs ≤ 0.5; per sequence | Blind sun detection failed on the demo spot (hazy blooms merge with the sky, bright clouds compete). The hypothesis test agrees with the Stage 0 spike: 2019 and 2023 are −3 h, 2024–2026 correct |
+| 11-24 | Effects are one full-screen pass over the rendered view (HalfFloat target), driven by plain `EffectParams`; skipped when neutral; Historical never grades the photo | Works for sphere, depth-warp and compare rendering alike; 60 fps with rain while walking; the photo already shows the real light |
 | 11-22 | `/looks` deferred to Stage 5; browser depth and the Colab notebook skipped | Depth on disk already covers the offline demo |
 
 ## Next steps
 
-1. Owner approves Stage 4, then tag `stage-4`. Push `main` and the tags when wanted.
-2. Stage 3:
-   - Open-Meteo archive client.
-   - Sun position in the pano frame (fix the timestamps first).
-   - Historical and Creative tabs.
-   - Effects: depth-based fog, rain/snow, grading, sun marker.
+1. Owner approves Stage 3, then tag `stage-3`. Push `main` and the tags when wanted.
+2. Stage 5 (vibes: ML relighting and stylization) uses the Stage 3 sun direction (`weather/sun.ts`) and the Creative prompt field.

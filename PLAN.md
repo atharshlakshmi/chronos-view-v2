@@ -192,7 +192,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 | 0 | Scaffold and coverage spike | S | no | ✅ approved |
 | 1 | Street View foundation | L | no | ✅ approved |
 | 2 | Time travel | M | no | ✅ approved |
-| 3 | Weather, sun, cheap effects | M | no | in progress |
+| 3 | Weather, sun, cheap effects | M | no | done, awaiting approval |
 | 4 | Backend, depth, smooth walking | L | yes | ✅ approved |
 | 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | |
 | 6 | Tour mode and consistency | L | yes | |
@@ -263,11 +263,12 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 
 **Goal:** Show the real weather and sun at the capture time ("what was"), let users pick any conditions ("what if"), and render both with cheap shader effects. These are also the instant, backend-free vibes.
 
-- [ ] `weather/openMeteo.ts`: cached archive client (temperature, precipitation, cloud, weather code, visibility, wind) at the capture hour
-- [ ] `weather/sun.ts`: sun position at capture time in pano yaw/elevation; sunrise, sunset, golden hour
-- [ ] Two tabs: **Historical** (read-only, source cited) and **Creative** (presets: rain, fog, snow, night, golden hour, twilight; time-of-day slider; prompt field used from Stage 5)
-- [ ] Effects: fog (depth-based where `depth.png` exists), rain/snow particles, colour grading, sky gradient, sun marker
-- [ ] Historical mode drives effects from weather code and sun altitude
+- [x] `weather/openMeteo.ts`: cached archive client (temperature, precipitation, cloud, weather code, wind) at the capture hour. *Visibility isn't in the archive (fog comes from the weather code); the forecast API fills in recent days; cached in localStorage*
+- [x] `weather/sun.ts`: sun position at capture time in pano yaw/elevation; sunrise, sunset, golden hour
+- [x] Two tabs: **Historical** (read-only, source cited) and **Creative** (presets: rain, fog, snow, night, golden hour, twilight; time-of-day slider; prompt field used from Stage 5)
+- [x] Effects: fog (depth-based where `depth.png` exists), rain/snow particles, colour grading, sky gradient, sun marker. *One full-screen pass (`viewer/effectsShader.ts`), skipped when nothing is on*
+- [x] Historical mode drives effects from weather code and sun altitude
+- [x] *Added:* per-sequence capture-time check (`weather/timeCorrection.ts`): tests "as recorded" vs "local time labelled UTC" against the clipped sun in the photo; manual override in the panel; Export saves `timeCorrection` in `meta.json`
 
 **Done when:** historical mode shows the real weather for the capture hour; the sun marker matches shadows on 3 panos; presets visibly change the scene; the two modes never mix values; no backend needed.
 **Fallback:** timezone errors in `captured_at` are caught by a shadow check and fixed with a per-pano hour correction in `meta.json`.
