@@ -12,7 +12,7 @@ const STAGE_LABEL: Record<LoadStage, string> = {
 function formatCaptured(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'unknown';
-  // Shown as UTC: Mapillary timestamps are sometimes local time labelled UTC (Stage 3 corrects).
+  // As stored (sometimes local time labelled UTC); the weather panel shows the corrected time.
   return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)} UTC`;
 }
 
@@ -31,7 +31,7 @@ export class InfoPanel {
   show(meta: PanoMetadata, stage: LoadStage): void {
     this.el.hidden = false;
     const rows: [string, string][] = [
-      ['Captured', formatCaptured(meta.capturedAt)],
+      ['Recorded', formatCaptured(meta.capturedAt)],
       ['Heading', `${meta.heading.toFixed(1)}°`],
       ['Creator', meta.creator ?? 'unknown'],
       ['Source', meta.source === 'local' ? 'Local (data/panos)' : 'Mapillary'],

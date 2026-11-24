@@ -24,6 +24,11 @@ import { TimeTravel } from './timeTravel';
 import { Timeline } from './ui/timeline';
 import { WipeHandle } from './ui/wipeHandle';
 import { PanoViewer } from './viewer/PanoViewer';
+import { correctedPanoRotation } from './viewer/viewMath';
+import { browserStore, OpenMeteoClient } from './weather/openMeteo';
+import { panoPixels } from './weather/panoPixels';
+import { WeatherController } from './weather/WeatherController';
+import { WeatherPanel } from './ui/weatherPanel';
 
 interface AppState {
   source: SourceName;
@@ -246,8 +251,37 @@ export async function startApp(): Promise<void> {
     },
   });
 
+  // ---------- weather and sun (Stage 3; no backend needed) ----------
+  const weatherPanel = new WeatherPanel(viewerPane, {
+    onMode: (m) => weather.setMode(m),
+    onOpen: (open) => weather.setOpen(open),
+    onHistoricalToggle: (what, on) => weather.setHistoricalToggle(what, on),
+    onTimeChoice: (h) => weather.setTimeChoice(h),
+    onCreativeWeather: (w) => weather.setCreativeWeather(w),
+    onCreativeLook: (l) => weather.setCreativeLook(l),
+    onMinutes: (m) => weather.setMinutes(m),
+    onCreativeMarker: (on) => weather.setCreativeMarker(on),
+  });
+  const weather = new WeatherController({
+    viewer,
+    panel: weatherPanel,
+    client: new OpenMeteoClient(),
+    store: browserStore(),
+    image: async (meta) => {
+      const source = sources[meta.source];
+      const blob = await source.getEquirectBlob(meta.panoId, {
+        size: source.hasPreview ? 'preview' : 'full',
+      });
+      return panoPixels(blob);
+    },
+    rotation: (meta) =>
+      correctedPanoRotation(meta.heading, meta.pose?.rotation, timeTravel.yawOffsetFor(meta)),
+    busy: () => stepping || viewer.isTransitioning,
+  });
+
   // Dev-only handle for debugging and browser-driven checks (absent from production builds).
-  if (import.meta.env.DEV) Object.assign(window, { __chronos: { viewer, timeTravel, depth } });
+  if (import.meta.env.DEV)
+    Object.assign(window, { __chronos: { viewer, timeTravel, depth, weather } });
 
   // ---------- URL hash (reload restores the pano and view) ----------
   let hashTimer = 0;
@@ -404,6 +438,7 @@ export async function startApp(): Promise<void> {
       } else if (!prev) viewer.setView({ yaw: meta.heading, pitch: 0 });
       if (store.get().current?.panoId !== meta.panoId) store.set({ current: meta });
       info.show(meta, source.hasPreview ? 'preview' : 'full');
+      weather.show(meta);
       renderAttribution(footer, meta, compareMeta);
       updateExport();
       writeHash();
@@ -503,7 +538,7 @@ export async function startApp(): Promise<void> {
     toolbar.setExport({ enabled: false, title: '', busy: true });
     try {
       const blob = await sources[cur.source].getEquirectBlob(cur.panoId, { size: 'full' });
-      const res = await exportPano(cur, blob);
+      const res = await exportPano({ ...cur, timeCorrection: weather.correctionFor(cur) }, blob);
       toast(
         res.mode === 'disk'
           ? `Saved to ${res.location}`

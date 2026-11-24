@@ -449,3 +449,162 @@ code {
 .info-panel__depth[data-kind='ok'] {
   color: var(--ok);
 }
+
+/* Stage 3: weather & sun panel (top right of the viewer) */
+.wx {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  width: 17.5rem;
+  max-height: calc(100% - 6rem);
+  overflow-y: auto;
+  font-size: 0.78rem;
+  background: rgb(15 17 21 / 0.82);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: auto;
+  z-index: 2;
+}
+.wx__toggle {
+  width: 100%;
+  padding: 0.45rem 0.75rem;
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.wx__toggle::after {
+  content: '▾';
+  float: right;
+  color: var(--muted);
+}
+.wx__toggle[aria-expanded='false']::after {
+  content: '▸';
+}
+.wx__body {
+  padding: 0 0.75rem 0.6rem;
+}
+.wx__body[hidden],
+.wx section[hidden] {
+  display: none;
+}
+.wx__tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+.wx button:not(.wx__toggle) {
+  padding: 0.2rem 0.5rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.wx__tabs button {
+  flex: 1;
+}
+.wx button:not(.wx__toggle):hover,
+.wx button.active {
+  border-color: var(--accent);
+}
+.wx button.active {
+  background: rgb(61 220 132 / 0.15);
+}
+.wx__summary {
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+.wx__summary[data-status='loading'],
+.wx__summary[data-status='unavailable'] {
+  font-weight: 400;
+  color: var(--muted);
+}
+.wx dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.15rem 0.6rem;
+  margin: 0 0 0.45rem;
+}
+.wx dt {
+  color: var(--muted);
+}
+.wx dd {
+  margin: 0;
+}
+.wx__time {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  color: var(--muted);
+}
+.wx__time select,
+.wx__prompt {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.2rem 0.3rem;
+}
+.wx__note,
+.wx__sun {
+  margin: 0.3rem 0;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.wx__checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+  margin: 0.35rem 0;
+}
+.wx__checks label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+}
+.wx__credit {
+  margin-top: 0.4rem;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+.wx__credit a {
+  color: var(--muted);
+}
+.wx__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.4rem;
+}
+.wx__slider {
+  display: block;
+  margin-top: 0.3rem;
+  color: var(--muted);
+}
+.wx__slider input {
+  display: block;
+  width: 100%;
+  margin-top: 0.2rem;
+  accent-color: var(--accent);
+}
+.wx__clock {
+  float: right;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.wx__prompt {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 0.3rem;
+}
+.wx__prompt:disabled {
+  opacity: 0.6;
+}
