@@ -32,6 +32,8 @@ import { browserStore, OpenMeteoClient } from './weather/openMeteo';
 import { panoPixels } from './weather/panoPixels';
 import { WeatherController } from './weather/WeatherController';
 import { WeatherPanel } from './ui/weatherPanel';
+import { LooksController } from './looks/LooksController';
+import { LooksPanel } from './ui/looksPanel';
 
 interface AppState {
   source: SourceName;
@@ -171,6 +173,8 @@ export async function startApp(): Promise<void> {
         writePref(WALK_PREF_KEY, walkChoice.id);
       },
       onDepthView: (on) => setDepthView(on),
+      onLooks: (open) => looksPanel.setOpen(open),
+      onMenuOpen: () => setLooksOpen(false),
     },
     WALK_OPTIONS,
   );
@@ -182,8 +186,15 @@ export async function startApp(): Promise<void> {
     viewer.setDebugDepth(on);
   }
   viewerPane.addEventListener('keydown', (e) => {
-    if (e.key === 'v' && !e.metaKey && !e.ctrlKey && !e.altKey) setDepthView(!debugDepthOn);
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'v') setDepthView(!debugDepthOn);
+    else if (e.key === 'l') setLooksOpen(!looksPanel.open);
+    else if (e.key === 'b' && looks.active) looks.setShowLook(!looks.showLook);
   });
+  function setLooksOpen(open: boolean): void {
+    looksPanel.setOpen(open);
+    toolbar.setLooksOpen(open);
+  }
 
   // ---------- depth (Stage 4; fails soft) ----------
   const backend = new BackendClient(config.backendUrl);
@@ -291,9 +302,43 @@ export async function startApp(): Promise<void> {
     activity,
   });
 
+  // ---------- looks (Stage 5; stored looks work offline, new ones need the backend) ----------
+  const looksPanel = new LooksPanel(el<HTMLElement>('.menu__panel'), {
+    onVibe: (v, generate) => looks.setVibe(v, generate),
+    onShowLook: (on) => looks.setShowLook(on),
+    onGenerate: () => void looks.generate(),
+    onCancel: () => looks.cancel(),
+  });
+  const looks = new LooksController(
+    {
+      backend: () => (backendOnline ? backend : null),
+      image: (meta) => {
+        const source = sources[meta.source];
+        return source.getEquirectBlob(meta.panoId, {
+          size: source.hasPreview ? 'preview' : 'full',
+        });
+      },
+      preferStored: (meta) => meta.source === 'local',
+      rotation: (meta) =>
+        correctedPanoRotation(meta.heading, meta.pose?.rotation, timeTravel.yawOffsetFor(meta)),
+      captureSun: (meta) => weather.sunFor(meta),
+      display: (panoId, bitmap) => viewer.updateTexture(panoId, bitmap),
+      original: (meta) =>
+        sources[meta.source].getEquirect(meta.panoId, {
+          size: 'full',
+          maxWidth: viewer.maxTextureWidth,
+        }),
+      current: () => store.get().current,
+      activity,
+      onError: (err) => handleError(err),
+    },
+    looksPanel,
+  );
+  looks.render();
+
   // Dev-only handle for debugging and browser-driven checks (absent from production builds).
   if (import.meta.env.DEV)
-    Object.assign(window, { __chronos: { viewer, timeTravel, depth, weather } });
+    Object.assign(window, { __chronos: { viewer, timeTravel, depth, weather, looks } });
 
   // ---------- URL hash (reload restores the pano and view) ----------
   let hashTimer = 0;
@@ -383,13 +428,22 @@ export async function startApp(): Promise<void> {
     try {
       const meta = await source.getMetadata(panoId, signal);
       const size = source.hasPreview ? 'preview' : 'full';
-      const preview = await source.getEquirect(panoId, {
-        size,
-        signal,
-        maxWidth: viewer.maxTextureWidth,
-      });
+      // With a look chosen, a stored look for this pano replaces the photo (also mid-walk).
+      const [photo, look] = await Promise.all([
+        source.getEquirect(panoId, { size, signal, maxWidth: viewer.maxTextureWidth }),
+        looks.bitmapFor(meta, signal),
+      ]);
       activity.end(`pano:${seq}`);
-      if (signal.aborted) return preview.close();
+      if (signal.aborted) {
+        look?.bitmap.close();
+        return photo.close();
+      }
+      let preview = photo;
+      if (look) {
+        photo.close();
+        preview = look.bitmap;
+      }
+      looks.noteShown(panoId, look?.key ?? null);
 
       viewer.setLinks([], () => undefined);
       info.setDepth(...depthLabel(depth.state(panoId)));
@@ -460,11 +514,12 @@ export async function startApp(): Promise<void> {
       if (store.get().current?.panoId !== meta.panoId) store.set({ current: meta });
       info.show(meta);
       weather.show(meta);
+      void looks.onShow(meta);
       renderAttribution(footer, meta, compareMeta);
       updateExport();
       writeHash();
 
-      if (source.hasPreview) {
+      if (source.hasPreview && !look) {
         // Sharpen only once we stand still: uploading an 8K texture mid-step would stutter,
         // and while walking continuously the next step aborts this before it downloads.
         await arrived;
@@ -474,7 +529,8 @@ export async function startApp(): Promise<void> {
           'Loading full resolution',
           source.getEquirect(panoId, { size: 'full', signal, maxWidth: viewer.maxTextureWidth }),
         );
-        if (signal.aborted) return full.close();
+        // A look may have been put on screen meanwhile: keep it.
+        if (signal.aborted || looks.isShowingLook(panoId)) return full.close();
         viewer.updateTexture(panoId, full);
       }
     } catch (err) {
@@ -582,6 +638,7 @@ export async function startApp(): Promise<void> {
     try {
       const h = await backend.health();
       toolbar.setBackend(true, h.device);
+      looks.setOnline(h.features?.looks === true);
       if (!backendOnline) {
         backendOnline = true;
         // Back online: retry depth for where we are.
@@ -596,6 +653,7 @@ export async function startApp(): Promise<void> {
     } catch {
       toolbar.setBackend(false, '');
       backendOnline = false;
+      looks.setOnline(false);
       return false;
     }
   }

@@ -137,6 +137,11 @@ export class WeatherController {
 
   // ---------- time ----------
 
+  /** The sun at the capture's true instant (corrected time, when known for its sequence). */
+  sunFor(meta: PanoMetadata): SunPosition {
+    return sunPosition(this.trueInstant(meta), meta.lat, meta.lng);
+  }
+
   private sequenceKey(meta: PanoMetadata): string {
     return meta.sequenceId ?? meta.panoId;
   }

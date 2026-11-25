@@ -5,7 +5,7 @@ export interface Health {
   status: 'ok';
   device: string;
   torch: string | null;
-  features?: { depth?: boolean };
+  features?: { depth?: boolean; looks?: boolean };
 }
 
 export type JobState = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
@@ -31,6 +31,37 @@ export interface DepthInfo {
 export type DepthRequest =
   | { status: 'done'; depth: DepthInfo }
   | { status: Exclude<JobState, 'done'>; job: JobStatus<DepthInfo> };
+
+export interface LookSun {
+  /** Image-frame longitude in degrees (0 = image centre column, positive to the right). */
+  azimuth: number;
+  elevation: number;
+}
+
+/** Mirrors backend/pipeline/stylize.py LookParams (the backend echoes it normalised). */
+export interface LookParams {
+  preset: string | null;
+  prompt: string;
+  seed: number;
+  strength: number | null;
+  sun: LookSun | null;
+  steps: number;
+  size: 'preview' | 'standard';
+}
+
+export interface LookInfo {
+  panoId: string;
+  key: string;
+  /** Path on the backend, e.g. /panos/<id>/looks/<key>.jpg */
+  url: string;
+  params: LookParams;
+  label: string;
+  seconds?: number;
+}
+
+export type LookRequest =
+  | { status: 'done'; look: LookInfo }
+  | { status: Exclude<JobState, 'done'>; job: JobStatus<LookInfo> };
 
 /** The backend answered, but with an error status (e.g. 404: nothing stored for this pano). */
 export class BackendHttpError extends Error {
@@ -95,6 +126,26 @@ export class BackendClient {
     if (image) form.set('image', image, 'equirect.jpg');
     const res = await this.call('/depth', { method: 'POST', body: form, signal });
     return (await res.json()) as DepthRequest;
+  }
+
+  /** Ask for a look. Without `image` the backend uses its stored copy (404 if none). */
+  async requestLook(
+    panoId: string,
+    params: LookParams,
+    image: Blob | null,
+    signal?: AbortSignal,
+  ): Promise<LookRequest> {
+    const form = new FormData();
+    form.set('panoId', panoId);
+    form.set('params', JSON.stringify(params));
+    if (image) form.set('image', image, 'equirect.jpg');
+    const res = await this.call('/looks', { method: 'POST', body: form, signal });
+    return (await res.json()) as LookRequest;
+  }
+
+  async listLooks(panoId: string, signal?: AbortSignal): Promise<LookInfo[]> {
+    const res = await this.call(`/looks/${encodeURIComponent(panoId)}`, { signal });
+    return ((await res.json()) as { looks: LookInfo[] }).looks;
   }
 
   async job<R>(id: string, signal?: AbortSignal): Promise<JobStatus<R>> {

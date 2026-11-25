@@ -305,6 +305,172 @@ select option {
   margin-right: 2px;
 }
 
+/* ---------- looks card (Stage 5) ---------- */
+.looks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  flex: none;
+  cursor: auto;
+}
+.looks[hidden] {
+  display: none;
+}
+.looks__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.looks__head h2 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+.seg {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.seg button {
+  padding: 0.2rem 0.6rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.seg button.is-on {
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.seg button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.looks__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  padding: 0.28rem 0.6rem;
+  font-size: 0.8rem;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.chip:hover {
+  background: var(--raised-hover);
+}
+.chip.is-on {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: rgb(244 183 64 / 0.45);
+}
+.looks__prompt input,
+.tour__search input {
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.85rem;
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+.looks__prompt input::placeholder,
+.tour__search input::placeholder {
+  color: var(--faint);
+}
+.looks select {
+  min-width: 11rem;
+}
+.looks__custom {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.looks__custom[hidden] {
+  display: none;
+}
+.looks__sun {
+  font-weight: 500;
+  color: var(--accent);
+}
+input[type='range'] {
+  accent-color: var(--accent);
+  width: 100%;
+}
+.looks__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+.looks__status {
+  flex: 1 1 12rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.looks__bar {
+  order: 3;
+  flex: 1 0 100%;
+  height: 3px;
+  overflow: hidden;
+  background: var(--raised);
+  border-radius: 2px;
+}
+.looks__bar[hidden] {
+  display: none;
+}
+.looks__bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+.btn {
+  padding: 0.38rem 0.8rem;
+  font-size: 0.82rem;
+  font-weight: 550;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  background: var(--raised-hover);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.btn--primary {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: transparent;
+}
+.btn--primary:hover:not(:disabled) {
+  background: #f7c55f;
+}
+.btn[hidden] {
+  display: none;
+}
+
 /* ---------- capture card ---------- */
 .capture {
   padding: 14px 14px 6px;

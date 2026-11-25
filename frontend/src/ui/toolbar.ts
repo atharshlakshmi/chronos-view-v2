@@ -7,6 +7,9 @@ export interface ToolbarHandlers {
   onExport: () => void;
   onWalkChange: (id: string) => void;
   onDepthView: (on: boolean) => void;
+  onLooks: (open: boolean) => void;
+  /** The settings menu opened (other cards in the column close). */
+  onMenuOpen?: () => void;
 }
 
 /**
@@ -23,11 +26,14 @@ export class Toolbar {
   private readonly depthBtn: HTMLButtonElement;
   private readonly menuBtn: HTMLButtonElement;
   private readonly menu: HTMLElement;
+  private readonly looksBtn: HTMLButtonElement;
 
   constructor(el: HTMLElement, handlers: ToolbarHandlers, walkOptions: readonly WalkOption[]) {
     el.innerHTML = `
       <span class="topbar__brand">${icons.logo}<span>Chronos View</span></span>
       <span class="topbar__spacer"></span>
+      <button type="button" class="icon-btn toolbar__looks" aria-expanded="false"
+        title="Looks (L)" aria-label="Looks (L)">${icons.wand}</button>
       <button type="button" class="icon-btn toolbar__export" disabled>${icons.download}</button>
       <button type="button" class="icon-btn toolbar__depth" aria-pressed="false"
         title="Depth view (V)" aria-label="Depth view (V)">${icons.layers}</button>
@@ -54,6 +60,8 @@ export class Toolbar {
             <span><kbd>[</kbd><kbd>]</kbd> years</span>
             <span><kbd>V</kbd> depth</span>
             <span><kbd>M</kbd> map</span>
+            <span><kbd>L</kbd> looks</span>
+            <span><kbd>B</kbd> photo/look</span>
           </div>
       </div>`;
     this.select = el.querySelector('.toolbar__source')!;
@@ -72,6 +80,12 @@ export class Toolbar {
       this.setDepthView(on);
       handlers.onDepthView(on);
     });
+    this.looksBtn = el.querySelector('.toolbar__looks')!;
+    this.looksBtn.addEventListener('click', () => {
+      const open = this.looksBtn.getAttribute('aria-expanded') !== 'true';
+      this.setLooksOpen(open);
+      handlers.onLooks(open);
+    });
     this.exportBtn = el.querySelector('.toolbar__export')!;
     this.backend = el.querySelector('.toolbar__backend')!;
     this.backendHint = el.querySelector('.menu__hint')!;
@@ -85,7 +99,11 @@ export class Toolbar {
     this.menu = el.querySelector('.menu__panel')!;
     // The menu is its own card under the bar (pushing the capture card down), not a popover.
     el.after(this.menu);
-    this.menuBtn.addEventListener('click', () => this.setMenu(this.menu.hidden === true));
+    this.menuBtn.addEventListener('click', () => {
+      const open = this.menu.hidden === true;
+      this.setMenu(open);
+      if (open) handlers.onMenuOpen?.();
+    });
     document.addEventListener('pointerdown', (e) => {
       const t = e.target as Node;
       if (!this.menu.hidden && !this.menu.contains(t) && !this.menuBtn.contains(t)) {
@@ -100,6 +118,11 @@ export class Toolbar {
   private setMenu(open: boolean): void {
     this.menu.hidden = !open;
     this.menuBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  setLooksOpen(open: boolean): void {
+    this.looksBtn.setAttribute('aria-expanded', String(open));
+    if (open) this.setMenu(false);
   }
 
   setWalk(id: string): void {

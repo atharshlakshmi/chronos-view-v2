@@ -75,4 +75,22 @@ describe('pano store dev plugin', () => {
       405,
     );
   });
+
+  it('serves backend looks read-only', async () => {
+    const key = 'a'.repeat(40);
+    expect((await fetch(`${base}/abc123/looks/index.json?optional`)).status).toBe(204);
+    await mkdir(join(dir, 'panos/abc123/looks'), { recursive: true });
+    await writeFile(join(dir, 'panos/abc123/looks/index.json'), '{"looks":[]}');
+    await writeFile(join(dir, `panos/abc123/looks/${key}.jpg`), JPEG);
+    const index = await fetch(`${base}/abc123/looks/index.json`);
+    expect(index.headers.get('content-type')).toBe('application/json');
+    expect(await index.json()).toEqual({ looks: [] });
+    const img = await fetch(`${base}/abc123/looks/${key}.jpg`);
+    expect(img.status).toBe(200);
+    expect(img.headers.get('content-type')).toBe('image/jpeg');
+    expect((await fetch(`${base}/abc123/looks/meta.json`)).status).toBe(400);
+    expect(
+      (await fetch(`${base}/abc123/looks/${key}.jpg`, { method: 'PUT', body: JPEG })).status,
+    ).toBe(405);
+  });
 });

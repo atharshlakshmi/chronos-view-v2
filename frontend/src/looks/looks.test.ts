@@ -1,0 +1,131 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { BackendClient, LookInfo, LookParams } from '../backend/client';
+import type { PanoMetadata } from '../core/types';
+import { panoRotation } from '../viewer/viewMath';
+import { LooksController, type LooksView } from './LooksController';
+import { DEFAULT_VIBE, findLook, lookParams, sameParams, sunInImage } from './params';
+
+describe('sunInImage', () => {
+  it('puts the sun where the equirect shows that compass direction', () => {
+    // Level camera facing east: east is the image centre, south is 90° to the right.
+    const m = panoRotation(90);
+    expect(sunInImage({ bearing: 90, altitude: 30 }, m)).toEqual({ azimuth: 0, elevation: 30 });
+    expect(sunInImage({ bearing: 180, altitude: 10 }, m)).toEqual({ azimuth: 90, elevation: 10 });
+    expect(sunInImage({ bearing: 270, altitude: 0 }, m).azimuth).toBe(180);
+  });
+
+  it('matches params exactly, so stored looks are found again', () => {
+    const m = panoRotation(0);
+    const a = lookParams(
+      { ...DEFAULT_VIBE, preset: 'snow', light: 'custom' },
+      { bearing: 200.4, altitude: 35.2 },
+      m,
+    );
+    const b = lookParams(
+      { ...DEFAULT_VIBE, preset: 'snow', light: 'custom' },
+      { bearing: 199.8, altitude: 34.9 },
+      m,
+    );
+    expect(sameParams(a, b)).toBe(true);
+    // The backend echoes floats (e.g. 90.0 -> 90) and nulls; still the same look.
+    expect(sameParams(a, JSON.parse(JSON.stringify(a)) as LookParams)).toBe(true);
+    expect(sameParams(a, { ...a, preset: 'autumn' })).toBe(false);
+    expect(sameParams(a, { ...a, sun: null })).toBe(false);
+  });
+});
+
+const META = {
+  panoId: 'p1',
+  source: 'mapillary',
+  lat: 60.17,
+  lng: 24.95,
+  heading: 0,
+  capturedAt: '2024-05-05T12:00:00Z',
+} as unknown as PanoMetadata;
+
+function setup(stored: LookInfo[] = []) {
+  const renders: Parameters<LooksView['render']>[0][] = [];
+  const view: LooksView = { render: (s) => renders.push(s) };
+  const display = vi.fn();
+  const requestLook = vi.fn<BackendClient['requestLook']>(async () => ({
+    status: 'queued',
+    job: {
+      id: 'j1',
+      op: 'look',
+      status: 'queued',
+      progress: 0,
+      message: '',
+      result: null,
+      error: null,
+    },
+  }));
+  const done = (params: LookParams): LookInfo => ({
+    panoId: 'p1',
+    key: 'k'.repeat(40),
+    url: '/panos/p1/looks/kkkk.jpg',
+    params,
+    label: 'Snow',
+  });
+  const backend = {
+    baseUrl: 'http://backend',
+    requestLook,
+    listLooks: vi.fn(async () => stored),
+    waitForJob: vi.fn(async () => done(requestLook.mock.calls[0]![1] as LookParams)),
+    cancelJob: vi.fn(),
+  } as unknown as BackendClient;
+  const fetchImpl = vi.fn(async (url: string) =>
+    url.endsWith('index.json?optional')
+      ? new Response(JSON.stringify({ looks: stored }), { status: 200 })
+      : new Response(new Blob(['jpg']), { status: 200 }),
+  ) as unknown as typeof fetch;
+  globalThis.createImageBitmap = vi.fn(async () => ({ close: vi.fn() }) as unknown as ImageBitmap);
+  const looks = new LooksController(
+    {
+      backend: () => backend,
+      image: async () => new Blob(['img']),
+      preferStored: () => false,
+      rotation: () => panoRotation(0),
+      captureSun: () => ({ bearing: 180, altitude: 40 }),
+      display,
+      original: async () => ({ close: vi.fn() }) as unknown as ImageBitmap,
+      current: () => META,
+      fetchImpl,
+      store: null,
+    },
+    view,
+  );
+  looks.setOnline(true);
+  return { looks, renders, display, requestLook, backend, done };
+}
+
+describe('LooksController', () => {
+  it('makes a missing look for the current pano, uploading the image, then shows it', async () => {
+    const { looks, display, requestLook, renders } = setup();
+    looks.setVibe({ preset: 'snow', light: 'capture' });
+    await vi.waitFor(() => expect(display).toHaveBeenCalledTimes(1));
+    const [, params, image] = requestLook.mock.calls[0]!;
+    expect((params as LookParams).preset).toBe('snow');
+    expect((params as LookParams).sun).toEqual({ azimuth: 180, elevation: 40 });
+    expect(image).toBeInstanceOf(Blob);
+    expect(renders.at(-1)!.status).toMatchObject({ kind: 'ready', showing: true });
+  });
+
+  it('finds a stored look without the backend and toggles before/after', async () => {
+    const params = lookParams({ ...DEFAULT_VIBE, preset: 'snow' }, null, panoRotation(0));
+    const { looks, display, requestLook, done } = setup([]);
+    const stored = done(params);
+    const withLook = setup([stored]);
+    expect(findLook([stored], params)).toBe(stored);
+    withLook.looks.setOnline(false);
+    withLook.looks.setVibe({ preset: 'snow' });
+    await vi.waitFor(() => expect(withLook.display).toHaveBeenCalledTimes(1));
+    expect(withLook.requestLook).not.toHaveBeenCalled();
+    expect(withLook.looks.isShowingLook('p1')).toBe(true);
+    withLook.looks.setShowLook(false);
+    await vi.waitFor(() => expect(withLook.display).toHaveBeenCalledTimes(2));
+    expect(withLook.looks.isShowingLook('p1')).toBe(false);
+    expect(display).not.toHaveBeenCalled();
+    expect(requestLook).not.toHaveBeenCalled();
+    expect(looks.active).toBe(false);
+  });
+});

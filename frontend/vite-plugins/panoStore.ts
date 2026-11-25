@@ -8,6 +8,8 @@
  *                                                by the backend; read-only here). With
  *                                                ?optional, a missing file is 204, not 404
  *                                                (probes don't spam the browser console).
+ *   GET  /__chronos/panos/<id>/looks/<file>    -> looks written by the backend (index.json,
+ *                                                <key>.jpg); read-only, ?optional as above
  *   PUT  /__chronos/panos/<id>/<file>          -> write (file: equirect.jpg | meta.json)
  */
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -17,6 +19,7 @@ import type { Plugin } from 'vite';
 
 export const PANO_ROUTE = '/__chronos/panos';
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const LOOK_RE = /^(index\.json|[0-9a-f]{40}\.jpg)$/;
 const FILES: Record<string, string> = {
   'equirect.jpg': 'image/jpeg',
   'meta.json': 'application/json',
@@ -30,7 +33,8 @@ const MAX_BODY = 200 * 1024 * 1024;
 function send(res: ServerResponse, status: number, body: unknown, type = 'application/json'): void {
   res.statusCode = status;
   res.setHeader('content-type', type);
-  res.end(type === 'application/json' ? JSON.stringify(body) : (body as Buffer));
+  // File contents go out as they are; only objects built here are JSON-encoded.
+  res.end(Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
 async function readBody(req: IncomingMessage): Promise<Buffer> {
@@ -78,16 +82,23 @@ export function createPanoStoreHandler(dataDir: string) {
         }
         return send(res, 200, { panos });
       }
-      const m = /^\/([^/]+)\/([^/]+)$/.exec(path);
+      const m = /^\/([^/]+)\/(?:(looks)\/)?([^/]+)$/.exec(path);
       const id = m?.[1];
-      const file = m?.[2];
-      if (!id || !file || !ID_RE.test(id) || !(file in FILES)) {
+      const isLook = m?.[2] === 'looks';
+      const file = m?.[3];
+      const okFile = isLook ? LOOK_RE.test(file ?? '') : !!file && file in FILES;
+      if (!id || !file || !ID_RE.test(id) || !okFile) {
         return send(res, 400, { error: 'Bad pano id or file name' });
       }
-      const target = join(panosDir, id, file);
+      const target = isLook ? join(panosDir, id, 'looks', file) : join(panosDir, id, file);
+      const type = isLook
+        ? file.endsWith('.jpg')
+          ? 'image/jpeg'
+          : 'application/json'
+        : FILES[file]!;
       if (req.method === 'GET') {
         try {
-          return send(res, 200, await readFile(target), FILES[file]);
+          return send(res, 200, await readFile(target), type);
         } catch {
           if (optional) {
             res.statusCode = 204;
@@ -96,7 +107,7 @@ export function createPanoStoreHandler(dataDir: string) {
           return send(res, 404, { error: 'Not found' });
         }
       }
-      if (req.method === 'PUT' && WRITABLE.has(file)) {
+      if (req.method === 'PUT' && !isLook && WRITABLE.has(file)) {
         const body = await readBody(req);
         if (file === 'meta.json') {
           const meta = JSON.parse(body.toString('utf8')) as {
