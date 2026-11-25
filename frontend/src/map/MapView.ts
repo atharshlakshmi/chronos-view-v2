@@ -58,9 +58,10 @@ export class MapView {
       center: [opts.start.lng, opts.start.lat],
       zoom: opts.zoom ?? 17,
       // OpenFreeMap/OSM credits come from the tile source's TileJSON; Mapillary's from our source.
-      attributionControl: { compact: false },
+      // Compact: the full credits are always in the page footer.
+      attributionControl: { compact: true },
     });
-    this.map.addControl(new NavigationControl({ showCompass: true }), 'top-right');
+    this.map.addControl(new NavigationControl({ showCompass: true }), 'bottom-right');
 
     const el = document.createElement('div');
     el.className = 'pano-marker';

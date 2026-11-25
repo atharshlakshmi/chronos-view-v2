@@ -1,106 +1,77 @@
 import type { PanoMetadata } from '../core/types';
+import { renderRows, type CapturePanel } from './capturePanel';
 
-export type LoadStage = 'loading' | 'preview' | 'full' | 'error';
-
-const STAGE_LABEL: Record<LoadStage, string> = {
-  loading: 'Loading…',
-  preview: 'Preview, sharpening…',
-  full: 'Full resolution',
-  error: 'Failed to load',
-};
-
-function formatCaptured(iso: string): string {
+function formatRecorded(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'unknown';
-  // As stored (sometimes local time labelled UTC); the weather panel shows the corrected time.
+  // As stored (sometimes local time labelled UTC); the weather section shows the corrected time.
   return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)} UTC`;
 }
 
-/** Overlay with the current pano's details. */
+/** Facts about the photo on screen, in the capture card's "Photo" section. */
 export class InfoPanel {
-  private readonly el: HTMLElement;
-  private depth: { text: string; kind: 'ok' | 'busy' | 'off' } | null = null;
+  private readonly rows: HTMLElement;
+  private readonly depthLine: HTMLElement;
+  private readonly compareBox: HTMLElement;
+  private readonly link: HTMLAnchorElement;
 
-  constructor(container: HTMLElement) {
-    this.el = document.createElement('aside');
-    this.el.className = 'info-panel';
-    this.el.hidden = true;
-    container.appendChild(this.el);
+  constructor(private readonly card: CapturePanel) {
+    const body = card.photoBody;
+    this.depthLine = document.createElement('div');
+    this.depthLine.className = 'depth-line';
+    this.rows = document.createElement('div');
+    this.compareBox = document.createElement('div');
+    this.compareBox.className = 'compare-box';
+    this.link = document.createElement('a');
+    this.link.className = 'source-link';
+    this.link.target = '_blank';
+    this.link.rel = 'noopener';
+    this.link.hidden = true;
+    body.append(this.rows, this.depthLine, this.compareBox, this.link);
   }
 
-  show(meta: PanoMetadata, stage: LoadStage): void {
-    this.el.hidden = false;
-    const rows: [string, string][] = [
-      ['Recorded', formatCaptured(meta.capturedAt)],
-      ['Heading', `${meta.heading.toFixed(1)}°`],
-      ['Creator', meta.creator ?? 'unknown'],
-      ['Source', meta.source === 'local' ? 'Local (data/panos)' : 'Mapillary'],
-      ['Size', meta.width && meta.height ? `${meta.width}×${meta.height}` : '–'],
-      ['Pano ID', meta.panoId],
-    ];
-    this.el.replaceChildren();
-    const h = document.createElement('div');
-    h.className = `info-panel__stage info-panel__stage--${stage}`;
-    h.textContent = STAGE_LABEL[stage];
-    const dl = document.createElement('dl');
-    for (const [k, v] of rows) {
-      const dt = document.createElement('dt');
-      dt.textContent = k;
-      const dd = document.createElement('dd');
-      dd.textContent = v;
-      dl.append(dt, dd);
-    }
-    this.el.append(h, dl);
-    if (this.depth) this.setDepth(this.depth.text, this.depth.kind);
+  show(meta: PanoMetadata): void {
+    this.rows.replaceChildren(
+      renderRows([
+        ['Creator', meta.creator ?? 'unknown'],
+        ['Recorded', formatRecorded(meta.capturedAt)],
+        ['Heading', `${meta.heading.toFixed(1)}°`],
+        ['Source', meta.source === 'local' ? 'Local (data/panos)' : 'Mapillary'],
+        ['Size', meta.width && meta.height ? `${meta.width}×${meta.height}` : '–'],
+        ['Pano ID', meta.panoId],
+      ]),
+    );
+    this.link.hidden = !meta.sourceUrl;
     if (meta.sourceUrl) {
-      const a = document.createElement('a');
-      a.href = meta.sourceUrl;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      a.textContent = 'Open on Mapillary ↗';
-      this.el.append(a);
+      this.link.href = meta.sourceUrl;
+      this.link.textContent = 'Open on Mapillary ↗';
     }
   }
 
-  /** Depth status line (Stage 4), e.g. "ready", "computing 40%", "unavailable: backend offline". */
+  /** Depth status (Stage 4), e.g. "ready", "computing 40%". */
   setDepth(text: string, kind: 'ok' | 'busy' | 'off'): void {
-    this.depth = { text, kind };
-    let line = this.el.querySelector<HTMLElement>('.info-panel__depth');
-    if (!line) {
-      line = document.createElement('div');
-      line.className = 'info-panel__depth';
-      this.el.querySelector('.info-panel__stage')?.after(line);
-    }
-    line.dataset.kind = kind;
-    line.textContent = `Depth: ${text}`;
+    this.depthLine.dataset.kind = kind;
+    this.depthLine.textContent = `Depth: ${text}`;
   }
 
-  /** While comparing years, show the second capture's date and creator too. */
+  /** While comparing years, show the second capture too. */
   showCompare(meta: PanoMetadata | null, distanceM?: number): void {
-    this.el.querySelector('.info-panel__compare')?.remove();
-    if (!meta) return;
-    const box = document.createElement('dl');
-    box.className = 'info-panel__compare';
-    const rows: [string, string][] = [
-      ['Compare', formatCaptured(meta.capturedAt)],
-      ['Creator', meta.creator ?? 'unknown'],
-      ['Apart', distanceM === undefined ? '–' : `${distanceM.toFixed(1)} m`],
-    ];
-    for (const [k, v] of rows) {
-      const dt = document.createElement('dt');
-      dt.textContent = k;
-      const dd = document.createElement('dd');
-      dd.textContent = v;
-      box.append(dt, dd);
+    this.compareBox.replaceChildren();
+    if (!meta) {
+      this.card.setCompare(null);
+      return;
     }
-    this.el.append(box);
-  }
-
-  setStage(stage: LoadStage): void {
-    const s = this.el.querySelector('.info-panel__stage');
-    if (s) {
-      s.className = `info-panel__stage info-panel__stage--${stage}`;
-      s.textContent = STAGE_LABEL[stage];
-    }
+    const year = meta.capturedAt.slice(0, 4);
+    const apart = distanceM === undefined ? '' : ` · ${distanceM.toFixed(0)} m apart`;
+    this.card.setCompare(`Comparing with ${year}${apart}`);
+    this.compareBox.append(
+      renderRows(
+        [
+          ['Compare', formatRecorded(meta.capturedAt)],
+          ['Creator', meta.creator ?? 'unknown'],
+        ],
+        'rows rows--compare',
+      ),
+    );
   }
 }

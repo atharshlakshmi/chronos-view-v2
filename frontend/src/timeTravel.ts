@@ -24,6 +24,7 @@ import type { MapView } from './map/MapView';
 import type { PanoSource } from './sources/PanoSource';
 import type { InfoPanel } from './ui/infoPanel';
 import type { CompareMode, Timeline } from './ui/timeline';
+import type { Activity } from './ui/activity';
 import type { WipeHandle } from './ui/wipeHandle';
 import { correctedPanoRotation, type Vec3 } from './viewer/viewMath';
 import type { PanoViewer } from './viewer/PanoViewer';
@@ -42,6 +43,8 @@ export interface TimeTravelDeps {
   /** Re-render the footer credits (both panos while comparing). */
   onCompareChanged: (compare: PanoMetadata | null) => void;
   onError: (err: unknown) => void;
+  /** Reports slow work (history lookup, alignment) in the UI. */
+  activity?: Pick<Activity, 'set' | 'end'>;
   /** Depth for a pano: cached now, or fetched/computed (null when unavailable). */
   depth: {
     get(panoId: string): DepthMap | undefined;
@@ -107,6 +110,7 @@ export class TimeTravel {
     this.aligned.clear();
     this.pairScales.clear();
     this.d.timeline.setLoading();
+    this.d.activity?.set('history', 'Looking for other years');
     try {
       const source = this.d.source();
       const captures = (await source.getHistory?.(meta.panoId, ctl.signal)) ?? [];
@@ -117,12 +121,17 @@ export class TimeTravel {
       this.d.map.setSpotCaptures(list, meta.panoId);
     } catch (err) {
       if (!isAbortError(err) && !ctl.signal.aborted) this.d.onError(err);
+    } finally {
+      if (this.spotCtl === ctl) this.d.activity?.end('history');
     }
   }
 
   async switchYear(c: HistoricalCapture): Promise<void> {
     this.exitCompare();
-    await this.ensureAligned(c).catch((err: unknown) => this.d.onError(err));
+    this.d.activity?.set('align', 'Aligning years');
+    await this.ensureAligned(c)
+      .catch((err: unknown) => this.d.onError(err))
+      .finally(() => this.d.activity?.end('align'));
     await this.d.switchTo(c.panoId);
   }
 
@@ -149,6 +158,7 @@ export class TimeTravel {
     this.render();
     const { signal } = ctl;
     const source = this.d.source();
+    this.d.activity?.set('compare', 'Preparing comparison');
     try {
       // Depth lets Compare re-project the other year to this viewpoint (and align better).
       void this.d.depth.ensure(target.panoId);
@@ -173,6 +183,7 @@ export class TimeTravel {
               depthScale,
             },
       );
+      this.d.activity?.end('compare');
       this.applyMode();
       this.d.info.showCompare(meta, haversineM(cur, meta));
       this.d.onCompareChanged(meta);
@@ -186,6 +197,8 @@ export class TimeTravel {
       }
     } catch (err) {
       if (!isAbortError(err) && !signal.aborted) this.d.onError(err);
+    } finally {
+      if (this.compare?.ctl === ctl || !this.compare) this.d.activity?.end('compare');
     }
   }
 
@@ -193,6 +206,7 @@ export class TimeTravel {
     if (!this.compare) return;
     this.compare.ctl.abort();
     this.compare = null;
+    this.d.activity?.end('compare');
     this.d.viewer.clearCompare();
     this.d.wipe.show(false);
     this.d.info.showCompare(null);

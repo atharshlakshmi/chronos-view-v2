@@ -1,5 +1,6 @@
 import type { SourceName } from '../core/types';
 import type { WalkOption } from '../transitions/registry';
+import { icons } from './icons';
 
 export interface ToolbarHandlers {
   onSourceChange: (source: SourceName) => void;
@@ -8,31 +9,55 @@ export interface ToolbarHandlers {
   onDepthView: (on: boolean) => void;
 }
 
-/** Top bar: source switcher, export, walking transition, depth view, backend status. */
+/**
+ * Top bar: brand, the two everyday actions (Export, Depth view) as icon buttons, and a
+ * settings menu for everything else (imagery source, walking style, backend status, keys).
+ */
 export class Toolbar {
   private readonly select: HTMLSelectElement;
   private readonly exportBtn: HTMLButtonElement;
   private readonly backend: HTMLElement;
+  private readonly backendHint: HTMLElement;
+  private readonly dots: NodeListOf<HTMLElement>;
   private readonly walk: HTMLSelectElement;
   private readonly depthBtn: HTMLButtonElement;
+  private readonly menuBtn: HTMLButtonElement;
+  private readonly menu: HTMLElement;
 
   constructor(el: HTMLElement, handlers: ToolbarHandlers, walkOptions: readonly WalkOption[]) {
     el.innerHTML = `
-      <span class="toolbar__title">Chronos-View</span>
-      <label class="toolbar__field">Source
-        <select class="toolbar__source">
-          <option value="mapillary">Mapillary</option>
-          <option value="local">Local</option>
-        </select>
-      </label>
-      <button type="button" class="toolbar__export" disabled>Export</button>
-      <label class="toolbar__field">Walk
-        <select class="toolbar__walk"></select>
-      </label>
-      <button type="button" class="toolbar__depth" aria-pressed="false"
-        title="Show the depth map of the current pano (V)">Depth view</button>
-      <span class="toolbar__spacer"></span>
-      <span class="toolbar__backend badge">Backend: checking…</span>`;
+      <span class="topbar__brand">${icons.logo}<span>Chronos View</span></span>
+      <span class="topbar__sep" aria-hidden="true"></span>
+      <button type="button" class="icon-btn toolbar__export" disabled>${icons.download}</button>
+      <button type="button" class="icon-btn toolbar__depth" aria-pressed="false"
+        title="Depth view (V)" aria-label="Depth view (V)">${icons.layers}</button>
+      <div class="menu">
+        <button type="button" class="icon-btn menu__btn" aria-expanded="false" aria-haspopup="true"
+          title="Settings" aria-label="Settings">${icons.sliders}<span class="status-dot"></span></button>
+        <div class="menu__panel" hidden>
+          <label class="field"><span>Imagery</span>
+            <select class="toolbar__source">
+              <option value="mapillary">Mapillary</option>
+              <option value="local">Local</option>
+            </select>
+          </label>
+          <label class="field"><span>Walking</span>
+            <select class="toolbar__walk"></select>
+          </label>
+          <div class="menu__status">
+            <span class="status-dot"></span>
+            <span class="toolbar__backend">Backend: checking…</span>
+          </div>
+          <p class="menu__hint"></p>
+          <div class="menu__keys">
+            <span><kbd>↑</kbd><kbd>↓</kbd> walk</span>
+            <span><kbd>←</kbd><kbd>→</kbd> turn</span>
+            <span><kbd>[</kbd><kbd>]</kbd> years</span>
+            <span><kbd>V</kbd> depth</span>
+            <span><kbd>M</kbd> map</span>
+          </div>
+        </div>
+      </div>`;
     this.select = el.querySelector('.toolbar__source')!;
     this.walk = el.querySelector('.toolbar__walk')!;
     for (const o of walkOptions) {
@@ -51,10 +76,29 @@ export class Toolbar {
     });
     this.exportBtn = el.querySelector('.toolbar__export')!;
     this.backend = el.querySelector('.toolbar__backend')!;
+    this.backendHint = el.querySelector('.menu__hint')!;
+    this.dots = el.querySelectorAll('.status-dot');
     this.select.addEventListener('change', () =>
       handlers.onSourceChange(this.select.value as SourceName),
     );
     this.exportBtn.addEventListener('click', handlers.onExport);
+
+    this.menuBtn = el.querySelector('.menu__btn')!;
+    this.menu = el.querySelector('.menu__panel')!;
+    this.menuBtn.addEventListener('click', () => this.setMenu(this.menu.hidden === true));
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.menu.hidden && !el.querySelector('.menu')!.contains(e.target as Node)) {
+        this.setMenu(false);
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.menu.hidden) this.setMenu(false);
+    });
+  }
+
+  private setMenu(open: boolean): void {
+    this.menu.hidden = !open;
+    this.menuBtn.setAttribute('aria-expanded', String(open));
   }
 
   setWalk(id: string): void {
@@ -79,15 +123,16 @@ export class Toolbar {
 
   setExport(state: { enabled: boolean; title: string; busy?: boolean }): void {
     this.exportBtn.disabled = !state.enabled || !!state.busy;
-    this.exportBtn.title = state.title;
-    this.exportBtn.textContent = state.busy ? 'Exporting…' : 'Export';
+    const title = state.busy ? 'Exporting…' : `Export: ${state.title}`;
+    this.exportBtn.title = title;
+    this.exportBtn.setAttribute('aria-label', title);
   }
 
   setBackend(online: boolean, detail: string): void {
-    this.backend.className = `toolbar__backend badge ${online ? 'badge--ok' : 'badge--off'}`;
-    this.backend.textContent = online ? `Backend: online (${detail})` : 'Backend: offline';
-    this.backend.title = online
-      ? ''
-      : 'Depth (and later ML features) unavailable: walking uses stored depth or the proxy warp. Everything else works.';
+    for (const d of this.dots) d.dataset.state = online ? 'ok' : 'off';
+    this.backend.textContent = online ? `Backend online (${detail})` : 'Backend offline';
+    this.backendHint.textContent = online
+      ? 'Depth is computed for panos without stored depth.'
+      : 'Stored depth still works; other panos walk with the proxy warp. Everything else works.';
   }
 }

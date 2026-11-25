@@ -1,3 +1,5 @@
+import { renderRows, type CapturePanel } from './capturePanel';
+
 export interface TimeOption {
   hours: number;
   label: string;
@@ -5,6 +7,8 @@ export interface TimeOption {
 
 export interface HistoricalView {
   status: 'loading' | 'ready' | 'unavailable';
+  /** Card headline: "Tue 5 May 2026", "15:14 · Mainly clear, 11 °C", weather icon. */
+  headline: { date: string; sub: string; icon: string };
   summary: string;
   rows: [string, string][];
   timeNote: string;
@@ -14,73 +18,44 @@ export interface HistoricalView {
 }
 
 export interface WeatherPanelHandlers {
-  onOpen: (open: boolean) => void;
   onSunMarker: (on: boolean) => void;
   onTimeChoice: (hours: number) => void;
 }
 
-/** "Weather & sun" panel: the weather and sun when the photo was taken (read-only). */
+/** Weather and sun at capture time, in the capture card (headline + "Weather & sun"). */
 export class WeatherPanel {
-  private readonly el: HTMLElement;
-  private readonly body: HTMLElement;
-  private readonly toggle: HTMLButtonElement;
+  private readonly summary: HTMLElement;
+  private readonly rows: HTMLElement;
+  private readonly note: HTMLElement;
   private readonly timeSelect: HTMLSelectElement;
+  private readonly marker: HTMLInputElement;
 
-  constructor(container: HTMLElement, h: WeatherPanelHandlers) {
-    this.el = document.createElement('aside');
-    this.el.className = 'wx';
-    this.el.innerHTML = `
-      <button type="button" class="wx__toggle" aria-expanded="true">Weather &amp; sun at capture</button>
-      <div class="wx__body">
-        <div class="wx__summary"></div>
-        <dl class="wx__rows"></dl>
-        <label class="wx__time">Capture time
-          <select></select>
-        </label>
-        <div class="wx__note"></div>
-        <div class="wx__checks">
-          <label><input type="checkbox" data-marker /> Sun marker</label>
-        </div>
-        <div class="wx__credit">Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (ERA5, CC BY 4.0) · Sun: suncalc</div>
-      </div>`;
-    // Using the panel must not drag the panorama or trigger viewer keys.
-    for (const ev of ['pointerdown', 'wheel', 'keydown'] as const) {
-      this.el.addEventListener(ev, (e) => e.stopPropagation());
-    }
-    container.appendChild(this.el);
-    this.body = this.el.querySelector('.wx__body')!;
-    this.toggle = this.el.querySelector('.wx__toggle')!;
-    this.timeSelect = this.el.querySelector('.wx__time select')!;
-
-    this.toggle.addEventListener('click', () => {
-      const open = this.body.hidden === true;
-      this.setOpen(open);
-      h.onOpen(open);
-    });
-    this.el
-      .querySelector<HTMLInputElement>('[data-marker]')!
-      .addEventListener('change', (e) => h.onSunMarker((e.target as HTMLInputElement).checked));
+  constructor(
+    private readonly card: CapturePanel,
+    h: WeatherPanelHandlers,
+  ) {
+    const body = card.weatherBody;
+    body.innerHTML = `
+      <div class="wx__summary"></div>
+      <div class="wx__rows"></div>
+      <label class="field field--stack"><span>Capture time</span><select></select></label>
+      <p class="wx__note"></p>
+      <label class="check"><input type="checkbox" /> <span>Show the sun in the view</span></label>
+      <p class="wx__credit">Weather: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (ERA5, CC BY 4.0) · Sun: suncalc</p>`;
+    this.summary = body.querySelector('.wx__summary')!;
+    this.rows = body.querySelector('.wx__rows')!;
+    this.note = body.querySelector('.wx__note')!;
+    this.timeSelect = body.querySelector('select')!;
+    this.marker = body.querySelector('input')!;
+    this.marker.addEventListener('change', () => h.onSunMarker(this.marker.checked));
     this.timeSelect.addEventListener('change', () => h.onTimeChoice(Number(this.timeSelect.value)));
   }
 
-  setOpen(open: boolean): void {
-    this.body.hidden = !open;
-    this.toggle.setAttribute('aria-expanded', String(open));
-  }
-
   show(v: HistoricalView): void {
-    const summary = this.el.querySelector<HTMLElement>('.wx__summary')!;
-    summary.textContent = v.summary;
-    summary.dataset.status = v.status;
-    const dl = this.el.querySelector('.wx__rows')!;
-    dl.replaceChildren();
-    for (const [k, val] of v.rows) {
-      const dt = document.createElement('dt');
-      dt.textContent = k;
-      const dd = document.createElement('dd');
-      dd.textContent = val;
-      dl.append(dt, dd);
-    }
+    this.card.setHeadline(v.headline.date, v.headline.sub, v.headline.icon);
+    this.summary.textContent = v.summary;
+    this.summary.dataset.status = v.status;
+    this.rows.replaceChildren(renderRows(v.rows));
     this.timeSelect.replaceChildren(
       ...v.timeOptions.map((o) => {
         const opt = document.createElement('option');
@@ -91,7 +66,7 @@ export class WeatherPanel {
       }),
     );
     this.timeSelect.disabled = v.timeOptions.length < 2;
-    this.el.querySelector('.wx__note')!.textContent = v.timeNote;
-    this.el.querySelector<HTMLInputElement>('[data-marker]')!.checked = v.sunMarker;
+    this.note.textContent = v.timeNote;
+    this.marker.checked = v.sunMarker;
   }
 }

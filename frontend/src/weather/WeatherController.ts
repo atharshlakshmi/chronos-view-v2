@@ -4,6 +4,8 @@
  */
 import { compassPoint } from '../core/geo';
 import type { PanoMetadata, TimeCorrection } from '../core/types';
+import type { Activity } from '../ui/activity';
+import { weatherIcon } from '../ui/icons';
 import type { HistoricalView, WeatherPanel } from '../ui/weatherPanel';
 import type { Mat3, Vec3 } from '../viewer/viewMath';
 import { hourAt, type KeyValueStore, type OpenMeteoClient, type WeatherSeries } from './openMeteo';
@@ -36,10 +38,11 @@ export interface WeatherDeps {
   /** True while a step is running or queued. */
   busy: () => boolean;
   store: KeyValueStore | null;
+  /** Reports background work (weather download, time check) in the UI. */
+  activity?: Pick<Activity, 'set' | 'end'>;
 }
 
 interface Prefs {
-  open: boolean;
   sunMarker: boolean;
 }
 
@@ -50,7 +53,9 @@ type CheckState =
   | { kind: 'unclear'; tries: number }
   | { kind: 'pending'; tries: number };
 
-const DEFAULT_PREFS: Prefs = { open: true, sunMarker: true };
+const DEFAULT_PREFS: Prefs = { sunMarker: true };
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const fmt = (v: number | null, digits: number, unit: string): string =>
   v === null ? '–' : `${v.toFixed(digits)} ${unit}`;
@@ -66,15 +71,9 @@ export class WeatherController {
 
   constructor(private readonly d: WeatherDeps) {
     this.prefs = { ...DEFAULT_PREFS, ...this.readJson<Partial<Prefs>>(PREFS_KEY) };
-    d.panel.setOpen(this.prefs.open);
   }
 
   // ---------- inputs from the panel ----------
-
-  setOpen(open: boolean): void {
-    this.prefs.open = open;
-    this.savePrefs();
-  }
 
   setSunMarker(on: boolean): void {
     this.prefs.sunMarker = on;
@@ -108,8 +107,12 @@ export class WeatherController {
     this.series = null;
     this.seriesStatus = 'loading';
     this.render();
+    this.d.activity?.set('weather', 'Loading weather');
     this.d.client
       .series(meta.lat, meta.lng, at)
+      .finally(() => {
+        if (gen === this.generation) this.d.activity?.end('weather');
+      })
       .then((s) => {
         if (gen !== this.generation) return;
         this.series = s;
@@ -202,10 +205,24 @@ export class WeatherController {
     const key = this.sequenceKey(meta);
     const state = this.checks.get(key);
     if (state?.kind !== 'pending') return;
+    this.d.activity?.set('timecheck', 'Checking capture time');
+    try {
+      await this.sunCheck(meta, gen, key, state.tries);
+    } finally {
+      this.d.activity?.end('timecheck');
+    }
+  }
+
+  private async sunCheck(
+    meta: PanoMetadata,
+    gen: number,
+    key: string,
+    prevTries: number,
+  ): Promise<void> {
     // The offset needs the zone, so wait for the weather answer (it fails soft).
     await this.d.client.series(meta.lat, meta.lng, this.recordedInstant(meta)).catch(() => null);
     const img = await this.d.image(meta).catch((): RgbaImage | null => null);
-    const tries = state.tries + 1;
+    const tries = prevTries + 1;
     const recorded = this.recordedInstant(meta);
     const choice = img
       ? chooseCorrection(
@@ -302,8 +319,21 @@ export class WeatherController {
         ],
       );
     }
+    const local = new Date(at.getTime() + offset * 60_000);
+    const date = `${DAYS[local.getUTCDay()]} ${local.getUTCDate()} ${MONTHS[local.getUTCMonth()]} ${local.getUTCFullYear()}`;
+    const brief =
+      this.seriesStatus === 'loading'
+        ? 'loading weather…'
+        : hour
+          ? `${info.label}, ${hour.temperature === null ? '–' : Math.round(hour.temperature)} °C`
+          : 'weather unavailable';
     return {
       status: this.seriesStatus,
+      headline: {
+        date,
+        sub: `${formatClock(at, offset)} · ${brief}`,
+        icon: weatherIcon(hour ? info.kind : null, sun.altitude > 0),
+      },
       summary,
       rows,
       timeNote: this.timeNote(meta),

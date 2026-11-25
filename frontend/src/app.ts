@@ -14,6 +14,9 @@ import type { PanoSource } from './sources/PanoSource';
 import { renderAttribution } from './ui/attribution';
 import { describeError } from './ui/errorMessages';
 import { InfoPanel } from './ui/infoPanel';
+import { Activity } from './ui/activity';
+import { CapturePanel } from './ui/capturePanel';
+import { MiniMap } from './ui/miniMap';
 import { showSetupBanner } from './ui/setupBanner';
 import { toast } from './ui/toasts';
 import { Toolbar } from './ui/toolbar';
@@ -142,8 +145,12 @@ export async function startApp(): Promise<void> {
   };
   const store = new Store<AppState>({ source: 'mapillary', current: null });
 
+  const appRoot = el<HTMLElement>('#app');
   const viewer = new PanoViewer(viewerPane);
-  const info = new InfoPanel(viewerPane);
+  const card = new CapturePanel(el<HTMLElement>('#capture-slot'));
+  const info = new InfoPanel(card);
+  const activity = new Activity(appRoot);
+  new MiniMap(mapPane);
   renderAttribution(footer, null);
 
   const map = new MapView(mapPane, {
@@ -187,7 +194,16 @@ export async function startApp(): Promise<void> {
       viewer.setDepth(panoId, map);
       viewer.preloadDepth(panoId, map); // no-op if it's already on screen
     }
-    if (panoId === store.get().current?.panoId) info.setDepth(...depthLabel(state));
+    const isCurrent = panoId === store.get().current?.panoId;
+    if (isCurrent) info.setDepth(...depthLabel(state));
+    if (state.kind === 'computing') {
+      const label = isCurrent ? 'Computing depth' : 'Preparing depth nearby';
+      activity.set(
+        `depth:${panoId}`,
+        state.message === 'queued' ? `${label} (queued)` : label,
+        state.message === 'queued' ? undefined : state.progress,
+      );
+    } else activity.end(`depth:${panoId}`);
     if (map) timeTravel.onDepth();
   });
 
@@ -237,6 +253,7 @@ export async function startApp(): Promise<void> {
       renderAttribution(footer, store.get().current, m);
     },
     onError: (err) => handleError(err),
+    activity,
     depth: {
       get: (panoId) => depth.get(panoId),
       ensure: (panoId) => {
@@ -252,8 +269,7 @@ export async function startApp(): Promise<void> {
   });
 
   // ---------- weather and sun (Stage 3; no backend needed) ----------
-  const weatherPanel = new WeatherPanel(viewerPane, {
-    onOpen: (open) => weather.setOpen(open),
+  const weatherPanel = new WeatherPanel(card, {
     onSunMarker: (on) => weather.setSunMarker(on),
     onTimeChoice: (h) => weather.setTimeChoice(h),
   });
@@ -272,6 +288,7 @@ export async function startApp(): Promise<void> {
     rotation: (meta) =>
       correctedPanoRotation(meta.heading, meta.pose?.rotation, timeTravel.yawOffsetFor(meta)),
     busy: () => stepping || viewer.isTransitioning,
+    activity,
   });
 
   // Dev-only handle for debugging and browser-driven checks (absent from production builds).
@@ -304,9 +321,11 @@ export async function startApp(): Promise<void> {
 
   // ---------- loading ----------
   let loadCtl: AbortController | null = null;
+  /** Numbers each load, so an aborted one only clears its own activity entries. */
+  let loadSeq = 0;
 
   function handleError(err: unknown): void {
-    if (err instanceof MissingTokenError) showSetupBanner(mapPane, err.message);
+    if (err instanceof MissingTokenError) showSetupBanner(appRoot, err.message);
     toast(describeError(err));
   }
 
@@ -358,7 +377,8 @@ export async function startApp(): Promise<void> {
     const { signal } = ctl;
     const prev = store.get().current;
     setStepping(opts.kind === 'walk');
-    if (prev) info.setStage('loading');
+    const seq = ++loadSeq;
+    activity.set(`pano:${seq}`, 'Loading panorama');
     if (opts.kind !== 'year') timeTravel.onLeave();
     try {
       const meta = await source.getMetadata(panoId, signal);
@@ -368,6 +388,7 @@ export async function startApp(): Promise<void> {
         signal,
         maxWidth: viewer.maxTextureWidth,
       });
+      activity.end(`pano:${seq}`);
       if (signal.aborted) return preview.close();
 
       viewer.setLinks([], () => undefined);
@@ -405,7 +426,12 @@ export async function startApp(): Promise<void> {
 
       // Links can need a neighbourhood query: fetch them without delaying the image, and
       // show the arrows once we have arrived.
-      Promise.all([source.getLinks(panoId, signal), arrived])
+      const links = activity.track(
+        `links:${seq}`,
+        'Finding nearby panoramas',
+        source.getLinks(panoId, signal),
+      );
+      Promise.all([links, arrived])
         .then(([links]) => {
           if (signal.aborted) return;
           viewer.setLinks(links, (link) => void walkTo(link.panoId));
@@ -432,7 +458,7 @@ export async function startApp(): Promise<void> {
         viewer.setView({ yaw: v.yaw ?? meta.heading, pitch: v.pitch ?? 0, fov: v.fov });
       } else if (!prev) viewer.setView({ yaw: meta.heading, pitch: 0 });
       if (store.get().current?.panoId !== meta.panoId) store.set({ current: meta });
-      info.show(meta, source.hasPreview ? 'preview' : 'full');
+      info.show(meta);
       weather.show(meta);
       renderAttribution(footer, meta, compareMeta);
       updateExport();
@@ -443,19 +469,18 @@ export async function startApp(): Promise<void> {
         // and while walking continuously the next step aborts this before it downloads.
         await arrived;
         await sleep(FULL_RES_DELAY_MS, signal);
-        const full = await source.getEquirect(panoId, {
-          size: 'full',
-          signal,
-          maxWidth: viewer.maxTextureWidth,
-        });
+        const full = await activity.track(
+          `sharpen:${seq}`,
+          'Loading full resolution',
+          source.getEquirect(panoId, { size: 'full', signal, maxWidth: viewer.maxTextureWidth }),
+        );
         if (signal.aborted) return full.close();
         viewer.updateTexture(panoId, full);
-        info.setStage('full');
       }
     } catch (err) {
+      activity.end(`pano:${seq}`);
       if (isAbortError(err) || signal.aborted) return;
       setStepping(false);
-      info.setStage('error');
       handleError(err);
     }
   }
@@ -532,8 +557,13 @@ export async function startApp(): Promise<void> {
     if (!cur || cur.source === 'local') return;
     toolbar.setExport({ enabled: false, title: '', busy: true });
     try {
-      const blob = await sources[cur.source].getEquirectBlob(cur.panoId, { size: 'full' });
-      const res = await exportPano({ ...cur, timeCorrection: weather.correctionFor(cur) }, blob);
+      const res = await activity.track(
+        'export',
+        'Exporting',
+        sources[cur.source]
+          .getEquirectBlob(cur.panoId, { size: 'full' })
+          .then((blob) => exportPano({ ...cur, timeCorrection: weather.correctionFor(cur) }, blob)),
+      );
       toast(
         res.mode === 'disk'
           ? `Saved to ${res.location}`
@@ -581,7 +611,7 @@ export async function startApp(): Promise<void> {
   const mly = await sources.mapillary.availability();
   toolbar.setSourceOption('mapillary', mly.ok, 'Mapillary', mly.reason);
   await refreshLocal();
-  if (!mly.ok) showSetupBanner(mapPane, mly.reason ?? 'No Mapillary token.');
+  if (!mly.ok) showSetupBanner(appRoot, mly.reason ?? 'No Mapillary token.');
 
   const hash = readHash();
   let startSource: SourceName = hash.source ?? 'mapillary';
