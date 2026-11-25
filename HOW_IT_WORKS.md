@@ -4,7 +4,7 @@ A plain-language tour of what the app does and how. For setup see [README.md](RE
 
 ## The idea
 
-Chronos View lets you walk down real streets in 360°, and go back in time to see how the same spot looked in earlier years. You can also see the real weather and sun at the moment each photo was taken, or try other conditions. It uses only free services: street imagery from **Mapillary**, maps from **OpenFreeMap**, and historical weather from **Open-Meteo**.
+Chronos View lets you walk down real streets in 360°, and go back in time to see how the same spot looked in earlier years. You can also see the real weather and sun at the moment each photo was taken. It uses only free services: street imagery from **Mapillary**, maps from **OpenFreeMap**, and historical weather from **Open-Meteo**.
 
 The screen has two halves: a **map** on the left and a **360° viewer** on the right.
 
@@ -34,14 +34,8 @@ The screen has two halves: a **map** on the left and a **360° viewer** on the r
 - The two years are lined up automatically. You can nudge the alignment by hand with `,` and `.`.
 
 ### Weather and sun
-- The **Weather & sun** panel (top right) has two tabs.
-- **Historical** shows what it was really like when the photo was taken: the weather, temperature, cloud, rain and wind, the local time, and where the sun was.
-  - A yellow ring marks the sun in the panorama.
-  - If it was raining, snowing or foggy, light rain, snow or fog is added on top. Both can be switched off.
-- **Creative** lets you try other conditions:
-  - **Rain**, **Fog** or **Snow**.
-  - **Golden hour**, **Twilight** or **Night**, which also move the clock to that time of day.
-  - A **time-of-day** slider that moves the sun and changes the light.
+- The **Weather & sun at capture** panel (top right) shows what it was really like when the photo was taken: the weather, temperature, cloud, rain and wind, the local time, sunrise and sunset, and where the sun was.
+- A yellow ring marks the sun in the panorama (dashed if it had set). It can be switched off.
 - Some cameras record the time wrongly. The app checks the time against the sun visible in the photo and corrects it when it can. You can also choose by hand under **Capture time**.
 
 ### Depth view
@@ -86,7 +80,6 @@ Each map takes about 3–4 seconds and is saved to disk next to the panorama, so
 - The weather comes from **Open-Meteo**'s historical records for that place and hour. It is saved in the browser, so revisiting a spot doesn't ask again.
 - The sun's position is worked out from the date, time and place; no internet is needed for that.
 - **Checking the time:** some cameras save local time as if it were world time, which puts the sun in the wrong place. There are only two possible readings, so the app looks where each one puts the sun. If the photo has a bright sun at one spot and not the other, it picks that reading. If the sky is overcast or hazy, it leaves the time as recorded and says it couldn't check.
-- **Effects:** after the panorama is drawn, one extra pass adds fog, rain, snow, a new sky, colour changes and the sun ring. Fog uses the depth map, so far buildings disappear first. The pass is skipped entirely when no effect is on.
 
 ### Lining up different years
 - Photos from different years are taken from slightly different places and angles.
@@ -138,15 +131,12 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] Both photographers are credited while comparing.
 
 **Weather and sun**
-- [ ] The **Weather & sun** panel shows the weather, local time and sun for the current photo.
+- [ ] The **Weather & sun at capture** panel shows the weather, local time and sun for the current photo.
 - [ ] Turning towards the sun's direction shows the yellow ring on the visible sun (try 2019, 2024, 2025 at Market Square).
 - [ ] After standing still for a couple of seconds, the panel says whether the capture time was checked or corrected (2019 and 2023 are corrected by −3 h).
 - [ ] Changing **Capture time** by hand moves the sun ring, and the choice is remembered after a reload.
-- [ ] Unticking **Weather effects** and **Sun marker** shows the plain photo.
-- [ ] **Creative:** Rain, Fog and Snow each change the scene; Golden hour, Twilight and Night change the light and the clock.
-- [ ] The time-of-day slider moves the sun and changes the light.
-- [ ] Switching between Historical and Creative never mixes their settings.
-- [ ] Walking with rain on is still smooth.
+- [ ] Unticking **Sun marker** hides the ring, and the choice survives a reload.
+- [ ] The panel updates as you walk, and walking stays smooth.
 - [ ] With the internet blocked for Open-Meteo, the panel says weather is unavailable but the sun still works.
 
 **Saving**
@@ -157,7 +147,6 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - Depth scale is estimated (from the 2.2 m camera height), not measured.
 - Historical weather is for a ~25 km area, so it can disagree with what the photo shows.
 - The capture-time check needs a visible sun; on overcast or hazy days you choose by hand.
-- Weather effects are simple overlays: no wet streets, snow on the ground or lit windows at night.
 - Things that exist in only one year (cars, people) show as ghosts in Compare.
 - Walking can briefly pause if Mapillary is slow to answer.
 

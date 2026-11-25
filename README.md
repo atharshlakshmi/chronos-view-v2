@@ -2,7 +2,7 @@
 
 A time-travelling, weather-aware, restylable street explorer: a 2D map next to our own three.js 360° panorama viewer, built on free services only (Mapillary, MapLibre + OpenFreeMap, Open-Meteo).
 
-Status: **Stage 3** done (weather, sun and effects; Stages 0–2 and 4 approved). Stage 5 (ML vibes) is next. See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). For a plain-language tour of the features, read [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
+Status: **Stage 3** done (weather and sun at capture time; Stages 0–2 and 4 approved). Stage 5 (ML vibes) is next. See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). For a plain-language tour of the features, read [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
 
 ## Requirements
 
@@ -62,7 +62,7 @@ npm run build      # typecheck + production build
 - **Export:** saves the current pano (original JPEG + `meta.json` with attribution) to `data/panos/<id>/`.
 - **Source → Local:** browse exported panos offline (amber dots on the map).
 - **Time travel:** the "Years here" bar lists every capture year at your spot. Click a year to jump (the view direction stays). **Compare** blends two years with a slider or a draggable **Wipe** split. Keys: `[` `]` change year, `,` `.` nudge the alignment, `Esc` leaves compare. On the map, violet and pink dots mark spots with several capture years.
-- **Weather & sun (top right):** **Historical** shows the real weather and sun at the capture hour (Open-Meteo), in local time, with a yellow sun marker; the capture time is checked against the sun in the photo and can be overridden. **Creative** lets you pick rain, fog, snow, golden hour, twilight, night or any time of day. Both work without the backend.
+- **Weather & sun at capture (top right):** the real weather and sun at the capture hour (Open-Meteo), in local time, with a yellow sun marker in the viewer. The capture time is checked against the sun in the photo and can be overridden. Works without the backend.
 - The URL keeps the current pano and view, so a reload or a shared link reopens the same spot.
 - **Backend badge:** shows whether the FastAPI backend is reachable. With it, depth is computed for each pano you visit and its neighbours. Without it, depth already on disk is still used (via the dev server) and everything else works.
 

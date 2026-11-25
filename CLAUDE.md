@@ -20,7 +20,7 @@ frontend/              Vite + TS + three.js (no UI framework)
   vite-plugins/        dev-server store for data/panos (Local, Export, depth files)
   src/app.ts           wiring; src/timeTravel.ts: years, compare, alignment
   src/{map,viewer,sources,transitions,depth,weather,ui,backend,core}/
-  src/weather/         Open-Meteo, sun, capture-time check, effect params
+  src/weather/         Open-Meteo, sun, capture-time check
 backend/               Python 3.12 + FastAPI
   api/                 routes (main.py), jobs.py, cache.py, depth_service.py
   pipeline/            equirect, depth (later: stylize, relight, segmentation)
@@ -58,10 +58,9 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Keep Graph API bboxes small.
   - IDs are strings: never fetch with vector-tile IDs.
 - **Timestamps:** `captured_at` may be local time labelled UTC. Sun and weather use the true instant `capturedAt + timeCorrection.hours` (per sequence; `WeatherController.correctionFor`). Local times come from the Open-Meteo zone name via `weather/timeZone.ts`, never from `utc_offset_seconds` (it ignores daylight saving).
-- **Weather and effects (Stage 3):**
-  - `weather/` holds pure logic (`openMeteo`, `sun`, `wmo`, `timeCorrection`, `effects`); `WeatherController` wires it to `ui/weatherPanel.ts` and `viewer.setEffects`.
-  - Effects are plain `EffectParams`, built separately by `historicalEffects` and `creativeEffects` (the modes never share state). Historical never grades the photo.
-  - The viewer draws them in one full-screen pass after any render path; neutral params skip the pass. New effects go in `viewer/effectsShader.ts`, keyed by world direction (not screen position).
+- **Weather (Stage 3):**
+  - `weather/` holds pure logic (`openMeteo`, `sun`, `wmo`, `timeCorrection`, `timeZone`); `WeatherController` wires it to `ui/weatherPanel.ts` and `viewer.setSunMarker`.
+  - Data only: no weather effects are drawn over the photo (removed by the owner's decision).
   - Credit Open-Meteo (CC BY 4.0) wherever weather is shown.
 - **Depth maps:**
   - `depth.png` is 16-bit, in the equirect layout, distance in cm; 65000 = sky.

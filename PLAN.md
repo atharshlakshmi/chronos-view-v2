@@ -12,7 +12,7 @@
    - [Stage 0: Scaffold and coverage spike](#stage-0-scaffold-and-coverage-spike-s)
    - [Stage 1: Street View foundation](#stage-1-street-view-foundation-l)
    - [Stage 2: Time travel](#stage-2-time-travel-m)
-   - [Stage 3: Weather, sun, cheap effects](#stage-3-weather-sun-cheap-effects-m)
+   - [Stage 3: Weather and sun at capture time](#stage-3-weather-and-sun-at-capture-time-m)
    - [Stage 4: Backend, depth, smooth walking](#stage-4-backend-depth-smooth-walking-l)
    - [Stage 5: Vibes (ML relighting and stylization)](#stage-5-vibes-ml-relighting-and-stylization-l)
    - [Stage 6: Tour mode and consistency](#stage-6-tour-mode-and-consistency-l)
@@ -30,7 +30,7 @@ A web app with a **2D map beside our own three.js 360° viewer**. Users can go a
 
 - **walk** between panoramas with smooth, depth-warped transitions;
 - **time-travel** between capture years at the same spot (switch, blend, wipe) and see **what changed**;
-- see the **real weather and sun** at the capture time, or pick any conditions;
+- see the **real weather and sun** at the capture time;
 - **reimagine** a place with a preset or free-text "vibe" (snowy, rainy night, watercolour…), preview it on one pano, compare before/after, then **generate a whole short tour** and walk it with stable looks.
 
 Everything still works without the backend except the ML features, which are disabled with an explanation.
@@ -40,7 +40,7 @@ Everything still works without the backend except the ML features, which are dis
 | VibeWalk feature | Stage |
 |---|---|
 | Worldwide exploration with place search | 1 (click anywhere) + 6 (search) |
-| Custom vibes: presets + prompts | 3 (cheap effects), 5 (ML) |
+| Custom vibes: presets + prompts | 5 (ML) |
 | Preview mode (one pano) | 5 |
 | Tour mode (user-picked route, generated and cached up front) | 6 |
 | Interactive navigation + intermediate views | 4 (depth-warp), 6 (multi-view geometry), 9 (splats) |
@@ -93,7 +93,7 @@ Single track (no frontend/backend split), but every stage must be hand-off-able:
 | `sources/` | `PanoSource` interface; `MapillaryPanoSource`, `LocalPanoSource`; `history.ts` |
 | `transitions/` | `Transition` interface + registry; crossfade, walk, year switch, depth-warp |
 | `depth/` | `DepthProvider`: depth from disk or backend |
-| `weather/` | Open-Meteo client, suncalc wrapper, historical vs creative state |
+| `weather/` | Open-Meteo client, suncalc wrapper, capture-time check |
 | `tour/` | Route picking, tour generation jobs, tour playback |
 | `ui/` | Info panel, attribution, timeline, prompt box, job chip, toasts |
 | `backend/` | Typed FastAPI client; health, jobs; fails soft |
@@ -133,7 +133,7 @@ flowchart LR
     SRC -->|captures by year| UI[ui/ timeline, info, prompt]
     UI --> VIEW
     WX[weather/ Open-Meteo + suncalc] --> UI
-    WX -->|sun dir, effects| VIEW
+    WX -->|sun marker| VIEW
     TR[transitions/] --> VIEW
     TOUR[tour/] --> BC
     BC[backend/ client] --> VIEW
@@ -192,7 +192,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 | 0 | Scaffold and coverage spike | S | no | ✅ approved |
 | 1 | Street View foundation | L | no | ✅ approved |
 | 2 | Time travel | M | no | ✅ approved |
-| 3 | Weather, sun, cheap effects | M | no | done, awaiting approval |
+| 3 | Weather and sun at capture time | M | no | done, awaiting approval |
 | 4 | Backend, depth, smooth walking | L | yes | ✅ approved |
 | 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | |
 | 6 | Tour mode and consistency | L | yes | |
@@ -203,7 +203,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Ordering notes**
 - Stage 0 picks the city by measured coverage, since everything depends on it.
 - Stages 1–3 are frontend-only, giving an early demo.
-- **Stage 4 ran before Stage 3** (decided 2026-11-22): they are independent and Stage 5 needs both. Depth-based fog therefore sits in Stage 3.
+- **Stage 4 ran before Stage 3** (decided 2026-11-22): they are independent and Stage 5 needs both.
 - Evaluation is threaded: timing from Stage 4, warp error in Stage 6, final tables and study in Stage 8.
 - Generation takes minutes per pano on the M3 Pro, so tours are **generated ahead of walking** and live prompts run in the background.
 
@@ -259,18 +259,17 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 
 ---
 
-### Stage 3: Weather, sun, cheap effects (M)
+### Stage 3: Weather and sun at capture time (M)
 
-**Goal:** Show the real weather and sun at the capture time ("what was"), let users pick any conditions ("what if"), and render both with cheap shader effects. These are also the instant, backend-free vibes.
+**Goal:** Show the real weather and sun at the capture time, with no backend. *(Cheap shader effects and the "what if" Creative tab were built, then dropped on 2026-11-24 at the owner's request; Stage 5 covers changing the look.)*
 
-- [x] `weather/openMeteo.ts`: cached archive client (temperature, precipitation, cloud, weather code, wind) at the capture hour. *Visibility isn't in the archive (fog comes from the weather code); the forecast API fills in recent days; cached in localStorage*
+- [x] `weather/openMeteo.ts`: cached archive client (temperature, precipitation, cloud, weather code, wind) at the capture hour. *Visibility isn't in the archive; the forecast API fills in recent days; cached in localStorage*
 - [x] `weather/sun.ts`: sun position at capture time in pano yaw/elevation; sunrise, sunset, golden hour
-- [x] Two tabs: **Historical** (read-only, source cited) and **Creative** (presets: rain, fog, snow, night, golden hour, twilight; time-of-day slider; prompt field used from Stage 5)
-- [x] Effects: fog (depth-based where `depth.png` exists), rain/snow particles, colour grading, sky gradient, sun marker. *One full-screen pass (`viewer/effectsShader.ts`), skipped when nothing is on*
-- [x] Historical mode drives effects from weather code and sun altitude
+- [x] **Weather & sun at capture** panel (read-only, source cited): weather, local time, sun position, sunrise/sunset
+- [x] Sun marker in the viewer (HTML overlay, `viewer/sunMarker.ts`)
 - [x] *Added:* per-sequence capture-time check (`weather/timeCorrection.ts`): tests "as recorded" vs "local time labelled UTC" against the clipped sun in the photo; manual override in the panel; Export saves `timeCorrection` in `meta.json`
 
-**Done when:** historical mode shows the real weather for the capture hour; the sun marker matches shadows on 3 panos; presets visibly change the scene; the two modes never mix values; no backend needed.
+**Done when:** the panel shows the real weather for the capture hour; the sun marker matches the visible sun or shadows on 3 panos; no backend needed.
 **Fallback:** timezone errors in `captured_at` are caught by a shadow check and fixed with a per-pano hour correction in `meta.json`.
 
 ---
