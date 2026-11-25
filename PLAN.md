@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> **Status:** Stages 0–2 approved (`stage-0`…`stage-2`). Stage 4 done, awaiting approval (ran before Stage 3). City: Helsinki Market Square ([SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
+> **Status:** Stages 0–4 approved (`stage-0`…`stage-4`; 4 ran before 3). Stages 5 and 6 done, awaiting approval. City: Helsinki Market Square ([SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
 > We build one stage at a time. At the end of each stage we stop, run it, test it by hand, and wait for a go-ahead. Live status and the decisions log are in [HANDOFF.md](HANDOFF.md); stable project context is in [CLAUDE.md](CLAUDE.md).
 
 ## Contents
@@ -192,10 +192,10 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 | 0 | Scaffold and coverage spike | S | no | ✅ approved |
 | 1 | Street View foundation | L | no | ✅ approved |
 | 2 | Time travel | M | no | ✅ approved |
-| 3 | Weather and sun at capture time | M | no | done, awaiting approval |
+| 3 | Weather and sun at capture time | M | no | ✅ approved |
 | 4 | Backend, depth, smooth walking | L | yes | ✅ approved |
-| 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | |
-| 6 | Tour mode and consistency | L | yes | |
+| 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | done, awaiting approval |
+| 6 | Tour mode and consistency | L | yes | done, awaiting approval |
 | 7 | Change highlighting | M | yes | |
 | 8 | Evaluation and user study | M | yes | |
 | 9 | Extras | M–L each | mixed | |
@@ -304,15 +304,16 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 
 **Goal:** **Preview mode:** turn one pano plus a vibe (preset or free-text prompt, optional sun direction) into a reimagined pano that keeps the real architecture, in the background with progress.
 
-- [ ] **Equirect strategy:** diffusion directly on the equirect (1536×768, try 2048×1024) with horizontal circular padding in UNet/VAE convs (seamless wrap); poles blended with a low-strength pass on cube up/down faces. Fallback: cubemap faces with shared seed and feathered overlaps
-- [ ] **Stylization:** SD 1.5 img2img + ControlNet Depth (optional lineart), fixed seed. Presets: snow, rainy night, autumn, watercolour, ukiyo-e, pixel art, film noir, oil painting, cyberpunk night. SDXL evaluated later (~3–4× slower)
-- [ ] **Sun-aware relighting:** shading map `max(0, n·s)` from depth normals + sun direction (stretch: ray-marched shadows) as IC-Light's initial light; sky handled separately via the Stage 4 sky mask (sky = 65000 in `depth.png`; save the mask itself if a soft edge is needed)
-- [ ] Op params: prompt, preset, seed, strength, sun `{azimuth, elevation}`
-- [ ] Backend: `/looks/{cacheKey}` route; looks cached in `data/panos/<id>/looks/`
-- [ ] Frontend: prompt box + presets, non-blocking job chip (step N/M, ETA), **before/after toggle**, "use historical sun", instant cache hits
-- [ ] MPS: fp16 UNet, fp32 VAE decode (avoids black images), attention slicing if memory is tight
+- [x] **Equirect strategy:** diffusion directly on the equirect (1536×768; 1024×512 "Quick") with horizontal circular padding in UNet, ControlNet and VAE convs (seamless wrap; measured edge difference ≈ neighbouring-column difference). *Not done:* the low-strength pole pass (poles are fine at these strengths; revisit if they smear)
+- [x] **Stylization:** SD 1.5 img2img + ControlNet Depth, fixed seed, own denoising loop (`pipeline/stylize.py`). Presets: sunlight, snow, rainy night, autumn, watercolour, ukiyo-e, pixel art, film noir, oil painting, cyberpunk night. SDXL not evaluated
+- [x] **Sun-aware relighting:** shading map `max(0, n·s)` from depth normals + sun direction, composited into the init image (warm/bright lit faces, cool/dark others, a sky glow at the sun) then diffusion: the plan's fallback, chosen up front because IC-Light needs a different base model and is tuned for portraits. Sky gets no shading. *Not done:* ray-marched shadows
+- [x] Op params: prompt, preset, seed, strength, steps, size, sun `{azimuth, elevation}` in the pano's image frame (the frontend converts from the world)
+- [x] Backend: `POST /looks`, `GET /looks/{panoId}`, `GET /panos/{id}/looks/{key}.jpg`, `GET /looks/presets`; looks cached in `data/panos/<id>/looks/` with `index.json` (also served by the Vite store, so stored looks work offline)
+- [x] Frontend: Looks card (presets, prompt, light, quality), progress in the activity pill (step N/M, time left), **Photo/Look toggle** (`B`), "sun at capture time", instant cache hits, stored looks shown while walking
+- [x] MPS: fp16 UNet/ControlNet/text encoder, fp32 VAE, attention slicing
 
 **Done when:** a preset on a demo pano finishes on the M3 Pro (target ≲3 min at 1536×768; actual time recorded) with no seam behind the camera; two sun azimuths give opposite shading matching the sun marker; the UI stays interactive; offline backend disables the prompt panel with an explanation.
+*Result (2026-11-24):* 65 s at 1536×768 (25 steps × 0.6 strength), 26 s at 1024×512, plus ~6 s model load once; no seam; sun at ±90° lights opposite facades; offline, the card says new looks need the backend while stored looks still show.
 **Fallback:** if IC-Light is weak on streets, use depth-ControlNet img2img with the shading map composited into the init image. If too slow, preview at 1024×512.
 
 ---
@@ -322,31 +323,32 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Goal:** Let users **find any place, pick a short route, generate a vibe for the whole route up front**, then walk it with stable looks and smooth in-between views. The Helsinki demo route ships precomputed so the demo is instant and offline.
 
 **Find and pick**
-- [ ] **Place search** (`map/search.ts`): Nominatim geocoding with debounce and caching; flies the map to the result and shows coverage there. No backend needed (can land earlier)
-- [ ] **Route picker** (`tour/`): click a start pano and step along links, or click waypoints and snap to the nearest panos; cap at ~25 panos; show the route line and pano count; save as `data/routes/<routeId>.json`
+- [x] **Place search** (`map/search.ts`): Nominatim with caching and ≤1 request/s; search on Enter only (Nominatim's policy forbids search-as-you-type, so no debounce); flies the map there, expands it and loads the nearest pano
+- [x] **Route picker** (`tour/`): **Follow street** steps along links in the view direction; **Record my walk** adds each pano you walk to; cap 25; route line and stop count on the map; saved as `data/routes/<routeId>.json`. *Not done:* click waypoints on the map
 
 **Generate**
-- [ ] **Tour job:** `POST /tours` with route + vibe queues fetch → depth (reuse Stage 4's `DepthService`) → geometry → looks per pano, in walking order; per-pano progress on the route line; resumable; cancellable
-- [ ] Walking is allowed as soon as the first panos are ready; ungenerated panos show the original with a "generating" badge
-- [ ] **Local geometry:** fuse neighbouring panos' depth with SfM poses into a per-route point cloud/mesh (with a small pose refinement), cached in `data/geometry/<routeId>/`; reused for consistency and transitions
+- [x] **Tour job:** `POST /tours` with route + vibe runs fetch (stored equirect, else Mapillary 2048 px with the `.env` token) → depth (`DepthService`) → look per stop, in walking order; finished stops are published while it runs (stop colours on the route line); resumable; cancellable
+- [x] Walking is allowed as soon as the first panos are ready; unfinished stops show the photo (the card says "N/M stops ready" instead of a per-pano badge)
+- [ ] **Local geometry:** *not done* (the plan's fallback: per-pano depth with SfM positions)
 
 **Consistency layers** (each measured)
-1. [ ] Fixed seed + same prompt + depth ControlNet (baseline)
-2. [ ] Key-pano style anchor via IP-Adapter
-3. [ ] **Warp-and-refine:** reproject the processed neighbour (depth/geometry + pose) as the img2img init at ≈0.35–0.5 strength; inpaint only disoccluded areas
-4. [ ] Colour lock: LAB statistics matched to the key pano
+1. [x] Fixed seed + same prompt + depth ControlNet (baseline)
+2. [ ] Key-pano style anchor via IP-Adapter: *not done* (another ~2.5 GB of weights; warp-and-refine already beats the baseline)
+3. [x] **Warp-and-refine:** backward-warp the previous stop's look through both depth maps and SfM poses (`pipeline/consistency.py`); differential img2img: covered areas at strength 0.38, disoccluded areas at the preset's strength
+4. [x] Colour lock: LAB statistics matched to the first stop (optional; measured no gain on top of 3)
 
 **Walk**
-- [ ] Depth-warp transitions use the route geometry for intermediate viewpoints (fewer holes than per-pano depth)
-- [ ] Tour playback: next/previous, autoplay, before/after toggle on every stop
+- [ ] Depth-warp transitions use the route geometry: *not done* (needs local geometry); walking uses Stage 4's per-pano depth warp
+- [x] Tour playback: Prev/Next, Play (autoplay), Photo/Look toggle on every stop
 
 **Demo and tooling**
-- [ ] `data/routes/demo.json` (the 20 Helsinki stops from Stage 0), cached into `data/panos/`. Depth for all 20 is already computed (`precompute_depth --demo-route`)
-- [ ] `backend/scripts/precompute_route.py`: route × presets × layer; resumable; `--shard i/n` to split across both Macs (merge by copying `looks/`)
-- [ ] Warp-error metric for tuning
-- [ ] Demo-route mode: presets load instantly from local files; custom prompts run live when the backend is up
+- [x] `data/routes/demo.json` (the 20 Helsinki stops, with poses and attribution; `precompute_route --make-demo`)
+- [x] `backend/scripts/precompute_route.py`: route × presets × layer; resumable; `--shard i/n`; `--stops N` to try a prefix
+- [x] Warp-error metric: mean |RGB| difference over pixels both stops see (`warp_error`), per stop pair in the route manifest and per run in `data/eval/tours.jsonl`
+- [x] Demo-route mode: stored route looks load from local files (Vite store) with no backend; custom prompts run live when the backend is up
 
 **Done when:** a user searches a new city, picks a ~10-pano route, generates a vibe, and walks it; the walk shows clearly less flicker than the baseline and warp error for layers 2–4 is below it; the Helsinki route with all presets runs with no backend.
+*Result (2026-11-24):* first 6 demo stops, Snow, 1024×512: warp error baseline 18.3, warp-and-refine 14.3 (−22%), + colour lock 14.8; ~25 s per stop. Snow (smooth) is precomputed for all 20 stops at 1536×768 (mean warp error 12.3; 34 min with the GPU shared, ~65 s per stop alone); the other presets are a `precompute_route --presets all` run away (shardable). A 3-stop route built and generated from the app (Follow street, Autumn, Quick) finished in 3.3 min (warp error 11.9).
 **Fallback:** start with 4 presets × 20 panos and shard across the two Macs. If geometry fusion is unreliable, fall back to per-pano depth.
 
 ---

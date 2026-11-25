@@ -4,10 +4,10 @@ A plain-language tour of what the app does and how. For setup see [README.md](RE
 
 ## The idea
 
-Chronos View lets you walk down real streets in 360°, and go back in time to see how the same spot looked in earlier years. You can also see the real weather and sun at the moment each photo was taken. It uses only free services: street imagery from **Mapillary**, maps from **OpenFreeMap**, and historical weather from **Open-Meteo**.
+Chronos View lets you walk down real streets in 360°, and go back in time to see how the same spot looked in earlier years. You can also see the real weather and sun at the moment each photo was taken, and reimagine a street with AI (snow, a rainy night, a watercolour…) while keeping its buildings. It uses only free services: street imagery from **Mapillary**, maps from **OpenFreeMap**, historical weather from **Open-Meteo** and place search from **OpenStreetMap**.
 
 The panorama fills the screen. Around it:
-- **Top left:** the top bar (Export, Depth view and a ⚙ settings menu) and a card showing when the photo was taken and the weather. **Details** opens everything else.
+- **Top left:** the top bar (Looks, Tour, Export and a ⚙ settings menu) and a card showing when the photo was taken and the weather. **Details** opens everything else. The Looks and Tour cards open in the same column.
 - **Top right:** a small map. Click its corner button (or press `M`) to make it bigger.
 - **Bottom:** the years bar in the middle, a small spinner on the left whenever something is loading or being computed, and the credits on the right.
 
@@ -42,7 +42,23 @@ The panorama fills the screen. Around it:
 - Some cameras record the time wrongly. The app checks the time against the sun visible in the photo and corrects it when it can. You can also choose by hand under **Details → Capture time**.
 
 ### Depth view
-- Press **V** to colour the panorama by distance: red is near, blue is far, and the sky is dark.
+- Press **V** (or **⚙ → Depth view**) to colour the panorama by distance: red is near, blue is far, and the sky is dark.
+
+### Looks (AI styles)
+- The wand button (or `L`) opens **Looks**. Pick a preset (Sunlight, Snow, Rainy night, Autumn, Watercolour, Ukiyo-e, Pixel art, Film noir, Oil painting, Cyberpunk night) or type your own description.
+- The backend repaints the whole panorama, keeping the buildings in place. It takes about a minute (or 30 s at **Quick** quality); the spinner at the bottom left shows the steps and the time left, and you can keep looking around.
+- **Light** can stay as photographed, use the **sun at capture time** (from the weather card), or a sun you choose. Lit walls get warmer and brighter, the others fall into shade.
+- **Photo / Look** (or `B`) flips between the original and the look.
+- Looks are saved, so coming back to a spot shows its look at once, even with the backend off.
+
+### Tours
+- The route button (or `T`) opens **Tour**.
+- **Find a place** searches OpenStreetMap and flies the map there.
+- Make a route by **Record my walk** (every panorama you walk to is added, up to 25) or **Follow street** (it steps along the street in the direction you're facing). The route shows on the map.
+- **Make … for all stops** creates the current look for every stop, in walking order. You can start walking straight away: finished stops show their look, the rest show the photo. On the map, the stops turn amber as they finish.
+- **Consistency:** *Smooth* (the default) starts each stop from the previous stop's look, moved to the new viewpoint using depth, and only repaints gently where both can see, freely where something new appears. This clearly reduces flicker as you walk. *Smooth + colour lock* also matches the colours to the first stop. *Independent* makes each stop on its own.
+- **Prev / Play / Next** walk the route for you.
+- The **Helsinki demo route** (20 stops) ships with the app; its looks load straight from disk.
 
 ### Saving panoramas
 - **Export** saves the current panorama and its details (including who took it) to the `data/panos/` folder.
@@ -55,7 +71,7 @@ The panorama fills the screen. Around it:
 
 ### Two parts
 - **Frontend** (the web page): shows the map and the viewer, and handles walking and time travel. It works on its own.
-- **Backend** (a Python server on your machine): runs AI models to compute depth maps on the Mac's GPU. If it isn't running, the app still works; it just uses the simpler walking effect for panoramas that have no depth map yet. The ⚙ menu shows whether the backend is online.
+- **Backend** (a Python server on your machine): runs AI models on the Mac's GPU, for depth maps, looks and tours. If it isn't running, the app still works: stored depth maps and looks still show, other panoramas use the simpler walking effect, and new looks can't be made. The ⚙ menu shows whether the backend is online.
 
 ### Loading imagery
 - When you pick a spot, the app first asks Mapillary for just that panorama, so it appears quickly.
@@ -79,6 +95,17 @@ Each map takes about 3–4 seconds and is saved to disk next to the panorama, so
 - **No competition for the GPU:** the backend only computes new depth maps once you've stood still for over a second, because the AI model and the browser share the same graphics chip.
 - **Fallback:** if a step's panoramas have no depth map yet, that step uses the proxy warp instead.
 
+### Looks
+- The AI is **Stable Diffusion 1.5** guided by **ControlNet Depth**: it repaints the photo following a prompt, while the depth map keeps walls, roofs and the street where they are.
+- It works on the whole panorama at once. The image is treated as a loop, so its left and right edges join without a seam behind you.
+- **Sun:** from the depth map, the app works out which way every surface faces, and brightens and warms the faces turned towards the chosen sun before the AI repaints. The AI then turns that into believable light.
+- A look is saved next to the panorama with everything that made it (preset, prompt, sun, seed), so the same request is never made twice.
+
+### Tours
+- A route is a list of panoramas, saved in `data/routes/`.
+- The backend makes the stops one after another. For each stop after the first, it moves the previous stop's look into the new viewpoint (using both depth maps and where the photos were taken), keeps what both can see, and lets the AI repaint gently there and freely where something new appears.
+- It measures the result: **warp error** is how different two neighbouring stops look where they show the same thing (lower means steadier). On the first 6 demo stops with Snow: independent 18.3, smooth 14.3, smooth + colour lock 14.8.
+
 ### Weather and sun
 - The weather comes from **Open-Meteo**'s historical records for that place and hour. It is saved in the browser, so revisiting a spot doesn't ask again.
 - The sun's position is worked out from the date, time and place; no internet is needed for that.
@@ -95,9 +122,12 @@ Each map takes about 3–4 seconds and is saved to disk next to the panorama, so
 |---|---|---|
 | Depth maps | `data/panos/<id>/` | Permanently, until the depth model changes |
 | Exported panoramas | `data/panos/<id>/` | Permanently |
+| Looks | `data/panos/<id>/looks/` | Permanently, until the style model changes |
+| Routes and which look belongs to each stop | `data/routes/<id>.json` | Permanently (the demo route is part of the project) |
 | Weather for each place and day | Browser storage | Until the browser clears it |
 | Your capture-time choices | Browser storage (and `meta.json` on Export) | Permanently |
-| AI models (about 500 MB) | Hugging Face cache in your home folder | Downloaded once |
+| Your chosen look and place searches | Browser storage / memory | Until the browser clears it |
+| AI models (about 3 GB: depth, sky, Stable Diffusion, ControlNet) | Hugging Face cache in your home folder | Downloaded once |
 | Nearby panorama lists, decoded depth maps, year alignments | Browser memory | Until you close the tab |
 | Panorama images | Fetched from Mapillary each time | Not saved by the app |
 
@@ -110,6 +140,7 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] The map's corner button (or `M`) makes it bigger and smaller again.
 - [ ] **Details** on the card opens the weather and photo information, and **Less** hides it.
 - [ ] The ⚙ menu opens as a card under the top bar (pushing the photo card down, same width), and closes on Esc, the ⚙ button or a click outside.
+- [ ] The top bar fits on one line (logo, Looks, Tour, Export, ⚙), also at phone width.
 - [ ] A small spinner appears at the bottom left while something loads or computes (e.g. a new street), and disappears after.
 
 **Map and viewer**
@@ -129,7 +160,7 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 
 **Depth**
 - [ ] The ⚙ menu says the backend is online, and **Details → Photo** says the depth is ready.
-- [ ] **V** shows the depth view (red near, blue far, dark sky) with no seam behind you.
+- [ ] **V** (or **⚙ → Depth view**) shows the depth view (red near, blue far, dark sky) with no seam behind you.
 - [ ] Clicking a new street off the demo route shows the depth being computed, then ready.
 - [ ] With the backend stopped, the ⚙ menu says it's offline and walking still works.
 
@@ -149,6 +180,23 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] The panel updates as you walk, and walking stays smooth.
 - [ ] With the internet blocked for Open-Meteo, the panel says weather is unavailable but the sun still works.
 
+**Looks**
+- [ ] The wand (or `L`) opens Looks; clicking **Snow** starts it, and the spinner shows "Styling: Snow · step N/15 · ~N s".
+- [ ] When done, the panorama shows the snowy street with the same buildings; turning right round shows no seam.
+- [ ] **Photo / Look** and `B` flip between the original and the look.
+- [ ] **Light → Choose the sun**: two opposite sun directions light opposite walls.
+- [ ] Your own description (e.g. "a street on Mars") works.
+- [ ] Coming back to a styled spot shows the look at once; with the backend stopped it still shows, and the card says new looks need the backend.
+- [ ] Walking and looking around stay smooth while a look is being made.
+
+**Tours**
+- [ ] The route button (or `T`) opens Tour; **Find a place** ("Senate Square, Helsinki") lists places, and clicking one flies the map there and loads a panorama nearby.
+- [ ] **Route → Helsinki Market Square (demo)** goes to its first stop and draws the route on the map; **Look** lists the stored looks (e.g. Snow · smooth), and the stops with a look are amber.
+- [ ] **Next**, **Prev** and **Play** walk the route; each stop shows its look.
+- [ ] **Follow street** builds a route ahead of you; **Record my walk** adds each pano you walk to.
+- [ ] **Make … for all stops** starts a tour job; stops turn amber on the map as they finish and you can walk them meanwhile; **Cancel** stops it.
+- [ ] The **Look** list shows a lower warp error for *smooth* than for *independent*.
+
 **Saving**
 - [ ] **Export** saves the current panorama (with any capture-time correction).
 - [ ] **⚙ → Imagery → Local** shows saved panoramas on the map and opens them.
@@ -160,7 +208,11 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - Things that exist in only one year (cars, people) show as ghosts in Compare.
 - Walking can briefly pause if Mapillary is slow to answer.
 
+- Looks take about a minute per panorama on an M3 Pro; a 20-stop tour takes about 20 minutes.
+- The AI can still change small things between stops (signs, cars), and the ground straight below the camera (the car or bike) is repainted too.
+- Tours use each panorama's own depth map; they don't build a combined 3D model of the street yet.
+
 ## Coming next
-- AI relighting and artistic styles (using the sun direction from the weather panel).
+- Highlighting what changed between years.
 
 See [PLAN.md](PLAN.md) for the full roadmap.

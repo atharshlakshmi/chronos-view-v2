@@ -1,8 +1,8 @@
 # chronos-view-v2
 
-A time-travelling, weather-aware, restylable street explorer: a 2D map next to our own three.js 360° panorama viewer, built on free services only (Mapillary, MapLibre + OpenFreeMap, Open-Meteo).
+A time-travelling, weather-aware, restylable street explorer: a 2D map next to our own three.js 360° panorama viewer, built on free services only (Mapillary, MapLibre + OpenFreeMap, Open-Meteo, OpenStreetMap Nominatim) and open models run on your own GPU.
 
-Status: **Stage 3** done (weather and sun at capture time; Stages 0–2 and 4 approved). Stage 5 (ML vibes) is next. See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). For a plain-language tour of the features, read [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
+Status: **Stages 5 and 6** done, awaiting approval (AI looks; tours with consistent looks). Stages 0–4 approved. See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). For a plain-language tour of the features, read [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
 
 ## Requirements
 
@@ -36,9 +36,16 @@ pytest                            # backend tests (fake models, no downloads)
 
 # Optional: precompute depth for the demo route (resumable; skips cached panos)
 python -m backend.scripts.precompute_depth --demo-route
+
+# Optional: precompute route looks (resumable; --shard i/n splits across machines)
+python -m backend.scripts.precompute_route --make-demo            # data/routes/demo.json
+python -m backend.scripts.precompute_route demo --presets snow autumn
+python -m backend.scripts.precompute_route demo --presets all --layers all --shard 1/2
 ```
 
 The first depth request downloads two models from Hugging Face (about 500 MB: Depth Anything V2 Metric-Outdoor Base and SegFormer-B2), then each pano takes about 3–4 s on an M3 Pro. Results are cached in `data/panos/<id>/depth.png` (16-bit, centimetres) with `depth.json` next to it; timings go to `data/eval/timings.jsonl`.
+
+The first **look** downloads Stable Diffusion 1.5 (fp16) and ControlNet Depth (about 2.6 GB). A look then takes about 65 s at 1536×768 (26 s at 1024×512) on an M3 Pro and is cached in `data/panos/<id>/looks/` (`<key>.jpg`, `<key>.json`, `index.json`). Tours write their route and the look for each stop to `data/routes/<id>.json`; warp errors per run go to `data/eval/tours.jsonl`. Tour stops not exported locally are fetched from Mapillary by the backend (2048 px, using the token in `.env`).
 
 **MPS notes:** `PYTORCH_ENABLE_MPS_FALLBACK=1` (set by the backend) lets ops MPS lacks run on the CPU. Set `CHRONOS_DEVICE=cpu` to rule MPS out when debugging. `CHRONOS_DEPTH_MODEL` switches to the Large model (sharper, about 3× slower).
 
@@ -55,15 +62,17 @@ npm run build      # typecheck + production build
 
 ### Using the app
 
-- **Layout:** the panorama fills the window. Top left: the top bar (Export, Depth view, ⚙ settings) and the capture card (date, time, weather; **Details** opens the rest). Top right: the mini-map (expand with its button or `M`). Bottom: the years bar, the activity pill (spinner while anything is loading or computing) and the credits.
+- **Layout:** the panorama fills the window. Top left: the top bar (Looks, Tour, Export, ⚙ settings) and the capture card (date, time, weather; **Details** opens the rest). Top right: the mini-map (expand with its button or `M`). Bottom: the years bar, the activity pill (spinner while anything is loading or computing) and the credits.
 - **Map:** green lines are Mapillary 360° coverage. Click near one to load the nearest pano. The amber cone shows where you're looking.
 - **Viewer:** drag to look around, scroll to zoom. Keys (click the viewer first): ←/→ or A/D to turn, ↑/W and ↓/S to walk, +/− to zoom.
 - **Walk:** click the arrows on the ground, or hold ↑ to keep walking down the street. **⚙ → Walking** picks the transition: **Depth warp** (default: real parallax from backend depth), **Proxy warp** (flat ground + facade stand-in, no depth needed) or **Crossfade**. Depth warp falls back to the proxy for any step whose panos have no depth yet.
-- **Depth:** **Details → Photo** shows the current pano's depth status. **Depth view** (the layers icon, or `V`) colours the pano by distance (red near, blue far, dark sky).
+- **Depth:** **Details → Photo** shows the current pano's depth status. **⚙ → Depth view** (or `V`) colours the pano by distance (red near, blue far, dark sky).
 - **Export:** saves the current pano (original JPEG + `meta.json` with attribution) to `data/panos/<id>/`.
 - **⚙ → Imagery → Local:** browse exported panos offline (amber dots on the map).
 - **Time travel:** the "Years here" bar lists every capture year at your spot. Click a year to jump (the view direction stays). **Compare** blends two years with a slider or a draggable **Wipe** split. Keys: `[` `]` change year, `,` `.` nudge the alignment, `Esc` leaves compare. On the map, violet and pink dots mark spots with several capture years.
 - **Capture card:** the real weather and sun at the capture hour (Open-Meteo), in local time, with a yellow sun marker in the viewer. The capture time is checked against the sun in the photo and can be overridden. Works without the backend.
+- **Looks** (wand, `L`): pick a preset or type a prompt; the backend repaints the panorama with Stable Diffusion + ControlNet Depth, keeping the buildings. **Light** relights it for the sun at capture time or a sun you choose. **Photo / Look** (`B`) flips back. Looks are cached and show again instantly, offline too.
+- **Tour** (route icon, `T`): **Find a place** (OpenStreetMap Nominatim, on Enter), build a route with **Follow street** or **Record my walk**, open the **Helsinki demo** route, then **Make … for all stops** (the current look, stop by stop; *Smooth* consistency warps each stop's look into the next to reduce flicker). **Prev / Play / Next** walk the route.
 - The URL keeps the current pano and view, so a reload or a shared link reopens the same spot.
 - **Backend status:** shown in the ⚙ menu (green dot when the FastAPI backend is reachable). With it, depth is computed for each pano you visit and its neighbours. Without it, depth already on disk is still used (via the dev server) and everything else works.
 
@@ -80,3 +89,5 @@ See [SPIKE_RESULTS.md](SPIKE_RESULTS.md) for the results and the Python visual-c
 - Imagery © Mapillary contributors, **CC-BY-SA 4.0**. Derived images (relit or stylized) inherit CC-BY-SA.
 - Map data © OpenStreetMap contributors; tiles by OpenFreeMap.
 - Weather data by [Open-Meteo.com](https://open-meteo.com/), **CC BY 4.0** (ERA5 reanalysis).
+- Place search by [Nominatim](https://nominatim.org/), data © OpenStreetMap contributors (ODbL); used within its usage policy (≤ 1 request/s, no search-as-you-type).
+- Models: Stable Diffusion 1.5 (CreativeML OpenRAIL-M), ControlNet v1.1 Depth (lllyasviel), Depth Anything V2, SegFormer; downloaded from Hugging Face on first use. Looks record the source pano and its attribution in their `.json`.

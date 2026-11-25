@@ -1,0 +1,585 @@
+{
+  "id": "demo",
+  "name": "Helsinki Market Square (demo, 20 stops)",
+  "createdAt": 1795585942.9168289,
+  "stops": [
+    {
+      "panoId": "984020397915259",
+      "lat": 60.167849595639,
+      "lng": 24.955332129978,
+      "heading": 256.85201763078,
+      "rotation": [
+        1.4405294851035,
+        1.6133251245066,
+        -1.2127416139599
+      ],
+      "capturedAt": 1777983241600,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1524947362563592",
+      "lat": 60.167847521348,
+      "lng": 24.95522153654,
+      "heading": 257.65416320374,
+      "rotation": [
+        1.4819652402433,
+        1.6393236049334,
+        -1.1653296788404
+      ],
+      "capturedAt": 1777983243240,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1097441593455620",
+      "lat": 60.167844436099,
+      "lng": 24.955112069102,
+      "heading": 263.72326548869,
+      "rotation": [
+        1.4703389973124,
+        1.5554496751226,
+        -1.0943095281651
+      ],
+      "capturedAt": 1777983244880,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1873157123301745",
+      "lat": 60.167843161965,
+      "lng": 24.955057251283,
+      "heading": 261.22701825004,
+      "rotation": [
+        1.4278141416702,
+        1.5792849819793,
+        -1.1332054447779
+      ],
+      "capturedAt": 1777983245680,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "2063500207608032",
+      "lat": 60.167841166521,
+      "lng": 24.954948861077,
+      "heading": 258.62356211858,
+      "rotation": [
+        1.4504980114659,
+        1.6156019607798,
+        -1.1647677586397
+      ],
+      "capturedAt": 1777983247200,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "979065667837489",
+      "lat": 60.167838673331,
+      "lng": 24.954837857566,
+      "heading": 258.98809217929,
+      "rotation": [
+        1.4730753733749,
+        1.6212427349879,
+        -1.1498093206095
+      ],
+      "capturedAt": 1777983248720,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1609477401180634",
+      "lat": 60.167836934229,
+      "lng": 24.954780783627,
+      "heading": 256.56474137219,
+      "rotation": [
+        1.4417816416509,
+        1.6479592949884,
+        -1.1849246808103
+      ],
+      "capturedAt": 1777983249480,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1657815338866363",
+      "lat": 60.167833857065,
+      "lng": 24.954666004807,
+      "heading": 258.73758786554,
+      "rotation": [
+        1.4681235736397,
+        1.6104837046366,
+        -1.1670321765423
+      ],
+      "capturedAt": 1777983250960,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "2036799503594150",
+      "lat": 60.167832017111,
+      "lng": 24.954552778905,
+      "heading": 261.12323575268,
+      "rotation": [
+        1.4695884505506,
+        1.6130945367243,
+        -1.103974482167
+      ],
+      "capturedAt": 1777983252400,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "981346650946316",
+      "lat": 60.167829901147,
+      "lng": 24.954438303989,
+      "heading": 260.06089212354,
+      "rotation": [
+        1.4465522855128,
+        1.6120069151013,
+        -1.1316006179486
+      ],
+      "capturedAt": 1777983253880,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "862770033502438",
+      "lat": 60.16782766839,
+      "lng": 24.954322105307,
+      "heading": 259.86424061248,
+      "rotation": [
+        1.461825914344,
+        1.6048867455863,
+        -1.1438341541554
+      ],
+      "capturedAt": 1777983255400,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "2087561951810797",
+      "lat": 60.167826010023,
+      "lng": 24.954261248462,
+      "heading": 257.54238864326,
+      "rotation": [
+        1.4212536311129,
+        1.6381066965694,
+        -1.1693937193551
+      ],
+      "capturedAt": 1777983256200,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1621802525605072",
+      "lat": 60.167821656012,
+      "lng": 24.954145202067,
+      "heading": 257.81980081582,
+      "rotation": [
+        1.4541428856968,
+        1.63008244636,
+        -1.1708425984102
+      ],
+      "capturedAt": 1777983257720,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1456103472404241",
+      "lat": 60.16781834266,
+      "lng": 24.954031020351,
+      "heading": 260.44972544769,
+      "rotation": [
+        1.4823820780704,
+        1.5684561866203,
+        -1.1650960355408
+      ],
+      "capturedAt": 1777983259240,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "973878238567771",
+      "lat": 60.16781734925,
+      "lng": 24.953916929646,
+      "heading": 263.29861043282,
+      "rotation": [
+        1.5325465317497,
+        1.5690625294951,
+        -1.0912886358197
+      ],
+      "capturedAt": 1777983260760,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1320984976616228",
+      "lat": 60.167814811104,
+      "lng": 24.953800509121,
+      "heading": 259.49696532018,
+      "rotation": [
+        1.4976804676312,
+        1.627737708754,
+        -1.1298779677094
+      ],
+      "capturedAt": 1777983262280,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1250014946911299",
+      "lat": 60.167812707264,
+      "lng": 24.953741617848,
+      "heading": 258.82665270443,
+      "rotation": [
+        1.4980159021127,
+        1.6471813729105,
+        -1.1271989239777
+      ],
+      "capturedAt": 1777983263040,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1400741415407516",
+      "lat": 60.167808462722,
+      "lng": 24.953626095792,
+      "heading": 259.86433057986,
+      "rotation": [
+        1.4346477913705,
+        1.5742986146274,
+        -1.1735118075074
+      ],
+      "capturedAt": 1777983264520,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1865228450825708",
+      "lat": 60.167806699713,
+      "lng": 24.953567283108,
+      "heading": 257.12748941469,
+      "rotation": [
+        1.4259250609997,
+        1.6257227122732,
+        -1.1926871033014
+      ],
+      "capturedAt": 1777983265280,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "979593971290413",
+      "lat": 60.16780322315,
+      "lng": 24.953452799382,
+      "heading": 257.30183834932,
+      "rotation": [
+        1.4592788784,
+        1.6484052472524,
+        -1.1655378698008
+      ],
+      "capturedAt": 1777983266800,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    }
+  ],
+  "looks": [
+    {
+      "id": "455ccf853814",
+      "label": "Snow",
+      "vibe": {
+        "preset": "snow",
+        "prompt": "",
+        "seed": 7,
+        "size": "standard",
+        "sun": {
+          "bearing": 219,
+          "altitude": 41
+        }
+      },
+      "consistency": "warp",
+      "stops": {
+        "984020397915259": {
+          "key": "afdd3ec6bcb79678497030abf63542a8eba229f3",
+          "url": "/panos/984020397915259/looks/afdd3ec6bcb79678497030abf63542a8eba229f3.jpg"
+        },
+        "1524947362563592": {
+          "key": "207c9c66f35a00fb3f58bf268f29e52be701fe5c",
+          "url": "/panos/1524947362563592/looks/207c9c66f35a00fb3f58bf268f29e52be701fe5c.jpg",
+          "warpError": 10.91,
+          "overlap": 0.595
+        },
+        "1097441593455620": {
+          "key": "61f4c743015b001c82f62ea146ffb2c63f67f445",
+          "url": "/panos/1097441593455620/looks/61f4c743015b001c82f62ea146ffb2c63f67f445.jpg",
+          "warpError": 9.99,
+          "overlap": 0.592
+        },
+        "1873157123301745": {
+          "key": "e7ea9c361081e489a865e883e3472d410e5fd4d6",
+          "url": "/panos/1873157123301745/looks/e7ea9c361081e489a865e883e3472d410e5fd4d6.jpg",
+          "warpError": 9.35,
+          "overlap": 0.636
+        },
+        "2063500207608032": {
+          "key": "55d297de6a9c212e4e08f4b240fab59108b60d5d",
+          "url": "/panos/2063500207608032/looks/55d297de6a9c212e4e08f4b240fab59108b60d5d.jpg",
+          "warpError": 9.44,
+          "overlap": 0.582
+        },
+        "979065667837489": {
+          "key": "97505c30d92109d944682ce0beff90baa8b1fc20",
+          "url": "/panos/979065667837489/looks/97505c30d92109d944682ce0beff90baa8b1fc20.jpg",
+          "warpError": 10.74,
+          "overlap": 0.587
+        },
+        "1609477401180634": {
+          "key": "f8476a99abf0cd896226c19d41a46d28c835377d",
+          "url": "/panos/1609477401180634/looks/f8476a99abf0cd896226c19d41a46d28c835377d.jpg",
+          "warpError": 11.02,
+          "overlap": 0.655
+        },
+        "1657815338866363": {
+          "key": "1cf93e917e03af3360598ff58ecb342f0db84e8a",
+          "url": "/panos/1657815338866363/looks/1cf93e917e03af3360598ff58ecb342f0db84e8a.jpg",
+          "warpError": 12.09,
+          "overlap": 0.604
+        },
+        "2036799503594150": {
+          "key": "051f25e8afc74ea4ad28e67f8b6bb6e114ebe097",
+          "url": "/panos/2036799503594150/looks/051f25e8afc74ea4ad28e67f8b6bb6e114ebe097.jpg",
+          "warpError": 12.03,
+          "overlap": 0.586
+        },
+        "981346650946316": {
+          "key": "9871bad3fb43fc1ed5518320a64d82c0275d07be",
+          "url": "/panos/981346650946316/looks/9871bad3fb43fc1ed5518320a64d82c0275d07be.jpg",
+          "warpError": 12.39,
+          "overlap": 0.609
+        },
+        "862770033502438": {
+          "key": "0a841a2396afce3b249dad9fc704dbfd12ba03a1",
+          "url": "/panos/862770033502438/looks/0a841a2396afce3b249dad9fc704dbfd12ba03a1.jpg",
+          "warpError": 13.57,
+          "overlap": 0.593
+        },
+        "2087561951810797": {
+          "key": "525b2ac585b1030a3029cd313150b7ebf35ff647",
+          "url": "/panos/2087561951810797/looks/525b2ac585b1030a3029cd313150b7ebf35ff647.jpg",
+          "warpError": 13.54,
+          "overlap": 0.636
+        },
+        "1621802525605072": {
+          "key": "47ea52ff0ee1d36231c48ba4881e1e6109b11024",
+          "url": "/panos/1621802525605072/looks/47ea52ff0ee1d36231c48ba4881e1e6109b11024.jpg",
+          "warpError": 13.87,
+          "overlap": 0.537
+        },
+        "1456103472404241": {
+          "key": "b621b4418c174133cdf99e74e900cdd6d016522c",
+          "url": "/panos/1456103472404241/looks/b621b4418c174133cdf99e74e900cdd6d016522c.jpg",
+          "warpError": 15.33,
+          "overlap": 0.526
+        },
+        "973878238567771": {
+          "key": "aff6a7514a928a26462eecb4cc48798238eb93c6",
+          "url": "/panos/973878238567771/looks/aff6a7514a928a26462eecb4cc48798238eb93c6.jpg",
+          "warpError": 14.23,
+          "overlap": 0.6
+        },
+        "1320984976616228": {
+          "key": "2b6c900bc326296a742c16efadc46079af81e787",
+          "url": "/panos/1320984976616228/looks/2b6c900bc326296a742c16efadc46079af81e787.jpg",
+          "warpError": 13.63,
+          "overlap": 0.585
+        },
+        "1250014946911299": {
+          "key": "5c2463f5e63842268dfefde3909cab0e95895594",
+          "url": "/panos/1250014946911299/looks/5c2463f5e63842268dfefde3909cab0e95895594.jpg",
+          "warpError": 12.67,
+          "overlap": 0.607
+        },
+        "1400741415407516": {
+          "key": "0c62416e97d17a3700911ab30cdc28684da8b620",
+          "url": "/panos/1400741415407516/looks/0c62416e97d17a3700911ab30cdc28684da8b620.jpg",
+          "warpError": 14.47,
+          "overlap": 0.573
+        },
+        "1865228450825708": {
+          "key": "c6ce678eff5f10bd065a9e13ecfa4e984290c3eb",
+          "url": "/panos/1865228450825708/looks/c6ce678eff5f10bd065a9e13ecfa4e984290c3eb.jpg",
+          "warpError": 12.08,
+          "overlap": 0.649
+        },
+        "979593971290413": {
+          "key": "a33b395114247c1c79b2d2159ad5d244709cc574",
+          "url": "/panos/979593971290413/looks/a33b395114247c1c79b2d2159ad5d244709cc574.jpg",
+          "warpError": 12.08,
+          "overlap": 0.571
+        }
+      },
+      "meanWarpError": 12.29,
+      "createdAt": 1795588009.3062882
+    },
+    {
+      "id": "a0d1724c289e",
+      "label": "Snow",
+      "vibe": {
+        "preset": "snow",
+        "prompt": "",
+        "seed": 7,
+        "size": "preview",
+        "sun": {
+          "bearing": 219,
+          "altitude": 41
+        }
+      },
+      "consistency": "warp+colour",
+      "stops": {
+        "984020397915259": {
+          "key": "55cbc14fbc2583821136e9c36dc0f17013e19387",
+          "url": "/panos/984020397915259/looks/55cbc14fbc2583821136e9c36dc0f17013e19387.jpg"
+        },
+        "1524947362563592": {
+          "key": "2cb95a15e3e889e5c57d8cacc31304074a51e0f0",
+          "url": "/panos/1524947362563592/looks/2cb95a15e3e889e5c57d8cacc31304074a51e0f0.jpg",
+          "warpError": 16.02,
+          "overlap": 0.595
+        },
+        "1097441593455620": {
+          "key": "f35fc3667acd191a315c9ae39e7c8d3b49c7ef83",
+          "url": "/panos/1097441593455620/looks/f35fc3667acd191a315c9ae39e7c8d3b49c7ef83.jpg",
+          "warpError": 14.44,
+          "overlap": 0.592
+        },
+        "1873157123301745": {
+          "key": "f79963db315482a3b568f045fad8294bea9a00d8",
+          "url": "/panos/1873157123301745/looks/f79963db315482a3b568f045fad8294bea9a00d8.jpg",
+          "warpError": 13.86,
+          "overlap": 0.636
+        },
+        "2063500207608032": {
+          "key": "4439502a6dc2408d50fd2d23af0687ad57a43dc8",
+          "url": "/panos/2063500207608032/looks/4439502a6dc2408d50fd2d23af0687ad57a43dc8.jpg",
+          "warpError": 15.02,
+          "overlap": 0.582
+        },
+        "979065667837489": {
+          "key": "bb8bf8c839c0bc73ca2041e72e389674878c5366",
+          "url": "/panos/979065667837489/looks/bb8bf8c839c0bc73ca2041e72e389674878c5366.jpg",
+          "warpError": 14.83,
+          "overlap": 0.587
+        }
+      },
+      "meanWarpError": 14.83,
+      "createdAt": 1795585929.714289
+    },
+    {
+      "id": "4d016592c1f7",
+      "label": "Snow",
+      "vibe": {
+        "preset": "snow",
+        "prompt": "",
+        "seed": 7,
+        "size": "preview",
+        "sun": {
+          "bearing": 219,
+          "altitude": 41
+        }
+      },
+      "consistency": "warp",
+      "stops": {
+        "984020397915259": {
+          "key": "03f2f93cae2e569575d17863a7f2038c270c081d",
+          "url": "/panos/984020397915259/looks/03f2f93cae2e569575d17863a7f2038c270c081d.jpg"
+        },
+        "1524947362563592": {
+          "key": "2aec821c4c0f016edc100c6aa3646deebe940f73",
+          "url": "/panos/1524947362563592/looks/2aec821c4c0f016edc100c6aa3646deebe940f73.jpg",
+          "warpError": 14.57,
+          "overlap": 0.595
+        },
+        "1097441593455620": {
+          "key": "39b2c787d3f158571259f256d58638c59cb19835",
+          "url": "/panos/1097441593455620/looks/39b2c787d3f158571259f256d58638c59cb19835.jpg",
+          "warpError": 13.0,
+          "overlap": 0.592
+        },
+        "1873157123301745": {
+          "key": "d5b20c42dfa6db09debd909f0b838d16319684ad",
+          "url": "/panos/1873157123301745/looks/d5b20c42dfa6db09debd909f0b838d16319684ad.jpg",
+          "warpError": 13.4,
+          "overlap": 0.636
+        },
+        "2063500207608032": {
+          "key": "5ddf9da872378c61d97d40f8412eac30070b8445",
+          "url": "/panos/2063500207608032/looks/5ddf9da872378c61d97d40f8412eac30070b8445.jpg",
+          "warpError": 14.96,
+          "overlap": 0.582
+        },
+        "979065667837489": {
+          "key": "f6fda8603c85b7522032fee3c7503f021eee27ec",
+          "url": "/panos/979065667837489/looks/f6fda8603c85b7522032fee3c7503f021eee27ec.jpg",
+          "warpError": 15.52,
+          "overlap": 0.587
+        }
+      },
+      "meanWarpError": 14.29,
+      "createdAt": 1795585777.555944
+    },
+    {
+      "id": "ca902de0343d",
+      "label": "Snow",
+      "vibe": {
+        "preset": "snow",
+        "prompt": "",
+        "seed": 7,
+        "size": "preview",
+        "sun": {
+          "bearing": 219,
+          "altitude": 41
+        }
+      },
+      "consistency": null,
+      "stops": {
+        "984020397915259": {
+          "key": "59144755229bdca2154cf08084526f685a9a0975",
+          "url": "/panos/984020397915259/looks/59144755229bdca2154cf08084526f685a9a0975.jpg"
+        },
+        "1524947362563592": {
+          "key": "18ddf0e7f34c2ed55ec141724df593667bef69d8",
+          "url": "/panos/1524947362563592/looks/18ddf0e7f34c2ed55ec141724df593667bef69d8.jpg",
+          "warpError": 19.62,
+          "overlap": 0.595
+        },
+        "1097441593455620": {
+          "key": "edde0f67f035a003048ed832e1e4c290e05c6922",
+          "url": "/panos/1097441593455620/looks/edde0f67f035a003048ed832e1e4c290e05c6922.jpg",
+          "warpError": 19.66,
+          "overlap": 0.592
+        },
+        "1873157123301745": {
+          "key": "023a45bde4dc41987be9e07999cc148c54183f92",
+          "url": "/panos/1873157123301745/looks/023a45bde4dc41987be9e07999cc148c54183f92.jpg",
+          "warpError": 17.27,
+          "overlap": 0.636
+        },
+        "2063500207608032": {
+          "key": "e388b231a2de023e70c1726ba6d45cfab889c914",
+          "url": "/panos/2063500207608032/looks/e388b231a2de023e70c1726ba6d45cfab889c914.jpg",
+          "warpError": 18.63,
+          "overlap": 0.582
+        },
+        "979065667837489": {
+          "key": "aea95d19cb6701239ee04f9c2c45db2f1a72526d",
+          "url": "/panos/979065667837489/looks/aea95d19cb6701239ee04f9c2c45db2f1a72526d.jpg",
+          "warpError": 16.35,
+          "overlap": 0.587
+        }
+      },
+      "meanWarpError": 18.31,
+      "createdAt": 1795585627.112747
+    }
+  ]
+}

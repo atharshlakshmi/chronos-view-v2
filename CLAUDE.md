@@ -6,7 +6,7 @@ Read this first, then [HANDOFF.md](HANDOFF.md) (status) and [PLAN.md](PLAN.md) (
 
 ## Hard rules
 
-- **Free only:** Mapillary (CC-BY-SA 4.0), MapLibre + OpenFreeMap, Open-Meteo. No paid APIs, no card-gated services, no Google Maps.
+- **Free only:** Mapillary (CC-BY-SA 4.0), MapLibre + OpenFreeMap, Open-Meteo, Nominatim (≤ 1 req/s, never search-as-you-type), open models from Hugging Face. No paid APIs, no card-gated services, no Google Maps.
 - **Always show attribution** (Mapillary creator + licence, OSM/OpenFreeMap), and keep it in each pano's `meta.json`.
 - **Secrets only in `.env`** (gitignored); keep `.env.example` in sync.
 - **The frontend never blocks on the backend:** backend features fail soft with an explanation.
@@ -21,11 +21,12 @@ frontend/              Vite + TS + three.js (no UI framework)
   src/app.ts           wiring; src/timeTravel.ts: years, compare, alignment
   src/{map,viewer,sources,transitions,depth,weather,ui,backend,core}/
   src/weather/         Open-Meteo, sun, capture-time check
+  src/looks/           Stage 5 looks (params, LooksController); src/tour/: routes, tours, playback
 backend/               Python 3.12 + FastAPI
-  api/                 routes (main.py), jobs.py, cache.py, depth_service.py
-  pipeline/            equirect, depth (later: stylize, relight, segmentation)
-  eval/  scripts/      timing, metrics; precompute_depth
-data/                  gitignored except routes/; panos/<id>/{equirect.jpg, meta.json, depth.png, depth.json, looks/}
+  api/                 routes (main.py), jobs.py, cache.py, depth/looks/tour services, mapillary.py
+  pipeline/            equirect, depth, stylize (SD + ControlNet, relight), consistency (warp), sun
+  eval/  scripts/      timing, metrics; precompute_depth, precompute_route
+data/                  gitignored except routes/*.json; panos/<id>/{equirect.jpg, meta.json, depth.png, depth.json, looks/}
 scripts/               coverage spike (own package.json)
 ```
 
@@ -36,6 +37,7 @@ source .venv/bin/activate && pip install -r backend/requirements.txt
 uvicorn backend.api.main:app --reload --port 8000        # /health /depth /jobs
 pytest                                                   # repo root; fake models
 python -m backend.scripts.precompute_depth --demo-route
+python -m backend.scripts.precompute_route demo --presets snow --size preview --stops 6
 
 cd frontend && npm install && npm run dev                # http://localhost:5173
 npm test && npm run lint && npm run typecheck && npm run build
@@ -72,6 +74,14 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - The warp mode is chosen once per step: `depth` needs depth for both panos, else `proxy`.
   - Pass known depth into `transitionTo({ depth })`. Attaching it afterwards is too late.
   - Keep depth work off the walking path: PNGs decode in a worker (`depth/decodeAsync.ts`), textures preload via `viewer.preloadDepth`, and backend jobs wait for `depth.setWalking(false)` + 1.2 s (they share the GPU).
+- **Looks (Stage 5):**
+  - `pipeline/stylize.py`: SD 1.5 + ControlNet Depth, own denoising loop; `wrap_horizontally` makes every Conv2d wrap left/right (no seam). Keep it on any new model.
+  - `LookParams` is the cache key and the lookup key: the sun is in the pano's **image frame** (`looks/params.ts` `sunInImage`, Python `consistency.sun_in_image`), whole degrees. Change the prompt/preset text → bump `STYLIZE_VERSION`.
+  - Looks live in `data/panos/<id>/looks/` with `index.json`; the frontend finds them by params (dev store first, then backend) and loadPano shows a stored look instead of the photo. Every look `.json` keeps the source pano and attribution.
+- **Tours (Stage 6):**
+  - Routes in `data/routes/<id>.json` (stops with poses + attribution, and a `looks` manifest: stop → look key). The frontend shows tour looks through the manifest (`TourController.resolveLook`), not by recomputing params.
+  - Poses: ENU position + world→camera rotation (`consistency.world_to_cam`, mirror of `panoRotation`). Warp backward through both depth maps; `warp_error` is the consistency metric (log runs to `data/eval/tours.jsonl`).
+  - Tour jobs publish finished stops with `ctx.update()`; scripts pass `save=False` so trying a prefix never rewrites a route.
 - **Backend jobs:**
   - One worker thread; the same key while active returns the same job.
   - Long work reports `ctx.progress()` and checks `ctx.cancelled()`.
@@ -82,8 +92,9 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Never special-case sources or transitions in the viewer.
 - **UI:**
   - The panorama fills the window; everything else floats over it on glass panels (`.glass`). Keep the regions: top bar + capture card top left (`hud--left`), mini-map top right, activity pill bottom left, years bar bottom centre, credits bottom right.
+  - Top bar: logo, Looks, Tour, Export, ⚙ (it must fit on one line at 390 px). The ⚙ menu, Looks and Tour open as cards in the left column (the column scrolls if they don't fit).
   - Keep the screen calm: show at-a-glance facts only; put the rest behind the card's **Details** dropdown (`CapturePanel` sections) or the ⚙ menu (`Toolbar`). New settings go in the menu, not as new top-bar buttons.
-  - Report any work the user waits for (> 250 ms: loads, depth, weather, alignment, later stylisation jobs) with `activity.set(id, label, progress?)` / `end(id)` or `activity.track(id, label, promise)`. Use unique ids per run so an aborted run only clears its own entry.
+  - Report any work the user waits for (> 250 ms: loads, depth, weather, alignment, looks, tours) with `activity.set(id, label, progress?)` / `end(id)` or `activity.track(id, label, promise)`. Use unique ids per run so an aborted run only clears its own entry.
   - Panels in the left column stack and never overlap; they share the column width. Corners stay small (`--radius` 8px, `--radius-sm` 5px; no pills).
   - Colours and sizes come from the CSS variables in `style.css` (amber `--accent` = the sun and active state, violet `--compare` = the compared year, green only for map coverage). Icons are inline SVGs in `ui/icons.ts`.
   - Credits stay visible at every size (CC-BY-SA). Check new UI at 1440×860 and 390×800, and that walking still holds 60 fps.

@@ -10,9 +10,10 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 1 Foundation | approved | `stage-1` |
 | 2 Time travel | approved | `stage-2` |
 | 4 Backend + depth + walking (done before 3) | approved | `stage-4` |
-| 3 Weather + sun | **done, awaiting approval** | – |
-| 5 Vibes (ML relighting) | next | – |
-| 6–9 | not started | – |
+| 3 Weather + sun | approved | `stage-3` |
+| 5 Looks (ML relighting and styles) | **done, awaiting approval** | – |
+| 6 Tours and consistency | **done, awaiting approval** | – |
+| 7–9 | not started | – |
 
 Tags are local only (not pushed). City: **Helsinki Market Square**; start location in `.env.example`.
 
@@ -25,29 +26,40 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 - **Time travel (Stage 2):** a "Years here" timeline, year switching that keeps the view direction, and Compare (blend or wipe) with automatic yaw alignment and a manual nudge.
 - **Depth (Stage 4):** `DepthProvider` loads depth from disk → backend cache → a backend job, for the current pano and its neighbours. Also a **Depth view** toggle (`V`) and a depth status line.
 - **Weather and sun (Stage 3):** the capture card (top left; **Details** for the full list) shows Open-Meteo weather and the sun at the capture hour, in local time, with a sun marker in the viewer. A per-sequence **capture-time check** compares the sun in the photo with the two readings of the timestamp; the user can override it, and Export saves it as `timeCorrection` in `meta.json`. No backend needed.
-- **UI (11-24 redesign):** full-window panorama with glass overlays: top bar + capture card (top left), expandable mini-map (top right, `M`), activity pill (bottom left) for anything loading or computing, years bar (bottom centre), credits (bottom right).
-- **Backend:** FastAPI with a single-worker job queue, `/depth`, `/jobs`, timings in `data/eval/timings.jsonl`, and `scripts/precompute_depth.py`. Depth is already computed for all 20 demo stops on the owner's Mac (gitignored).
-- **Tests:** 106 Vitest, 22 pytest (fake models).
+- **UI (11-24 redesign):** full-window panorama with glass overlays: top bar (Looks, Tour, Export, ⚙) + capture card (top left), expandable mini-map (top right, `M`), activity pill (bottom left) for anything loading or computing, years bar (bottom centre), credits (bottom right). Depth view moved into ⚙ (still `V`).
+- **Looks (Stage 5):** the Looks card (wand, `L`): 10 presets or a prompt, light (as photographed / sun at capture time / chosen sun), quality (Standard 1536×768 ~65 s, Quick 1024×512 ~26 s). SD 1.5 + ControlNet Depth on the whole equirect with wrap-around convolutions (no seam); sun relighting via a depth-normal shading map in the init image. Photo/Look toggle (`B`). Looks are cached in `data/panos/<id>/looks/` and found again by their params, also offline and while walking.
+- **Tours (Stage 6):** the Tour card (route icon, `T`): Nominatim place search; routes by **Follow street** or **Record my walk** (≤ 25 stops, saved in `data/routes/`); **Make … for all stops** runs one backend job in walking order (stops usable as they finish; amber on the map); consistency by warp-and-refine (previous stop's look warped through depth + SfM poses, refined by differential img2img) with optional LAB colour lock; Prev/Play/Next. The demo route (`data/routes/demo.json`) has Snow (smooth, 1536×768) precomputed for all 20 stops (mean warp error 12.3), plus Quick test looks for the first 6 stops in all three layers. Walking the route with looks holds 60 fps (one 33 ms frame over 4 steps).
+- **Backend:** FastAPI with a single-worker job queue: `/depth`, `/looks`, `/routes`, `/tours`, `/jobs`; timings in `data/eval/timings.jsonl`, tour warp errors in `data/eval/tours.jsonl`; `scripts/precompute_depth.py` and `scripts/precompute_route.py`. Depth for all 20 demo stops and the demo looks are on the owner's Mac (gitignored; `demo.json` is tracked).
+- **Tests:** 117 Vitest, 41 pytest (fake models).
 
-## How to test (Stage 3)
+## How to test (Stages 5 and 6)
 
-Setup: `cd frontend && npm run dev`, then open http://localhost:5173 (no backend needed). The default spot is Market Square, with 7 years.
+Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6 GB of weights once) and `cd frontend && npm run dev`, then open http://localhost:5173.
 
-1. **Capture card (top left):** shows the date, local time and weather (2026: "Tue 5 May 2026 · 15:14 · Mainly clear, 11 °C"). **Details** adds the UTC offset, the sun's height and direction, sunrise/sunset, cloud, precipitation and wind. The Open-Meteo credit is in Details and the footer.
-2. **Sun marker:** turn towards the sun's bearing (shown in the panel) and look up to its height. The yellow ring sits on the visible sun in 2019, 2024, 2025 and 2026.
-3. **Capture-time check:** stand still for about 2 s on each year. 2019 and 2023 say the camera stored local time and correct by −3 h (the weather and sun update); 2024–2026 say the recorded time matches; 2017 (overcast) and 2021 (hazy) say the photos can't tell. Change **Details → Capture time** by hand: the marker moves, and the choice is remembered for that sequence after a reload.
-4. **Sun marker toggle:** untick **Show the sun in the view**: the ring disappears; the choice survives a reload. Below the horizon the ring is dashed.
-5. **Walking:** the panel updates on every step and walking stays smooth.
-6. **Offline weather:** block `open-meteo.com` (DevTools → Network → block request domain): the panel says "Weather unavailable", the local time is marked "approx.", the sun marker still works.
-7. **Export:** export a pano whose time was corrected; `data/panos/<id>/meta.json` has `"timeCorrection": {"hours": -3, ...}`.
-8. **Earlier stages still work:** walking (depth warp), years, compare and wipe, depth view (`V`), Local source.
-9. **UI:** the panorama fills the window; the mini-map (top right) expands and shrinks with its button or `M`; ⚙ opens Imagery, Walking, backend status and keys as a card under the bar, never over the capture card (Esc or a click outside closes); clicking a new street shows the activity pill (bottom left) with "Loading panorama", then "Computing depth NN%"; at 390 px wide everything still fits and the credits stay visible.
-10. **Checks:** `npm test`, `npm run lint`, `npm run build`, `pytest`.
+**Stage 5: looks**
+1. **Make a look:** wand (or `L`) → **Snow**. The activity pill shows "Styling: Snow · step N/15 · ~N s"; after about a minute the panorama turns snowy with the same buildings. Keep dragging meanwhile: the view stays smooth.
+2. **No seam:** turn all the way round; there is no line behind you.
+3. **Before/after:** **Photo / Look** or `B` flips between them.
+4. **Quick:** Quality → Quick, pick **Watercolour**: done in about 30 s.
+5. **Sun:** Light → **Choose the sun**, Sunlight preset, direction 90° then 270°: opposite facades are lit, and the lit side matches where the sun ring would be. **Sun at capture time** uses the weather card's sun.
+6. **Prompt:** type "a street on Mars" + Enter.
+7. **Cache:** walk away and back, or reload: the look appears at once without a new job.
+8. **Offline:** stop the backend: stored looks still show; for a spot without one the card says to start the backend.
+
+**Stage 6: tours**
+9. **Demo route:** route icon (or `T`) → Route → **Helsinki Market Square (demo)**. It goes to stop 1 and draws the route (amber = has a look). Look → **Snow · smooth**. **Next**, **Prev** and **Play** walk it, each stop snowy. Works with the backend stopped.
+10. **Search:** type "Senate Square, Helsinki" + Enter, click the result: the map expands and flies there, and a panorama nearby loads.
+11. **Build a route:** face along a street, **Follow street**: a route of up to 12 stops appears on the map. Or **Record my walk**, walk a few steps, **Stop recording**.
+12. **Generate:** pick a look in the Looks card (e.g. Autumn, Quick), then **Make Autumn for all stops** (Consistency: Smooth). Stops turn amber as they finish (~30 s each at Quick); walk to finished stops meanwhile. **Cancel** stops the job; running it again resumes.
+13. **Flicker:** generate the same route with Consistency → **Independent** and compare walking both; the Look list shows each one's warp error (lower is steadier).
+14. **Precompute:** `python -m backend.scripts.precompute_route demo --presets autumn --size preview --stops 4` finishes and prints the mean warp error.
+15. **Earlier stages still work:** walking, years and compare, weather card, depth view (⚙ or `V`), Export, Local source.
+16. **Checks:** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `pytest`.
 
 ## Known issues
 
 **Data**
-- `captured_at` is often local time labelled as UTC (+1–3 h in Helsinki). Stage 3 needs a per-pano correction saved in `meta.json` (see SPIKE_RESULTS.md).
+- `captured_at` is often local time labelled as UTC (+1–3 h in Helsinki). Stage 3 corrects it per sequence when the sun is visible (see Weather and sun below).
 - Vector-tile IDs above 2^53 are corrupted; only Graph API IDs are fetched.
 - Graph API latency grows with result count (about 1 s for 17 m, 7 s for 120 m), so queries stay small.
 - The demo route's 2026 sequence is bike-mounted (cyclist in the nadir); Stage 6 can swap in another year.
@@ -70,6 +82,15 @@ Setup: `cd frontend && npm run dev`, then open http://localhost:5173 (no backend
 - Depth scale for *walking* is still the 2.2 m ground calibration. The bike-mounted captures are tilted ~23°, which the backend doesn't level yet (calibration off by ~1.1×).
 - Yaw corrections last only for the session and aren't saved to `meta.json`.
 - "Nearby" arrows can cross into another capture year when no same-era pano is in that direction.
+
+**Looks and tours**
+- A look takes ~65 s (Standard) and occupies the single backend worker: depth jobs for new panos wait behind it, and a 20-stop tour holds the queue for ~20 min.
+- Small objects (signs, cars, people) can still change between stops; the camera rig in the nadir is repainted too. No pole pass (plan) yet.
+- Relighting is a shading composite + diffusion (no cast shadows); strong relights need strength ≥ 0.4, which also changes texture.
+- Tours use per-pano depth and SfM positions (no fused route geometry, no IP-Adapter); colour lock measured no gain over warp-and-refine on 6 stops.
+- Tour images come from `data/panos/<id>/equirect.jpg`, else Mapillary's 2048 px thumbnail fetched by the backend with the `.env` token.
+- Nominatim allows ≤ 1 request/s and no search-as-you-type: the app searches on Enter only.
+- A tour's "sun at capture time" is the first stop's (one sun for the whole route).
 
 **UI and tooling**
 - The timeline can cover a nav arrow when looking down; arrows are hidden when their ground point is off screen. ↑/↓ still walk.
@@ -114,8 +135,18 @@ Setup: `cd frontend && npm run dev`, then open http://localhost:5173 (no backend
 | 11-24 | UI redesign: panorama fills the window; mini-map in the top-right corner; details behind a dropdown, settings behind a menu; one activity pill for all background work; dark glass with an amber accent | Owner asked for a cleaner, less crowded UI that keeps a small map in view and shows running processes |
 | 11-24 | Cheap weather effects (fog, rain, snow, grading, sky) and the Creative tab removed; the sun marker kept as an HTML overlay | Owner's decision: only the capture-time data is wanted; Stage 5 handles changing the look |
 | 11-22 | `/looks` deferred to Stage 5; browser depth and the Colab notebook skipped | Depth on disk already covers the offline demo |
+| 11-24 | Stage 3 approved (`stage-3`); owner asked for Stages 5 and 6 together | Owner's request |
+| 11-24 | Looks: SD 1.5 fp16 + ControlNet Depth v1.1 with our own denoising loop (DPM-Solver++, 25 steps × strength), every Conv2d wrapped horizontally; 1536×768 default | 65 s on the M3 Pro, seamless; the loop gives per-step progress/cancel and the differential img2img Stage 6 needs |
+| 11-24 | Relighting = depth-normal shading composited into the init image (the plan's fallback) instead of IC-Light | IC-Light needs another base model and is tuned for portraits; the composite gives opposite shading for opposite suns |
+| 11-24 | Look params carry the sun in the pano's image frame; looks found again by exact params via `looks/index.json` | Backend needs no orientation; offline lookup without uploading images |
+| 11-24 | Tours: one job per route × vibe × layer, stops in walking order, partial results published; route manifest in `data/routes/<id>.json` maps stops to look keys | Walk while it runs; frontend finds tour looks without recomputing params |
+| 11-24 | Consistency: backward warp through both depth maps + SfM poses, differential img2img (covered 0.38, new areas at preset strength); default *Smooth* = warp only | Warp error 18.3 → 14.3 on 6 stops; colour lock 14.8 (no gain), kept optional |
+| 11-24 | Skipped: IP-Adapter, fused route geometry, map waypoint clicks, pole pass | Scope; per-pano depth is the plan's fallback and already beats the baseline |
+| 11-24 | Depth view moved from the top bar into ⚙ (still `V`) | Top bar got Looks and Tour; it must fit on one line |
+| 11-24 | Dev store sends file contents raw (it JSON-encoded Buffers, which broke `depth.json`/`index.json` reads) | Bug found while testing offline looks |
 
 ## Next steps
 
-1. Owner approves Stage 3, then tag `stage-3`. Push `main` and the tags when wanted.
-2. Stage 5 (vibes: ML relighting and stylization) uses the Stage 3 sun direction (`weather/sun.ts`) and adds its own prompt box.
+1. Owner tests and approves Stages 5 and 6, then tag `stage-5` and `stage-6`. Push `main` and the tags when wanted.
+2. Optional precompute for the demo: `python -m backend.scripts.precompute_route demo --presets all --shard 1/2` on one Mac and `--shard 2/2` on the other (~20 min per preset), then copy `data/panos/*/looks/` and `data/routes/demo.json` across (merge the `looks` lists).
+3. Stage 7 (change highlighting) can reuse `pipeline/consistency.py`'s warp to compare years.
