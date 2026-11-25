@@ -118,11 +118,22 @@ class DepthService:
             return self._models
 
     def _run(self, ctx: JobContext, pano_id: str, rgb: np.ndarray, image_sha1: str) -> dict[str, Any]:
+        return self.compute(ctx, pano_id, rgb, image_sha1)
+
+    def compute(
+        self,
+        ctx: JobContext,
+        pano_id: str,
+        rgb: np.ndarray,
+        image_sha1: str,
+        progress: Callable[[float, str], None] | None = None,
+    ) -> dict[str, Any]:
+        """Compute and store depth now, inside an already running job (e.g. a look)."""
         predict, sky = self._models_ready(ctx)
         try:
             with timed("depth.pano", self.timings, panoId=pano_id) as t:
                 result = compute_pano_depth(
-                    rgb, predict, sky, progress=ctx.progress, cancelled=ctx.cancelled
+                    rgb, predict, sky, progress=progress or ctx.progress, cancelled=ctx.cancelled
                 )
         except Cancelled as err:
             raise JobCancelled() from err

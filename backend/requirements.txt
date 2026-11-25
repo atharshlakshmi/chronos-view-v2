@@ -10,6 +10,8 @@ python-multipart>=0.0.12  # FastAPI form uploads
 transformers>=4.45  # Depth Anything V2, SegFormer
 opencv-python-headless>=4.10
 safetensors>=0.4
+diffusers>=0.32  # Stable Diffusion 1.5 + ControlNet (looks)
+accelerate>=1.0
 certifi>=2024.0  # CA bundle; python.org macOS builds ship without one
 # dev
 pytest>=8.3

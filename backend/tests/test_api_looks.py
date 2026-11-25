@@ -1,0 +1,125 @@
+"""Look routes and service with fake models (no weights, no GPU)."""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Sequence
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.api.config import Settings
+from backend.api.main import create_app
+
+
+class FlatModel:
+    max_depth = 80.0
+
+    def __call__(self, images: Sequence[np.ndarray]) -> list[np.ndarray]:
+        return [np.full(i.shape[:2], 10.0, np.float32) for i in images]
+
+
+class FakeStylizer:
+    """Inverts the init image; records calls; optionally blocks until released."""
+
+    model_id = "fake"
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+        self.gate: threading.Event | None = None
+
+    def __call__(self, init_rgb, control_rgb, *, progress, cancelled, **kw):  # noqa: ANN001, ANN003, ANN204
+        self.calls.append({"shape": init_rgb.shape, "control": control_rgb.shape, **kw})
+        for i in range(4):
+            if self.gate is not None:
+                self.gate.wait(5)
+            if cancelled():
+                from backend.pipeline.stylize import Cancelled
+
+                raise Cancelled()
+            progress((i + 1) / 5, f"step {i + 1}/4")
+        return 255 - init_rgb
+
+
+def _jpeg(w: int = 512, h: int = 256) -> bytes:
+    img = np.random.default_rng(0).integers(0, 255, (h, w, 3), dtype=np.uint8)
+    return cv2.imencode(".jpg", img)[1].tobytes()
+
+
+@pytest.fixture()
+def env(tmp_path: Path):  # noqa: ANN201
+    settings = Settings(data_dir=tmp_path, device_pref="cpu", cors_origins=["http://localhost:5173"])
+    fake = FakeStylizer()
+    loads: list[int] = []
+
+    def load_stylizer():  # noqa: ANN202
+        loads.append(1)
+        return fake
+
+    app = create_app(settings, load_models=lambda: (FlatModel(), None), load_stylizer=load_stylizer)
+    return TestClient(app), app, tmp_path, fake, loads
+
+
+def _post(client, params: dict, image: bool = True, pano: str = "abc123"):  # noqa: ANN001, ANN202
+    files = {"image": ("e.jpg", _jpeg(), "image/jpeg")} if image else None
+    return client.post("/looks", data={"panoId": pano, "params": json.dumps(params)}, files=files)
+
+
+def test_look_job_computes_depth_then_caches(env) -> None:  # noqa: ANN001
+    client, app, data, fake, loads = env
+    params = {"preset": "snow", "size": "preview"}
+    res = _post(client, params)
+    assert res.status_code == 202
+    job = app.state.jobs.wait(res.json()["job"]["id"], 30).to_dict()
+    assert job["status"] == "done", job
+    look = job["result"]
+    assert look["url"].startswith("/panos/abc123/looks/") and look["params"]["preset"] == "snow"
+    assert (data / "panos/abc123/depth.png").exists()  # depth was made first, in the same job
+    assert fake.calls[0]["shape"] == (512, 1024, 3) and "snow" in fake.calls[0]["prompt"]
+
+    img = client.get(look["url"])
+    assert img.status_code == 200 and img.headers["content-type"] == "image/jpeg"
+    listed = client.get("/looks/abc123").json()["looks"]
+    assert [i["key"] for i in listed] == [look["key"]]
+    index = json.loads((data / "panos/abc123/looks/index.json").read_text())
+    assert index["looks"][0]["key"] == look["key"]
+
+    # Same params again: instant, no upload needed, model called once.
+    again = _post(client, params, image=False)
+    assert again.status_code == 200 and again.json()["look"]["key"] == look["key"]
+    assert len(fake.calls) == 1 and loads == [1]
+
+
+def test_sun_changes_the_init_image(env) -> None:  # noqa: ANN001
+    client, app, *_ = env
+    keys = set()
+    for az in (90, -90):
+        res = _post(client, {"preset": "sunlight", "size": "preview", "sun": {"azimuth": az, "elevation": 30}})
+        keys.add(app.state.jobs.wait(res.json()["job"]["id"], 30).result["key"])
+    assert len(keys) == 2
+
+
+def test_bad_requests(env) -> None:  # noqa: ANN001
+    client, *_ = env
+    assert _post(client, {"preset": "nope"}).status_code == 422
+    assert _post(client, {"preset": "snow"}, image=False).status_code == 404  # nothing stored
+    assert _post(client, {"preset": "snow"}, pano="../x").status_code == 400
+    assert client.get("/panos/abc123/looks/..%2Fmeta.jpg").status_code in (400, 404)
+    presets = client.get("/looks/presets").json()
+    assert {"snow", "sunlight", "watercolour"} <= {p["id"] for p in presets}
+    assert client.get("/health").json()["features"]["looks"] is True
+
+
+def test_cancel_a_running_look(env) -> None:  # noqa: ANN001
+    client, app, data, fake, _ = env
+    fake.gate = threading.Event()
+    res = _post(client, {"prompt": "a street on Mars", "size": "preview"})
+    job_id = res.json()["job"]["id"]
+    client.post(f"/jobs/{job_id}/cancel")
+    fake.gate.set()
+    assert app.state.jobs.wait(job_id, 30).status == "cancelled"
+    assert client.get("/looks/abc123").json()["looks"] == []

@@ -22,6 +22,8 @@ class Settings:
     cors_origins: list[str]
     depth_model: str = "depth-anything/Depth-Anything-V2-Metric-Outdoor-Base-hf"
     sky_model: str = "nvidia/segformer-b2-finetuned-ade-512-512"
+    style_model: str = "stable-diffusion-v1-5/stable-diffusion-v1-5"
+    style_controlnet: str = "lllyasviel/control_v11f1p_sd15_depth"
 
 
 def load_settings() -> Settings:
@@ -35,4 +37,6 @@ def load_settings() -> Settings:
         cors_origins=[o.strip() for o in origins.split(",") if o.strip()],
         depth_model=os.getenv("CHRONOS_DEPTH_MODEL") or Settings.depth_model,
         sky_model=os.getenv("CHRONOS_SKY_MODEL") or Settings.sky_model,
+        style_model=os.getenv("CHRONOS_STYLE_MODEL") or Settings.style_model,
+        style_controlnet=os.getenv("CHRONOS_STYLE_CONTROLNET") or Settings.style_controlnet,
     )

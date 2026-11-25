@@ -7,6 +7,11 @@ Routes
                                    202 {status, job} (poll /jobs/{id})
   GET  /depth/{panoId}             cached depth info (404 if none)
   GET  /panos/{panoId}/depth.png   16-bit depth PNG (centimetres); ?optional=1 -> 204 if none
+  GET  /looks/presets              preset ids and labels
+  POST /looks                      form: panoId, params (JSON), image?, force?
+                                   200 {status: "done", look} when cached, else 202 {status, job}
+  GET  /looks/{panoId}             looks made for this pano (current model)
+  GET  /panos/{panoId}/looks/{key}.jpg   a look image
   GET  /jobs                       recent jobs
   GET  /jobs/{id}                  status + progress
   GET  /jobs/{id}/result           result once done (409 before)
@@ -18,6 +23,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Annotated, Any
 
+import json
+
 import torch
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,9 +34,11 @@ from backend.api.cache import valid_pano_id
 from backend.api.config import Settings, load_settings
 from backend.api.depth_service import BadImage, DepthService, Models
 from backend.api.jobs import Job, JobQueue
+from backend.api.looks_service import LooksService
 from backend.eval.timing import TimingSink
 from backend.pipeline.depth import DEPTH_PIPELINE_VERSION
 from backend.pipeline.device import available_devices, select_device
+from backend.pipeline.stylize import BadParams, LookParams, Stylizer
 
 MAX_UPLOAD = 60 * 1024 * 1024
 
@@ -43,8 +52,19 @@ def _hf_models(settings: Settings, device: torch.device) -> Callable[[], Models]
     return load
 
 
+def _hf_stylizer(settings: Settings, device: torch.device) -> Callable[[], Stylizer]:
+    def load() -> Stylizer:
+        from backend.pipeline.stylize import DiffusersStylizer
+
+        return DiffusersStylizer(device, settings.style_model, settings.style_controlnet)
+
+    return load
+
+
 def create_app(
-    settings: Settings | None = None, load_models: Callable[[], Models] | None = None
+    settings: Settings | None = None,
+    load_models: Callable[[], Models] | None = None,
+    load_stylizer: Callable[[], Stylizer] | None = None,
 ) -> FastAPI:
     settings = settings or load_settings()
     device = select_device(settings.device_pref)
@@ -58,7 +78,16 @@ def create_app(
         TimingSink(settings.data_dir / "eval" / "timings.jsonl", device.type),
     )
 
-    app = FastAPI(title="Chronos-View backend", version="0.4.0")
+    looks = LooksService(
+        settings.data_dir,
+        jobs,
+        depth,
+        load_stylizer or _hf_stylizer(settings, device),
+        f"{settings.style_model}|{settings.style_controlnet}",
+        depth.timings,
+    )
+
+    app = FastAPI(title="Chronos-View backend", version="0.5.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -67,6 +96,7 @@ def create_app(
     )
     app.state.jobs = jobs
     app.state.depth = depth
+    app.state.looks = looks
 
     def check_id(pano_id: str) -> str:
         if not valid_pano_id(pano_id):
@@ -87,11 +117,13 @@ def create_app(
             "preferred_device": settings.device_pref,
             "available_devices": available_devices(),
             "torch": torch.__version__,
-            "features": {"depth": True},
+            "features": {"depth": True, "looks": True},
             "models": {
                 "depth": settings.depth_model,
                 "sky": settings.sky_model,
+                "style": f"{settings.style_model}+{settings.style_controlnet}",
                 "loaded": depth.models_loaded,
+                "styleLoaded": looks.model_loaded,
             },
             "jobs": jobs.counts(),
         }
@@ -133,6 +165,51 @@ def create_app(
                 return Response(status_code=204)
             raise HTTPException(404, "No depth for this pano yet")
         return FileResponse(png, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/looks/presets")
+    def look_presets() -> list[dict[str, Any]]:
+        return looks.presets()
+
+    @app.post("/looks")
+    async def request_look(
+        pano_id: Annotated[str, Form(alias="panoId")],
+        params: Annotated[str, Form()],
+        image: Annotated[UploadFile | None, File()] = None,
+        force: Annotated[bool, Form()] = False,
+    ) -> JSONResponse:
+        check_id(pano_id)
+        try:
+            look_params = LookParams.from_dict(json.loads(params))
+        except (BadParams, json.JSONDecodeError) as err:
+            raise HTTPException(422, f"Bad params: {err}") from err
+        data = None
+        if image is not None:
+            data = await image.read(MAX_UPLOAD + 1)
+            if len(data) > MAX_UPLOAD:
+                raise HTTPException(413, "Image too large")
+        try:
+            job, info = looks.request(pano_id, data, look_params, force=force)
+        except BadImage as err:
+            raise HTTPException(422, str(err)) from err
+        except FileNotFoundError as err:
+            raise HTTPException(404, str(err)) from err
+        if job is None:
+            return JSONResponse({"status": "done", "look": info})
+        return JSONResponse({"status": job.status, "job": job.to_dict()}, status_code=202)
+
+    @app.get("/looks/{pano_id}")
+    def list_looks(pano_id: str) -> dict[str, Any]:
+        return {"panoId": pano_id, "looks": looks.list(check_id(pano_id))}
+
+    @app.get("/panos/{pano_id}/looks/{key}.jpg")
+    def look_image(pano_id: str, key: str) -> FileResponse:
+        try:
+            path = looks.path(check_id(pano_id), key)
+        except ValueError as err:
+            raise HTTPException(400, str(err)) from err
+        if not path.exists():
+            raise HTTPException(404, "No such look")
+        return FileResponse(path, media_type="image/jpeg")
 
     @app.get("/jobs")
     def list_jobs() -> list[dict[str, Any]]:
