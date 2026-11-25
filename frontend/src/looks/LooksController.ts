@@ -74,6 +74,8 @@ export class LooksController {
   private shown: { panoId: string; key: string | null } | null = null;
   private seq = 0;
   private readonly fetchImpl: typeof fetch;
+  /** Tours: a look chosen per stop from the route's manifest (undefined = not a tour stop). */
+  private resolver: ((meta: PanoMetadata) => LookInfo | null | undefined) | null = null;
 
   constructor(
     private readonly d: LooksDeps,
@@ -85,6 +87,15 @@ export class LooksController {
 
   get active(): boolean {
     return hasLook(this.vibe);
+  }
+
+  setResolver(fn: ((meta: PanoMetadata) => LookInfo | null | undefined) | null): void {
+    this.resolver = fn;
+  }
+
+  /** Something changed outside (e.g. a tour finished a stop): re-show the current pano. */
+  update(): void {
+    void this.refresh(false);
   }
 
   setOnline(online: boolean): void {
@@ -106,6 +117,8 @@ export class LooksController {
   /** Stored look for this pano and the current vibe, or null. Never throws. */
   async lookFor(meta: PanoMetadata, signal?: AbortSignal): Promise<LookInfo | null> {
     if (!this.active) return null;
+    const fromTour = this.resolver?.(meta);
+    if (fromTour) return fromTour;
     const params = this.paramsFor(meta);
     const listing = await this.listing(meta.panoId, signal);
     let hit = listing ? findLook(listing.looks, params) : null;
@@ -368,7 +381,7 @@ export class LooksController {
       }
     }
     const listing = this.lists.get(meta.panoId);
-    if (listing && findLook(listing.looks, params)) {
+    if (this.resolver?.(meta) || (listing && findLook(listing.looks, params))) {
       return { kind: 'ready', label, showing: this.isShowingLook(meta.panoId) };
     }
     return {

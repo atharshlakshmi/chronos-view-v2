@@ -34,6 +34,9 @@ import { WeatherController } from './weather/WeatherController';
 import { WeatherPanel } from './ui/weatherPanel';
 import { LooksController } from './looks/LooksController';
 import { LooksPanel } from './ui/looksPanel';
+import { PlaceSearch } from './map/search';
+import { TourController } from './tour/TourController';
+import { TourPanel } from './ui/tourPanel';
 
 interface AppState {
   source: SourceName;
@@ -152,7 +155,7 @@ export async function startApp(): Promise<void> {
   const card = new CapturePanel(el<HTMLElement>('#capture-slot'));
   const info = new InfoPanel(card);
   const activity = new Activity(appRoot);
-  new MiniMap(mapPane);
+  const miniMap = new MiniMap(mapPane);
   renderAttribution(footer, null);
 
   const map = new MapView(mapPane, {
@@ -174,7 +177,11 @@ export async function startApp(): Promise<void> {
       },
       onDepthView: (on) => setDepthView(on),
       onLooks: (open) => looksPanel.setOpen(open),
-      onMenuOpen: () => setLooksOpen(false),
+      onTour: (open) => tourPanel.setOpen(open),
+      onMenuOpen: () => {
+        setLooksOpen(false);
+        setTourOpen(false);
+      },
     },
     WALK_OPTIONS,
   );
@@ -189,11 +196,18 @@ export async function startApp(): Promise<void> {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'v') setDepthView(!debugDepthOn);
     else if (e.key === 'l') setLooksOpen(!looksPanel.open);
-    else if (e.key === 'b' && looks.active) looks.setShowLook(!looks.showLook);
+    else if (e.key === 't') {
+      e.preventDefault(); // don't type the "t" into the search box it focuses
+      setTourOpen(!tourPanel.open);
+    } else if (e.key === 'b' && looks.active) looks.setShowLook(!looks.showLook);
   });
   function setLooksOpen(open: boolean): void {
     looksPanel.setOpen(open);
     toolbar.setLooksOpen(open);
+  }
+  function setTourOpen(open: boolean): void {
+    tourPanel.setOpen(open);
+    toolbar.setTourOpen(open);
   }
 
   // ---------- depth (Stage 4; fails soft) ----------
@@ -304,7 +318,10 @@ export async function startApp(): Promise<void> {
 
   // ---------- looks (Stage 5; stored looks work offline, new ones need the backend) ----------
   const looksPanel = new LooksPanel(el<HTMLElement>('.menu__panel'), {
-    onVibe: (v, generate) => looks.setVibe(v, generate),
+    onVibe: (v, generate) => {
+      looks.setVibe(v, generate);
+      tour.vibeChanged();
+    },
     onShowLook: (on) => looks.setShowLook(on),
     onGenerate: () => void looks.generate(),
     onCancel: () => looks.cancel(),
@@ -336,9 +353,51 @@ export async function startApp(): Promise<void> {
   );
   looks.render();
 
+  // ---------- tours (Stage 6): place search, routes, a look for every stop ----------
+  const places = new PlaceSearch();
+  const tourPanel = new TourPanel(looksPanel.el, {
+    onSearch: (q) => places.search(q),
+    onPlace: (p) => {
+      map.flyTo(p, 17);
+      miniMap.set(true);
+      void loadNear(p, 120);
+    },
+    onOpenRoute: (id) => void tour.open(id),
+    onRecord: (on) => (on ? tour.startRecording() : void tour.stopRecording()),
+    onFollow: () => void tour.followAhead(12, viewer.getView().yaw),
+    onClear: () => tour.clear(),
+    onUseLook: (id) => tour.useLook(id),
+    onGenerate: (c) => void tour.generate(c),
+    onCancel: () => tour.cancel(),
+    onStep: (dir) => void tour.step(dir),
+    onPlay: () => tour.togglePlay(),
+  });
+  const tour = new TourController(
+    {
+      backend: () => (backendOnline ? backend : null),
+      source: () => sources[store.get().source],
+      current: () => store.get().current,
+      goTo: (panoId, walk) =>
+        loadPano(sources[store.get().source], panoId, walk ? { kind: 'walk' } : {}),
+      map,
+      vibe: () => looks.vibe,
+      setVibe: (v) => {
+        looks.setVibe(v, false);
+        tour.vibeChanged();
+      },
+      captureSun: (meta) => weather.sunFor(meta),
+      looksChanged: () => looks.update(),
+      activity,
+      onError: (err) => handleError(err),
+    },
+    tourPanel,
+  );
+  looks.setResolver((meta) => tour.resolveLook(meta));
+  void tour.refreshRoutes();
+
   // Dev-only handle for debugging and browser-driven checks (absent from production builds).
   if (import.meta.env.DEV)
-    Object.assign(window, { __chronos: { viewer, timeTravel, depth, weather, looks } });
+    Object.assign(window, { __chronos: { viewer, timeTravel, depth, weather, looks, tour } });
 
   // ---------- URL hash (reload restores the pano and view) ----------
   let hashTimer = 0;
@@ -499,6 +558,7 @@ export async function startApp(): Promise<void> {
           setStepping(false);
           prefetchDepth(source, links);
           void timeTravel.onArrive({ ...meta, links }, opts.kind === 'year' ? 'year' : 'other');
+          tour.onArrive(meta);
           continuePendingStep();
         })
         .catch((err: unknown) => {
@@ -639,6 +699,7 @@ export async function startApp(): Promise<void> {
       const h = await backend.health();
       toolbar.setBackend(true, h.device);
       looks.setOnline(h.features?.looks === true);
+      tour.setOnline(h.features?.tours === true);
       if (!backendOnline) {
         backendOnline = true;
         // Back online: retry depth for where we are.
@@ -654,6 +715,7 @@ export async function startApp(): Promise<void> {
       toolbar.setBackend(false, '');
       backendOnline = false;
       looks.setOnline(false);
+      tour.setOnline(false);
       return false;
     }
   }

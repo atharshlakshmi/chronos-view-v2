@@ -5,7 +5,7 @@ export interface Health {
   status: 'ok';
   device: string;
   torch: string | null;
-  features?: { depth?: boolean; looks?: boolean };
+  features?: { depth?: boolean; looks?: boolean; tours?: boolean };
 }
 
 export type JobState = 'queued' | 'running' | 'done' | 'error' | 'cancelled';
@@ -57,6 +57,52 @@ export interface LookInfo {
   params: LookParams;
   label: string;
   seconds?: number;
+}
+
+/** A stop of a saved route (data/routes/<id>.json); mirrors backend/api/tour_service.py. */
+export interface TourStop {
+  panoId: string;
+  lat: number;
+  lng: number;
+  heading: number;
+  rotation?: [number, number, number] | null;
+  capturedAt?: string | number | null;
+  attribution: string;
+}
+
+export interface TourVibe {
+  preset: string | null;
+  prompt: string;
+  seed: number;
+  size: LookParams['size'];
+  /** One world sun for the whole route (compass bearing, degrees up), or none. */
+  sun: { bearing: number; altitude: number } | null;
+}
+
+export type Consistency = 'warp' | 'warp+colour' | null;
+
+/** A look made for a whole route: which look key belongs to each stop. */
+export interface RouteLook {
+  id: string;
+  label: string;
+  vibe: TourVibe;
+  consistency: Consistency;
+  stops: Record<string, { key: string; url: string; warpError?: number; overlap?: number }>;
+  meanWarpError: number | null;
+}
+
+export interface Route {
+  id: string;
+  name: string;
+  stops: TourStop[];
+  looks: RouteLook[];
+}
+
+export interface TourResult {
+  stops?: RouteLook['stops'];
+  failed?: Record<string, string>;
+  lookId?: string;
+  meanWarpError?: number | null;
 }
 
 export type LookRequest =
@@ -146,6 +192,39 @@ export class BackendClient {
   async listLooks(panoId: string, signal?: AbortSignal): Promise<LookInfo[]> {
     const res = await this.call(`/looks/${encodeURIComponent(panoId)}`, { signal });
     return ((await res.json()) as { looks: LookInfo[] }).looks;
+  }
+
+  async listRoutes(signal?: AbortSignal): Promise<{ id: string; name: string; stops: number }[]> {
+    const res = await this.call('/routes', { signal });
+    return (await res.json()) as { id: string; name: string; stops: number }[];
+  }
+
+  async getRoute(id: string, signal?: AbortSignal): Promise<Route> {
+    const res = await this.call(`/routes/${encodeURIComponent(id)}`, { signal });
+    return (await res.json()) as Route;
+  }
+
+  async saveRoute(route: Pick<Route, 'id' | 'name' | 'stops'>): Promise<Route> {
+    const res = await this.call(`/routes/${encodeURIComponent(route.id)}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: route.name, stops: route.stops }),
+    });
+    return (await res.json()) as Route;
+  }
+
+  /** Generate a vibe for a whole route; the job's result fills in stop by stop. */
+  async startTour(
+    route: Pick<Route, 'id' | 'name' | 'stops'>,
+    vibe: TourVibe,
+    consistency: Consistency,
+  ): Promise<JobStatus<TourResult>> {
+    const res = await this.call('/tours', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ route, vibe, consistency }),
+    });
+    return ((await res.json()) as { job: JobStatus<TourResult> }).job;
   }
 
   async job<R>(id: string, signal?: AbortSignal): Promise<JobStatus<R>> {

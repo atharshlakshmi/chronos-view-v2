@@ -30,6 +30,12 @@ const YEAR_COLORS: [number, string][] = [
 ];
 const YEAR_CELLS_MIN_ZOOM = 15;
 const LOCAL_COLOR = '#fbbf24';
+const ROUTE_COLOR = '#f4b740';
+
+/** A tour stop on the map: pending (no look yet), working, ready, or failed. */
+export interface RouteStop extends LatLng {
+  status: 'pending' | 'working' | 'ready' | 'failed';
+}
 
 export interface MapViewOptions {
   start: LatLng;
@@ -47,6 +53,7 @@ export class MapView {
   private source: SourceName = 'mapillary';
   private localPoints: LatLng[] = [];
   private yearCellsTimer = 0;
+  private route: RouteStop[] = [];
 
   constructor(
     container: HTMLElement,
@@ -179,7 +186,49 @@ export class MapView {
         'circle-stroke-width': 1.5,
       },
     });
+    this.map.addSource('route', { type: 'geojson', data: routeGeoJson(this.route) });
+    this.map.addLayer({
+      id: 'route-line',
+      type: 'line',
+      source: 'route',
+      filter: ['==', ['geometry-type'], 'LineString'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ROUTE_COLOR, 'line-width': 3, 'line-opacity': 0.75 },
+    });
+    this.map.addLayer({
+      id: 'route-stops',
+      type: 'circle',
+      source: 'route',
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 3, 19, 7],
+        'circle-color': [
+          'match',
+          ['get', 'status'],
+          'ready',
+          ROUTE_COLOR,
+          'working',
+          '#ffffff',
+          'failed',
+          '#f87171',
+          '#3a3f4b',
+        ],
+        'circle-stroke-color': ROUTE_COLOR,
+        'circle-stroke-width': ['match', ['get', 'status'], 'working', 3, 1.5],
+      },
+    });
     this.applyVisibility();
+  }
+
+  /** The tour route (line + stops coloured by look status); [] hides it. */
+  setRoute(stops: RouteStop[]): void {
+    this.route = stops;
+    (this.map.getSource('route') as GeoJSONSource | undefined)?.setData(routeGeoJson(stops));
+  }
+
+  /** Centre the map on a place (search result). */
+  flyTo(p: LatLng, zoom = 16): void {
+    this.map.flyTo({ center: [p.lng, p.lat], zoom, duration: 1200 });
   }
 
   /** Show the coverage that matches the active source. */
@@ -320,5 +369,30 @@ function toGeoJson(points: LatLng[]): FeatureCollection {
       properties: {},
       geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
     })),
+  };
+}
+
+function routeGeoJson(stops: RouteStop[]): FeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: [
+      ...(stops.length > 1
+        ? [
+            {
+              type: 'Feature' as const,
+              properties: {},
+              geometry: {
+                type: 'LineString' as const,
+                coordinates: stops.map((s) => [s.lng, s.lat]),
+              },
+            },
+          ]
+        : []),
+      ...stops.map((s, i) => ({
+        type: 'Feature' as const,
+        properties: { status: s.status, n: i + 1 },
+        geometry: { type: 'Point' as const, coordinates: [s.lng, s.lat] },
+      })),
+    ],
   };
 }

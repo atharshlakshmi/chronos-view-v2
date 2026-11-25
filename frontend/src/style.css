@@ -239,8 +239,11 @@ select option {
 .hud--left {
   top: var(--gap);
   left: var(--gap);
-  /* Menu + Details together can exceed the window: the card scrolls instead. */
+  /* Menu + Details together can exceed the window: the card scrolls instead (and the
+     column itself once Looks and Tour are open too). */
   max-height: calc(100vh - 2 * var(--gap) - 60px);
+  overflow-y: auto;
+  scrollbar-width: none;
   width: min(20rem, calc(100vw - 2 * var(--gap)));
 }
 
@@ -256,6 +259,7 @@ select option {
 }
 .topbar__brand {
   display: inline-flex;
+  white-space: nowrap;
   align-items: center;
   gap: 0.5rem;
   margin-right: 4px;
@@ -469,6 +473,98 @@ input[type='range'] {
 }
 .btn[hidden] {
   display: none;
+}
+
+/* ---------- tour card (Stage 6) ---------- */
+.tour {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 14px;
+  flex: none;
+  cursor: auto;
+}
+.tour[hidden] {
+  display: none;
+}
+.tour h2 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+.tour__results {
+  margin: -0.3rem 0 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--glass-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.tour__results[hidden] {
+  display: none;
+}
+.tour__results button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.tour__results button:hover {
+  background: var(--raised-hover);
+}
+.tour__results span {
+  font-size: 0.84rem;
+}
+.tour__results small,
+.tour__hint {
+  font-size: 0.74rem;
+  color: var(--faint);
+}
+.tour__hint {
+  padding: 0.3rem 0.5rem;
+}
+.tour__section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+.tour select {
+  min-width: 0;
+  max-width: 13rem;
+  flex: 1 1 auto;
+}
+.tour__info,
+.tour__note {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.tour__note:empty {
+  display: none;
+}
+.tour__row,
+.tour__play {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.tour__play {
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}
+.tour__where {
+  margin-left: auto;
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- capture card ---------- */

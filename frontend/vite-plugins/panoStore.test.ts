@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPanoStoreHandler, PANO_ROUTE } from './panoStore';
+import { createPanoStoreHandler, createRoutesHandler, PANO_ROUTE, ROUTES_ROUTE } from './panoStore';
 
 let dir: string;
 let server: Server;
@@ -13,8 +13,13 @@ let base: string;
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'chronos-'));
   const handler = createPanoStoreHandler(dir);
+  const routes = createRoutesHandler(dir);
   server = createServer((req, res) => {
     // Mimic connect's mount-path stripping.
+    if (req.url!.startsWith(ROUTES_ROUTE)) {
+      req.url = req.url!.slice(ROUTES_ROUTE.length) || '/';
+      return void routes(req, res);
+    }
     req.url = req.url!.slice(PANO_ROUTE.length) || '/';
     void handler(req, res);
   });
@@ -92,5 +97,17 @@ describe('pano store dev plugin', () => {
     expect(
       (await fetch(`${base}/abc123/looks/${key}.jpg`, { method: 'PUT', body: JPEG })).status,
     ).toBe(405);
+  });
+
+  it('lists and serves saved routes read-only', async () => {
+    const root = base.replace(PANO_ROUTE, ROUTES_ROUTE);
+    expect(await (await fetch(root)).json()).toEqual({ routes: [] });
+    await mkdir(join(dir, 'routes'), { recursive: true });
+    await writeFile(join(dir, 'routes/demo.json'), '{"id":"demo","stops":[],"looks":[]}');
+    const listed = (await (await fetch(root)).json()) as { routes: { id: string }[] };
+    expect(listed.routes[0]!.id).toBe('demo');
+    expect(((await (await fetch(`${root}/demo.json`)).json()) as { id: string }).id).toBe('demo');
+    expect((await fetch(`${root}/../x.json`)).status).not.toBe(200);
+    expect((await fetch(`${root}/demo.json`, { method: 'PUT', body: '{}' })).status).toBe(405);
   });
 });

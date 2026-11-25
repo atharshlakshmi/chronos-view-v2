@@ -8,13 +8,14 @@ export interface ToolbarHandlers {
   onWalkChange: (id: string) => void;
   onDepthView: (on: boolean) => void;
   onLooks: (open: boolean) => void;
+  onTour: (open: boolean) => void;
   /** The settings menu opened (other cards in the column close). */
   onMenuOpen?: () => void;
 }
 
 /**
- * Top bar: brand, the two everyday actions (Export, Depth view) as icon buttons, and a
- * settings menu for everything else (imagery source, walking style, backend status, keys).
+ * Top bar: brand, the Looks and Tour cards, Export, and a settings menu for everything else
+ * (imagery source, walking style, depth view, backend status, keys).
  */
 export class Toolbar {
   private readonly select: HTMLSelectElement;
@@ -23,10 +24,11 @@ export class Toolbar {
   private readonly backendHint: HTMLElement;
   private readonly dots: NodeListOf<HTMLElement>;
   private readonly walk: HTMLSelectElement;
-  private readonly depthBtn: HTMLButtonElement;
+  private readonly depthBox: HTMLInputElement;
   private readonly menuBtn: HTMLButtonElement;
   private readonly menu: HTMLElement;
   private readonly looksBtn: HTMLButtonElement;
+  private readonly tourBtn: HTMLButtonElement;
 
   constructor(el: HTMLElement, handlers: ToolbarHandlers, walkOptions: readonly WalkOption[]) {
     el.innerHTML = `
@@ -34,9 +36,9 @@ export class Toolbar {
       <span class="topbar__spacer"></span>
       <button type="button" class="icon-btn toolbar__looks" aria-expanded="false"
         title="Looks (L)" aria-label="Looks (L)">${icons.wand}</button>
+      <button type="button" class="icon-btn toolbar__tour" aria-expanded="false"
+        title="Tour: find a place, routes (T)" aria-label="Tour (T)">${icons.route}</button>
       <button type="button" class="icon-btn toolbar__export" disabled>${icons.download}</button>
-      <button type="button" class="icon-btn toolbar__depth" aria-pressed="false"
-        title="Depth view (V)" aria-label="Depth view (V)">${icons.layers}</button>
       <button type="button" class="icon-btn menu__btn" aria-expanded="false" aria-haspopup="true"
         title="Settings" aria-label="Settings">${icons.sliders}</button>
       <div class="menu__panel glass" hidden>
@@ -49,6 +51,9 @@ export class Toolbar {
           <label class="field"><span>Walking</span>
             <select class="toolbar__walk"></select>
           </label>
+          <label class="check toolbar__depth-row">
+            <input type="checkbox" class="toolbar__depth" /> Depth view <kbd>V</kbd>
+          </label>
           <div class="menu__status">
             <span class="status-dot"></span>
             <span class="toolbar__backend">Backend: checking…</span>
@@ -58,9 +63,9 @@ export class Toolbar {
             <span><kbd>↑</kbd><kbd>↓</kbd> walk</span>
             <span><kbd>←</kbd><kbd>→</kbd> turn</span>
             <span><kbd>[</kbd><kbd>]</kbd> years</span>
-            <span><kbd>V</kbd> depth</span>
             <span><kbd>M</kbd> map</span>
             <span><kbd>L</kbd> looks</span>
+            <span><kbd>T</kbd> tour</span>
             <span><kbd>B</kbd> photo/look</span>
           </div>
       </div>`;
@@ -74,17 +79,19 @@ export class Toolbar {
       this.walk.append(opt);
     }
     this.walk.addEventListener('change', () => handlers.onWalkChange(this.walk.value));
-    this.depthBtn = el.querySelector('.toolbar__depth')!;
-    this.depthBtn.addEventListener('click', () => {
-      const on = this.depthBtn.getAttribute('aria-pressed') !== 'true';
-      this.setDepthView(on);
-      handlers.onDepthView(on);
-    });
+    this.depthBox = el.querySelector('.toolbar__depth')!;
+    this.depthBox.addEventListener('change', () => handlers.onDepthView(this.depthBox.checked));
     this.looksBtn = el.querySelector('.toolbar__looks')!;
     this.looksBtn.addEventListener('click', () => {
       const open = this.looksBtn.getAttribute('aria-expanded') !== 'true';
       this.setLooksOpen(open);
       handlers.onLooks(open);
+    });
+    this.tourBtn = el.querySelector('.toolbar__tour')!;
+    this.tourBtn.addEventListener('click', () => {
+      const open = this.tourBtn.getAttribute('aria-expanded') !== 'true';
+      this.setTourOpen(open);
+      handlers.onTour(open);
     });
     this.exportBtn = el.querySelector('.toolbar__export')!;
     this.backend = el.querySelector('.toolbar__backend')!;
@@ -125,13 +132,17 @@ export class Toolbar {
     if (open) this.setMenu(false);
   }
 
+  setTourOpen(open: boolean): void {
+    this.tourBtn.setAttribute('aria-expanded', String(open));
+    if (open) this.setMenu(false);
+  }
+
   setWalk(id: string): void {
     this.walk.value = id;
   }
 
   setDepthView(on: boolean): void {
-    this.depthBtn.setAttribute('aria-pressed', String(on));
-    this.depthBtn.classList.toggle('is-on', on);
+    this.depthBox.checked = on;
   }
 
   setSource(source: SourceName): void {

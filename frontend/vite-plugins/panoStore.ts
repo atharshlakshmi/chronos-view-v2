@@ -137,12 +137,58 @@ export function createPanoStoreHandler(dataDir: string) {
   };
 }
 
+export const ROUTES_ROUTE = '/__chronos/routes';
+
+/**
+ * Read-only saved routes (data/routes/*.json, written by the backend), so the demo route and
+ * its stored looks work with the backend offline.
+ *   GET /__chronos/routes            -> { routes: route[] }
+ *   GET /__chronos/routes/<id>.json  -> one route
+ */
+export function createRoutesHandler(dataDir: string) {
+  const dir = join(dataDir, 'routes');
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed' });
+      const path = (req.url ?? '/').split('?')[0]!.replace(/\/+$/, '');
+      if (path === '') {
+        const routes = [];
+        let names: string[] = [];
+        try {
+          names = (await readdir(dir)).filter((n) => /^[A-Za-z0-9_-]{1,64}\.json$/.test(n)).sort();
+        } catch {
+          // no data/routes yet
+        }
+        for (const n of names) {
+          try {
+            routes.push(JSON.parse(await readFile(join(dir, n), 'utf8')));
+          } catch {
+            // half-written or broken: skip
+          }
+        }
+        return send(res, 200, { routes });
+      }
+      const m = /^\/([A-Za-z0-9_-]{1,64})\.json$/.exec(path);
+      if (!m) return send(res, 400, { error: 'Bad route id' });
+      try {
+        return send(res, 200, await readFile(join(dir, `${m[1]}.json`)), 'application/json');
+      } catch {
+        return send(res, 404, { error: 'Not found' });
+      }
+    } catch (err) {
+      return send(res, 500, { error: err instanceof Error ? err.message : String(err) });
+    }
+  };
+}
+
 export function panoStorePlugin(dataDir: string): Plugin {
   return {
     name: 'chronos-pano-store',
     configureServer(server) {
       const handler = createPanoStoreHandler(dataDir);
+      const routes = createRoutesHandler(dataDir);
       server.middlewares.use(PANO_ROUTE, (req, res) => void handler(req, res));
+      server.middlewares.use(ROUTES_ROUTE, (req, res) => void routes(req, res));
     },
   };
 }
