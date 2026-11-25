@@ -32,6 +32,7 @@ from backend.pipeline.stylize import (
 )
 
 JPEG_QUALITY = 90
+Progress = Callable[[float, str], None]
 
 
 class LooksService:
@@ -103,18 +104,38 @@ class LooksService:
             image = stored.read_bytes()
         rgb = decode_equirect(image)
         image_sha1 = sha1_bytes(image)
-        key = cache_key(image_sha1, "look", params.to_dict(), self.model_version)
-        meta = self.looks_dir(pano_id) / f"{key}.json"
-        if not force and meta.exists() and self.path(pano_id, key).exists():
-            info = json.loads(meta.read_text())
-            self._index(pano_id, info)
-            return None, info
+        key = self.key_for(image_sha1, params)
+        if not force:
+            info = self.stored(pano_id, key)
+            if info is not None:
+                return None, info
         job = self.jobs.submit(
             "look",
             f"look:{pano_id}:{key}",
-            lambda ctx: self._run(ctx, pano_id, rgb, image_sha1, params, key),
+            lambda ctx: self.make(ctx, pano_id, rgb, image_sha1, params, key)[0],
         )
         return job, None
+
+    def key_for(self, image_sha1: str, params: LookParams) -> str:
+        return cache_key(image_sha1, "look", params.to_dict(), self.model_version)
+
+    def stored(self, pano_id: str, key: str) -> dict[str, Any] | None:
+        """A finished look by key (re-indexed if index.json lost it)."""
+        meta = self.looks_dir(pano_id) / f"{key}.json"
+        if not (meta.exists() and self.path(pano_id, key).exists()):
+            return None
+        try:
+            info = json.loads(meta.read_text())
+        except (OSError, json.JSONDecodeError):
+            return None
+        self._index(pano_id, info)
+        return info
+
+    def read_rgb(self, pano_id: str, key: str) -> Any:
+        bgr = cv2.imread(str(self.path(pano_id, key)), cv2.IMREAD_COLOR)
+        if bgr is None:
+            raise FileNotFoundError(f"Look {key} of {pano_id} is missing")
+        return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
 
     def _model_ready(self, ctx: JobContext) -> Stylizer:
         with self._model_lock:
@@ -124,7 +145,17 @@ class LooksService:
                     self._model = self._load_model()
             return self._model
 
-    def _run(
+    def depth_for(
+        self, ctx: JobContext, pano_id: str, rgb: Any, image_sha1: str, progress: Progress
+    ) -> Any:
+        """The pano's depth (metres), computed now if missing."""
+        if self.depth.info(pano_id) is None:
+            self.depth.compute(ctx, pano_id, rgb, image_sha1, progress=progress)
+        ctx.raise_if_cancelled()
+        depth_png, _ = self.depth.paths(pano_id)
+        return load_depth_png(depth_png)
+
+    def make(
         self,
         ctx: JobContext,
         pano_id: str,
@@ -132,17 +163,20 @@ class LooksService:
         image_sha1: str,
         params: LookParams,
         key: str,
-    ) -> dict[str, Any]:
+        span: tuple[float, float] = (0.0, 1.0),
+        warped: tuple[Any, Any] | None = None,
+        post: Callable[[Any], Any] | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], Any]:
+        """Make and store one look inside a running job; progress maps into `span`.
+        Returns (info, rgb). `post` adjusts the result (tour colour lock)."""
+        a, b = span
         t0 = time.perf_counter()
-        if self.depth.info(pano_id) is None:
-            self.depth.compute(
-                ctx, pano_id, rgb, image_sha1, progress=lambda f, m: ctx.progress(0.2 * f, m)
-            )
-        ctx.raise_if_cancelled()
-        depth_png, _ = self.depth.paths(pano_id)
-        depth_m = load_depth_png(depth_png)
+        depth_m = self.depth_for(
+            ctx, pano_id, rgb, image_sha1, lambda f, m: ctx.progress(a + (b - a) * 0.2 * f, m)
+        )
         model = self._model_ready(ctx)
-        ctx.progress(0.22, "styling")
+        ctx.progress(a + (b - a) * 0.22, "styling")
         try:
             with timed("look.pano", self.timings, panoId=pano_id, preset=params.preset or "custom"):
                 result = stylize_pano(
@@ -150,12 +184,15 @@ class LooksService:
                     depth_m,
                     params,
                     model,
-                    progress=lambda f, m: ctx.progress(0.22 + 0.76 * f, m),
+                    progress=lambda f, m: ctx.progress(a + (b - a) * (0.22 + 0.76 * f), m),
                     cancelled=ctx.cancelled,
+                    warped=warped,
                 )
         except Cancelled as err:
             raise JobCancelled() from err
         ctx.raise_if_cancelled()
+        if post is not None:
+            result.rgb = post(result.rgb)
         out = self.path(pano_id, key)
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp.jpg")
@@ -177,10 +214,11 @@ class LooksService:
             "createdAt": time.time(),
             # Licensing: a look is a derivative of a CC-BY-SA photo; meta.json holds the credit.
             "derivedFrom": f"data/panos/{pano_id} (see meta.json for attribution)",
+            **(extra or {}),
         }
         write_json_atomic(out.with_suffix(".json"), info)
         self._index(pano_id, info)
-        return info
+        return info, result.rgb
 
     def _index(self, pano_id: str, info: dict[str, Any]) -> None:
         index = self.looks_dir(pano_id) / "index.json"

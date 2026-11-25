@@ -69,6 +69,10 @@ class JobContext:
         if message:
             self._job.message = message
 
+    def update(self, partial: dict[str, Any]) -> None:
+        """Publish partial results while running (e.g. a tour's finished stops)."""
+        self._job.result = {**(self._job.result or {}), **partial}
+
     def cancelled(self) -> bool:
         return self._job.cancel_event.is_set()
 

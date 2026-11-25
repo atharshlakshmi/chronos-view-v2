@@ -129,6 +129,13 @@ PRESETS: dict[str, Preset] = {
 }
 
 
+# Tour consistency layers: "warp" = warp-and-refine from the previous stop's look;
+# "warp+colour" adds a LAB colour lock to the first stop's look.
+CONSISTENCY = ("warp", "warp+colour")
+# img2img strength for areas the previous stop's look already covers (warp-and-refine).
+KNOWN_STRENGTH = 0.38
+
+
 class BadParams(ValueError):
     pass
 
@@ -150,6 +157,9 @@ class LookParams:
     sun: Sun | None = None
     steps: int = 25
     size: str = DEFAULT_SIZE
+    # Tours (Stage 6): how the look was tied to its neighbour, and that neighbour's look key.
+    consistency: str | None = None
+    anchor: str | None = None
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> LookParams:
@@ -189,7 +199,13 @@ class LookParams:
                 raise BadParams("sun elevation must be within ±90°")
             az = az - 360 if az > 180 else az
             sun = Sun(float(az), float(el))
-        return LookParams(preset, prompt, seed, strength, sun, steps, size)
+        consistency = d.get("consistency") or None
+        if consistency is not None and consistency not in CONSISTENCY:
+            raise BadParams(f"consistency must be one of {CONSISTENCY}")
+        anchor = d.get("anchor") or None
+        if anchor is not None and not (isinstance(anchor, str) and anchor.isalnum()):
+            raise BadParams("anchor must be a look key")
+        return LookParams(preset, prompt, seed, strength, sun, steps, size, consistency, anchor)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -345,6 +361,8 @@ class Stylizer(Protocol):
         control_scale: float,
         progress: Progress,
         cancelled: Callable[[], bool],
+        refine_mask: np.ndarray | None = None,
+        known_strength: float | None = None,
     ) -> np.ndarray: ...
 
 
@@ -361,12 +379,21 @@ def stylize_pano(
     model: Stylizer,
     progress: Progress = lambda f, m: None,
     cancelled: Callable[[], bool] = lambda: False,
+    warped: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> LookResult:
+    """`warped` = (neighbour's look seen from here, refine mask: 1 where it doesn't reach):
+    warp-and-refine starts from it and changes covered areas only lightly."""
     w, h = SIZES[params.size]
     img = cv2.resize(rgb, (w, h), interpolation=cv2.INTER_AREA)
     init = relight_init(img, depth_m, params.sun) if params.sun else img
     control = control_image(depth_m, w, h)
     prompt, strength, control_scale, guidance = params.resolved
+    refine = {}
+    if warped is not None:
+        look, mask = warped
+        m = mask[..., None]
+        init = (look.astype(np.float32) * (1 - m) + init.astype(np.float32) * m).astype(np.uint8)
+        refine = {"refine_mask": mask, "known_strength": min(KNOWN_STRENGTH, strength)}
     out = model(
         init,
         control,
@@ -379,6 +406,7 @@ def stylize_pano(
         control_scale=control_scale,
         progress=progress,
         cancelled=cancelled,
+        **refine,
     )
     seam = float(np.abs(out[:, 0].astype(np.int16) - out[:, -1].astype(np.int16)).mean())
     inner = float(np.abs(out[:, 0].astype(np.int16) - out[:, 1].astype(np.int16)).mean())
@@ -394,6 +422,7 @@ def stylize_pano(
             # Mean |left − right edge| vs |column 0 − column 1|: ~equal means no seam.
             "seamDiff": round(seam, 2),
             "adjacentDiff": round(inner, 2),
+            **({"refinedFraction": round(float(warped[1].mean()), 3)} if warped else {}),
         },
     )
 
@@ -475,6 +504,8 @@ class DiffusersStylizer:
         control_scale: float,
         progress: Progress,
         cancelled: Callable[[], bool],
+        refine_mask: np.ndarray | None = None,
+        known_strength: float | None = None,
     ) -> np.ndarray:
         torch = self._torch
         dev, dt = self.device, self.dtype
@@ -483,15 +514,24 @@ class DiffusersStylizer:
             img = torch.from_numpy(init_rgb).permute(2, 0, 1)[None].float().to(dev) / 127.5 - 1
             # Deterministic across devices: noise is drawn on the CPU.
             gen = torch.Generator("cpu").manual_seed(seed)
-            latents = self.vae.encode(img).latent_dist.mean * self.vae_scale
+            x0 = self.vae.encode(img).latent_dist.mean * self.vae_scale
             cond = torch.from_numpy(control_rgb).permute(2, 0, 1)[None].to(dev, dt) / 255.0
             cond = torch.cat([cond, cond])
 
             self.scheduler.set_timesteps(steps, device=dev)
+            all_t = self.scheduler.timesteps
             start = min(steps - 1, int(round(steps * (1 - strength))))
-            timesteps = self.scheduler.timesteps[start:]
-            noise = torch.randn(latents.shape, generator=gen, dtype=torch.float32).to(dev)
-            latents = self.scheduler.add_noise(latents, noise, timesteps[:1])
+            timesteps = all_t[start:]
+            noise = torch.randn(x0.shape, generator=gen, dtype=torch.float32).to(dev)
+            latents = self.scheduler.add_noise(x0, noise, timesteps[:1])
+            # Differential img2img: until step `release`, covered areas are reset to the init
+            # noised to the current level, so they only change by `known_strength`.
+            mask = release = None
+            if refine_mask is not None and known_strength is not None:
+                lh, lw = x0.shape[-2:]
+                small = cv2.resize(refine_mask.astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA)
+                mask = torch.from_numpy(small)[None, None].to(dev)
+                release = min(steps, int(round(steps * (1 - known_strength))))
             n = len(timesteps)
             for i, t in enumerate(timesteps):
                 if cancelled():
@@ -516,6 +556,10 @@ class DiffusersStylizer:
                 uncond, text = eps.chunk(2)
                 eps = uncond + guidance * (text - uncond)
                 latents = self.scheduler.step(eps, t, latents.float()).prev_sample
+                nxt = start + i + 1
+                if mask is not None and release is not None and nxt < release:
+                    known = self.scheduler.add_noise(x0, noise, all_t[nxt : nxt + 1])
+                    latents = mask * latents + (1 - mask) * known
                 progress((i + 1) / (n + 1), f"step {i + 1}/{n}")
             if cancelled():
                 raise Cancelled()

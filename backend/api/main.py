@@ -12,6 +12,11 @@ Routes
                                    200 {status: "done", look} when cached, else 202 {status, job}
   GET  /looks/{panoId}             looks made for this pano (current model)
   GET  /panos/{panoId}/looks/{key}.jpg   a look image
+  GET  /routes                     saved routes (data/routes/*.json)
+  GET  /routes/{id}                one route with its looks manifest
+  PUT  /routes/{id}                save a route {name, stops}
+  POST /tours                      {route, vibe, consistency}: 202 {job}; partial results
+                                   (finished stops) appear in the job's result while it runs
   GET  /jobs                       recent jobs
   GET  /jobs/{id}                  status + progress
   GET  /jobs/{id}/result           result once done (409 before)
@@ -26,7 +31,7 @@ from typing import Annotated, Any
 import json
 
 import torch
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 
@@ -35,6 +40,7 @@ from backend.api.config import Settings, load_settings
 from backend.api.depth_service import BadImage, DepthService, Models
 from backend.api.jobs import Job, JobQueue
 from backend.api.looks_service import LooksService
+from backend.api.tour_service import BadTour, TourService
 from backend.eval.timing import TimingSink
 from backend.pipeline.depth import DEPTH_PIPELINE_VERSION
 from backend.pipeline.device import available_devices, select_device
@@ -87,7 +93,9 @@ def create_app(
         depth.timings,
     )
 
-    app = FastAPI(title="Chronos-View backend", version="0.5.0")
+    tours = TourService(settings.data_dir, jobs, looks)
+
+    app = FastAPI(title="Chronos-View backend", version="0.6.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -97,6 +105,7 @@ def create_app(
     app.state.jobs = jobs
     app.state.depth = depth
     app.state.looks = looks
+    app.state.tours = tours
 
     def check_id(pano_id: str) -> str:
         if not valid_pano_id(pano_id):
@@ -117,7 +126,7 @@ def create_app(
             "preferred_device": settings.device_pref,
             "available_devices": available_devices(),
             "torch": torch.__version__,
-            "features": {"depth": True, "looks": True},
+            "features": {"depth": True, "looks": True, "tours": True},
             "models": {
                 "depth": settings.depth_model,
                 "sky": settings.sky_model,
@@ -210,6 +219,35 @@ def create_app(
         if not path.exists():
             raise HTTPException(404, "No such look")
         return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/routes")
+    def list_routes() -> list[dict[str, Any]]:
+        return tours.routes()
+
+    @app.get("/routes/{route_id}")
+    def get_route(route_id: str) -> dict[str, Any]:
+        try:
+            route = tours.route(route_id)
+        except BadTour as err:
+            raise HTTPException(400, str(err)) from err
+        if route is None:
+            raise HTTPException(404, "No such route")
+        return route
+
+    @app.put("/routes/{route_id}")
+    def put_route(route_id: str, body: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+        try:
+            return tours.save_route({**body, "id": route_id})
+        except BadTour as err:
+            raise HTTPException(422, str(err)) from err
+
+    @app.post("/tours", status_code=202)
+    def start_tour(body: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+        try:
+            job = tours.request(body)
+        except BadTour as err:
+            raise HTTPException(422, str(err)) from err
+        return {"status": job.status, "job": job.to_dict()}
 
     @app.get("/jobs")
     def list_jobs() -> list[dict[str, Any]]:

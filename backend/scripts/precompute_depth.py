@@ -13,30 +13,21 @@ Already computed panos are skipped (use --force to redo). Resumable: just run it
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
-import ssl
 import sys
 import time
-import urllib.parse
-import urllib.request
 from pathlib import Path
-
-import certifi
 
 from backend.api.cache import pano_dir, valid_pano_id
 from backend.api.config import REPO_ROOT, load_settings
 from backend.api.depth_service import DepthService
 from backend.api.jobs import JobQueue
+from backend.api.mapillary import image_bytes
 from backend.api.main import _hf_models
 from backend.eval.timing import TimingSink
 from backend.pipeline.depth import DEPTH_PIPELINE_VERSION
 from backend.pipeline.device import select_device
-
-GRAPH = "https://graph.mapillary.com"
-_SSL = ssl.create_default_context(cafile=certifi.where())
-
 
 def demo_route_ids() -> list[str]:
     """The 20 stop IDs listed under '## Demo route' in SPIKE_RESULTS.md."""
@@ -44,20 +35,6 @@ def demo_route_ids() -> list[str]:
     section = text.split("## Demo route", 1)[1].split("\n## ", 1)[0]
     section = section.split("###", 1)[0]
     return re.findall(r"\b\d{12,20}\b", section)
-
-
-def _get(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=60, context=_SSL) as res:  # noqa: S310 (fixed hosts)
-        return res.read()
-
-
-def mapillary_image(pano_id: str, token: str) -> bytes:
-    q = urllib.parse.urlencode({"fields": "thumb_2048_url", "access_token": token})
-    meta = json.loads(_get(f"{GRAPH}/{pano_id}?{q}"))
-    url = meta.get("thumb_2048_url")
-    if not url:
-        raise RuntimeError(f"{pano_id}: no thumbnail URL")
-    return _get(url)
 
 
 def main() -> int:
@@ -100,7 +77,7 @@ def main() -> int:
             if stored.exists():
                 image = None
             elif token and not token.endswith("replace_me"):
-                image = mapillary_image(pano_id, token)
+                image = image_bytes(pano_id)
             else:
                 raise RuntimeError("not exported and no VITE_MAPILLARY_TOKEN in .env")
             job, _ = service.request(pano_id, image, force=args.force)
