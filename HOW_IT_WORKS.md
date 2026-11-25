@@ -6,7 +6,10 @@ A plain-language tour of what the app does and how. For setup see [README.md](RE
 
 Chronos View lets you walk down real streets in 360°, and go back in time to see how the same spot looked in earlier years. You can also see the real weather and sun at the moment each photo was taken. It uses only free services: street imagery from **Mapillary**, maps from **OpenFreeMap**, and historical weather from **Open-Meteo**.
 
-The screen has two halves: a **map** on the left and a **360° viewer** on the right.
+The panorama fills the screen. Around it:
+- **Top left:** the top bar (Export, Depth view and a ⚙ settings menu) and a card showing when the photo was taken and the weather. **Details** opens everything else.
+- **Top right:** a small map. Click its corner button (or press `M`) to make it bigger.
+- **Bottom:** the years bar in the middle, a small spinner on the left whenever something is loading or being computed, and the credits on the right.
 
 ## Features
 
@@ -23,7 +26,7 @@ The screen has two halves: a **map** on the left and a **360° viewer** on the r
 ### Walking
 - Click the arrows on the ground, or hold ↑ to walk down the street.
 - The camera moves the real distance between the two photos, so the step feels like walking rather than jumping.
-- The **Walk** menu picks the effect:
+- **⚙ → Walking** picks the effect:
   - **Depth warp** (default): uses a depth map, so near poles slide past faster than distant buildings, as in real life.
   - **Proxy warp**: imitates depth with a flat ground and a stand-in wall. It needs no depth map.
   - **Crossfade**: a simple dissolve.
@@ -34,16 +37,16 @@ The screen has two halves: a **map** on the left and a **360° viewer** on the r
 - The two years are lined up automatically. You can nudge the alignment by hand with `,` and `.`.
 
 ### Weather and sun
-- The **Weather & sun at capture** panel (top right) shows what it was really like when the photo was taken: the weather, temperature, cloud, rain and wind, the local time, sunrise and sunset, and where the sun was.
+- The card at the top left shows what it was really like when the photo was taken: the weather, temperature, cloud, rain and wind, the local time, sunrise and sunset, and where the sun was.
 - A yellow ring marks the sun in the panorama (dashed if it had set). It can be switched off.
-- Some cameras record the time wrongly. The app checks the time against the sun visible in the photo and corrects it when it can. You can also choose by hand under **Capture time**.
+- Some cameras record the time wrongly. The app checks the time against the sun visible in the photo and corrects it when it can. You can also choose by hand under **Details → Capture time**.
 
 ### Depth view
 - Press **V** to colour the panorama by distance: red is near, blue is far, and the sky is dark.
 
 ### Saving panoramas
 - **Export** saves the current panorama and its details (including who took it) to the `data/panos/` folder.
-- Switching **Source** to **Local** lets you browse saved panoramas without internet.
+- Switching **⚙ → Imagery** to **Local** lets you browse saved panoramas without internet.
 
 ### Credits
 - The photographer and licence of every panorama on screen are always shown, along with the map credits.
@@ -52,7 +55,7 @@ The screen has two halves: a **map** on the left and a **360° viewer** on the r
 
 ### Two parts
 - **Frontend** (the web page): shows the map and the viewer, and handles walking and time travel. It works on its own.
-- **Backend** (a Python server on your machine): runs AI models to compute depth maps on the Mac's GPU. If it isn't running, the app still works; it just uses the simpler walking effect for panoramas that have no depth map yet. A badge shows whether the backend is online.
+- **Backend** (a Python server on your machine): runs AI models to compute depth maps on the Mac's GPU. If it isn't running, the app still works; it just uses the simpler walking effect for panoramas that have no depth map yet. A dot on the ⚙ button turns green when the backend is online.
 
 ### Loading imagery
 - When you pick a spot, the app first asks Mapillary for just that panorama, so it appears quickly.
@@ -102,6 +105,13 @@ Each map takes about 3–4 seconds and is saved to disk next to the panorama, so
 
 Tick these off when testing by hand. Start the backend and the frontend first (see [README.md](README.md)), then open http://localhost:5173.
 
+**Layout**
+- [ ] The panorama fills the window; the small map sits in the top-right corner.
+- [ ] The map's corner button (or `M`) makes it bigger and smaller again.
+- [ ] **Details** on the card opens the weather and photo information, and **Less** hides it.
+- [ ] The ⚙ menu holds Imagery, Walking, the backend status and the keys, and closes on Esc or a click outside.
+- [ ] A small spinner appears at the bottom left while something loads or computes (e.g. a new street), and disappears after.
+
 **Map and viewer**
 - [ ] Green coverage lines appear; clicking one loads the nearest panorama.
 - [ ] The cone on the map turns as you look around.
@@ -118,10 +128,10 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] **Proxy warp** and **Crossfade** can be picked from the Walk menu, and the choice survives a reload.
 
 **Depth**
-- [ ] The backend badge says online, and the info panel says the depth is ready.
+- [ ] The dot on ⚙ is green, and **Details → Photo** says the depth is ready.
 - [ ] **V** shows the depth view (red near, blue far, dark sky) with no seam behind you.
 - [ ] Clicking a new street off the demo route shows the depth being computed, then ready.
-- [ ] With the backend stopped, the badge says offline and walking still works.
+- [ ] With the backend stopped, the ⚙ dot turns grey and walking still works.
 
 **Time travel**
 - [ ] The **Years here** bar lists several years at Market Square.
@@ -131,17 +141,17 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] Both photographers are credited while comparing.
 
 **Weather and sun**
-- [ ] The **Weather & sun at capture** panel shows the weather, local time and sun for the current photo.
+- [ ] The card at the top left shows the weather, local time and sun for the current photo.
 - [ ] Turning towards the sun's direction shows the yellow ring on the visible sun (try 2019, 2024, 2025 at Market Square).
 - [ ] After standing still for a couple of seconds, the panel says whether the capture time was checked or corrected (2019 and 2023 are corrected by −3 h).
-- [ ] Changing **Capture time** by hand moves the sun ring, and the choice is remembered after a reload.
-- [ ] Unticking **Sun marker** hides the ring, and the choice survives a reload.
+- [ ] Changing **Details → Capture time** by hand moves the sun ring, and the choice is remembered after a reload.
+- [ ] Unticking **Show the sun in the view** hides the ring, and the choice survives a reload.
 - [ ] The panel updates as you walk, and walking stays smooth.
 - [ ] With the internet blocked for Open-Meteo, the panel says weather is unavailable but the sun still works.
 
 **Saving**
 - [ ] **Export** saves the current panorama (with any capture-time correction).
-- [ ] **Source → Local** shows saved panoramas on the map and opens them.
+- [ ] **⚙ → Imagery → Local** shows saved panoramas on the map and opens them.
 
 ## Limits today
 - Depth scale is estimated (from the 2.2 m camera height), not measured.

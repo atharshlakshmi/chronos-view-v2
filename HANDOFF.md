@@ -20,11 +20,12 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 
 - **Map:** MapLibre (OpenFreeMap dark), Mapillary 360° coverage, marker and heading cone, multi-year spot dots.
 - **Viewer:** three.js 360° viewer levelled by SfM rotation; nav arrows (sequence prev/next plus the best pano per 45° sector); URL hash restores pano and view.
-- **Walking:** the camera moves the real SfM offset. The **Walk** dropdown picks Depth warp (default), Proxy warp or Crossfade. Depth warp falls back to the proxy when either pano lacks depth. Holding ↑ walks continuously.
+- **Walking:** the camera moves the real SfM offset. **⚙ → Walking** picks Depth warp (default), Proxy warp or Crossfade. Depth warp falls back to the proxy when either pano lacks depth. Holding ↑ walks continuously.
 - **Sources:** Mapillary and Local (`data/panos/` via a Vite dev plugin); Export writes there.
 - **Time travel (Stage 2):** a "Years here" timeline, year switching that keeps the view direction, and Compare (blend or wipe) with automatic yaw alignment and a manual nudge.
 - **Depth (Stage 4):** `DepthProvider` loads depth from disk → backend cache → a backend job, for the current pano and its neighbours. Also a **Depth view** toggle (`V`) and a depth status line.
-- **Weather and sun (Stage 3):** a **Weather & sun at capture** panel (top right) shows Open-Meteo weather and the sun at the capture hour, in local time, with a sun marker in the viewer. A per-sequence **capture-time check** compares the sun in the photo with the two readings of the timestamp; the user can override it, and Export saves it as `timeCorrection` in `meta.json`. No backend needed.
+- **Weather and sun (Stage 3):** the capture card (top left; **Details** for the full list) shows Open-Meteo weather and the sun at the capture hour, in local time, with a sun marker in the viewer. A per-sequence **capture-time check** compares the sun in the photo with the two readings of the timestamp; the user can override it, and Export saves it as `timeCorrection` in `meta.json`. No backend needed.
+- **UI (11-24 redesign):** full-window panorama with glass overlays: top bar + capture card (top left), expandable mini-map (top right, `M`), activity pill (bottom left) for anything loading or computing, years bar (bottom centre), credits (bottom right).
 - **Backend:** FastAPI with a single-worker job queue, `/depth`, `/jobs`, timings in `data/eval/timings.jsonl`, and `scripts/precompute_depth.py`. Depth is already computed for all 20 demo stops on the owner's Mac (gitignored).
 - **Tests:** 106 Vitest, 22 pytest (fake models).
 
@@ -32,15 +33,16 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 
 Setup: `cd frontend && npm run dev`, then open http://localhost:5173 (no backend needed). The default spot is Market Square, with 7 years.
 
-1. **Weather panel:** "Weather & sun at capture" shows the weather (e.g. 2026: "Mainly clear, 11.4 °C"), the local time with its UTC offset, the sun's height and direction, sunrise/sunset, cloud, precipitation and wind. The Open-Meteo credit is in the panel and the footer.
+1. **Capture card (top left):** shows the date, local time and weather (2026: "Tue 5 May 2026 · 15:14 · Mainly clear, 11 °C"). **Details** adds the UTC offset, the sun's height and direction, sunrise/sunset, cloud, precipitation and wind. The Open-Meteo credit is in Details and the footer.
 2. **Sun marker:** turn towards the sun's bearing (shown in the panel) and look up to its height. The yellow ring sits on the visible sun in 2019, 2024, 2025 and 2026.
-3. **Capture-time check:** stand still for about 2 s on each year. 2019 and 2023 say the camera stored local time and correct by −3 h (the weather and sun update); 2024–2026 say the recorded time matches; 2017 (overcast) and 2021 (hazy) say the photos can't tell. Change **Capture time** by hand: the marker moves, and the choice is remembered for that sequence after a reload.
-4. **Sun marker toggle:** untick **Sun marker**: the ring disappears; the choice survives a reload. Below the horizon the ring is dashed.
+3. **Capture-time check:** stand still for about 2 s on each year. 2019 and 2023 say the camera stored local time and correct by −3 h (the weather and sun update); 2024–2026 say the recorded time matches; 2017 (overcast) and 2021 (hazy) say the photos can't tell. Change **Details → Capture time** by hand: the marker moves, and the choice is remembered for that sequence after a reload.
+4. **Sun marker toggle:** untick **Show the sun in the view**: the ring disappears; the choice survives a reload. Below the horizon the ring is dashed.
 5. **Walking:** the panel updates on every step and walking stays smooth.
 6. **Offline weather:** block `open-meteo.com` (DevTools → Network → block request domain): the panel says "Weather unavailable", the local time is marked "approx.", the sun marker still works.
 7. **Export:** export a pano whose time was corrected; `data/panos/<id>/meta.json` has `"timeCorrection": {"hours": -3, ...}`.
 8. **Earlier stages still work:** walking (depth warp), years, compare and wipe, depth view (`V`), Local source.
-9. **Checks:** `npm test`, `npm run lint`, `npm run build`, `pytest`.
+9. **UI:** the panorama fills the window; the mini-map (top right) expands and shrinks with its button or `M`; ⚙ opens Imagery, Walking, backend status and keys (Esc closes); clicking a new street shows the activity pill (bottom left) with "Loading panorama", then "Computing depth NN%"; at 390 px wide everything still fits and the credits stay visible.
+10. **Checks:** `npm test`, `npm run lint`, `npm run build`, `pytest`.
 
 ## Known issues
 
@@ -109,6 +111,7 @@ Setup: `cd frontend && npm run dev`, then open http://localhost:5173 (no backend
 | 11-24 | Stage 4 approved; Stage 3 built after it | Order swapped on 11-22 |
 | 11-24 | Weather: Open-Meteo archive with `timezone=auto&timeformat=unixtime`, three days around the capture, forecast API for recent days; cached per ~1 km cell and day in memory and `localStorage` | Unambiguous instants; the zone name gives exact daylight saving via `Intl` (`utc_offset_seconds` doesn't); archive has no visibility |
 | 11-24 | Capture-time check tests each reading of the timestamp (as recorded / local labelled UTC) for a clipped 1.5° sun core within 6° of where it puts the sun; decides only on ≥ 0.9 vs ≤ 0.5; per sequence | Blind sun detection failed on the demo spot (hazy blooms merge with the sky, bright clouds compete). The hypothesis test agrees with the Stage 0 spike: 2019 and 2023 are −3 h, 2024–2026 correct |
+| 11-24 | UI redesign: panorama fills the window; mini-map in the top-right corner; details behind a dropdown, settings behind a menu; one activity pill for all background work; dark glass with an amber accent | Owner asked for a cleaner, less crowded UI that keeps a small map in view and shows running processes |
 | 11-24 | Cheap weather effects (fog, rain, snow, grading, sky) and the Creative tab removed; the sun marker kept as an HTML overlay | Owner's decision: only the capture-time data is wanted; Stage 5 handles changing the look |
 | 11-22 | `/looks` deferred to Stage 5; browser depth and the Colab notebook skipped | Depth on disk already covers the offline demo |
 

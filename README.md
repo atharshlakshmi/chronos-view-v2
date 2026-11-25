@@ -55,16 +55,17 @@ npm run build      # typecheck + production build
 
 ### Using the app
 
-- **Map (left):** green lines are Mapillary 360° coverage. Click near one to load the nearest pano. The green cone shows where you're looking.
-- **Viewer (right):** drag to look around, scroll to zoom. Keys (click the viewer first): ←/→ or A/D to turn, ↑/W and ↓/S to walk, +/− to zoom.
-- **Walk:** click the arrows on the ground, or hold ↑ to keep walking down the street. The **Walk** dropdown picks the transition: **Depth warp** (default: real parallax from backend depth), **Proxy warp** (flat ground + facade stand-in, no depth needed) or **Crossfade**. Depth warp falls back to the proxy for any step whose panos have no depth yet.
-- **Depth:** the info panel shows the current pano's depth status. **Depth view** (or `V`) colours the pano by distance (red near, blue far, dark sky).
+- **Layout:** the panorama fills the window. Top left: the top bar (Export, Depth view, ⚙ settings) and the capture card (date, time, weather; **Details** opens the rest). Top right: the mini-map (expand with its button or `M`). Bottom: the years bar, the activity pill (spinner while anything is loading or computing) and the credits.
+- **Map:** green lines are Mapillary 360° coverage. Click near one to load the nearest pano. The amber cone shows where you're looking.
+- **Viewer:** drag to look around, scroll to zoom. Keys (click the viewer first): ←/→ or A/D to turn, ↑/W and ↓/S to walk, +/− to zoom.
+- **Walk:** click the arrows on the ground, or hold ↑ to keep walking down the street. **⚙ → Walking** picks the transition: **Depth warp** (default: real parallax from backend depth), **Proxy warp** (flat ground + facade stand-in, no depth needed) or **Crossfade**. Depth warp falls back to the proxy for any step whose panos have no depth yet.
+- **Depth:** **Details → Photo** shows the current pano's depth status. **Depth view** (the layers icon, or `V`) colours the pano by distance (red near, blue far, dark sky).
 - **Export:** saves the current pano (original JPEG + `meta.json` with attribution) to `data/panos/<id>/`.
-- **Source → Local:** browse exported panos offline (amber dots on the map).
+- **⚙ → Imagery → Local:** browse exported panos offline (amber dots on the map).
 - **Time travel:** the "Years here" bar lists every capture year at your spot. Click a year to jump (the view direction stays). **Compare** blends two years with a slider or a draggable **Wipe** split. Keys: `[` `]` change year, `,` `.` nudge the alignment, `Esc` leaves compare. On the map, violet and pink dots mark spots with several capture years.
-- **Weather & sun at capture (top right):** the real weather and sun at the capture hour (Open-Meteo), in local time, with a yellow sun marker in the viewer. The capture time is checked against the sun in the photo and can be overridden. Works without the backend.
+- **Capture card:** the real weather and sun at the capture hour (Open-Meteo), in local time, with a yellow sun marker in the viewer. The capture time is checked against the sun in the photo and can be overridden. Works without the backend.
 - The URL keeps the current pano and view, so a reload or a shared link reopens the same spot.
-- **Backend badge:** shows whether the FastAPI backend is reachable. With it, depth is computed for each pano you visit and its neighbours. Without it, depth already on disk is still used (via the dev server) and everything else works.
+- **Backend status:** the dot on the ⚙ button is green when the FastAPI backend is reachable (details in the menu). With it, depth is computed for each pano you visit and its neighbours. Without it, depth already on disk is still used (via the dev server) and everything else works.
 
 ## 5. Coverage spike (Stage 0 tool)
 
