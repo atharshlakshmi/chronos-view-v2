@@ -253,14 +253,9 @@ export async function startApp(): Promise<void> {
 
   // ---------- weather and sun (Stage 3; no backend needed) ----------
   const weatherPanel = new WeatherPanel(viewerPane, {
-    onMode: (m) => weather.setMode(m),
     onOpen: (open) => weather.setOpen(open),
-    onHistoricalToggle: (what, on) => weather.setHistoricalToggle(what, on),
+    onSunMarker: (on) => weather.setSunMarker(on),
     onTimeChoice: (h) => weather.setTimeChoice(h),
-    onCreativeWeather: (w) => weather.setCreativeWeather(w),
-    onCreativeLook: (l) => weather.setCreativeLook(l),
-    onMinutes: (m) => weather.setMinutes(m),
-    onCreativeMarker: (on) => weather.setCreativeMarker(on),
   });
   const weather = new WeatherController({
     viewer,

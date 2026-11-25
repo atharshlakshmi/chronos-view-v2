@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PanoMetadata } from '../core/types';
-import type { CreativeView, HistoricalView, WeatherPanel } from '../ui/weatherPanel';
-import { panoRotation } from '../viewer/viewMath';
-import type { EffectParams } from './effects';
+import type { HistoricalView, WeatherPanel } from '../ui/weatherPanel';
+import { panoRotation, type Vec3 } from '../viewer/viewMath';
 import type { KeyValueStore, OpenMeteoClient, WeatherSeries } from './openMeteo';
 import { WeatherController } from './WeatherController';
 
@@ -46,16 +45,14 @@ const SERIES: WeatherSeries = {
 };
 
 function setup(store = memoryStore()) {
-  const views: { hist?: HistoricalView; creative?: CreativeView } = {};
+  const views: { hist?: HistoricalView } = {};
   const panel = {
-    setMode: vi.fn(),
     setOpen: vi.fn(),
-    showHistorical: (v: HistoricalView) => (views.hist = v),
-    showCreative: (v: CreativeView) => (views.creative = v),
+    show: (v: HistoricalView) => (views.hist = v),
   } as unknown as WeatherPanel;
-  let effects: EffectParams | null = null;
+  let marker: Vec3 | null = null;
   const ctl = new WeatherController({
-    viewer: { setEffects: (p) => (effects = p) },
+    viewer: { setSunMarker: (d) => (marker = d) },
     panel,
     client: { series: async () => SERIES } as unknown as OpenMeteoClient,
     image: async () => null,
@@ -63,31 +60,32 @@ function setup(store = memoryStore()) {
     busy: () => false,
     store,
   });
-  return { ctl, views, effects: () => effects!, store };
+  return { ctl, views, marker: () => marker, store };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe('WeatherController', () => {
-  it('shows the weather and local time at the capture hour', async () => {
-    const { ctl, views, effects } = setup();
+  it('shows the weather, local time and sun at the capture hour', async () => {
+    const { ctl, views, marker } = setup();
     ctl.show(META);
     await settle();
     expect(views.hist!.summary).toMatch(/^Rain, 19\.0 °C/);
     expect(views.hist!.rows[0]).toEqual(['Local time', '2019-06-30 19:38 (UTC+3)']);
     expect(views.hist!.timeOptions.map((o) => o.hours)).toEqual([0, -3]);
-    expect(effects().rain).toBeGreaterThan(0);
-    expect(effects().sunMarker).toBe(true);
+    // 19:38 local in a Helsinki June: the sun is low in the west-northwest.
+    expect(marker()![0]).toBeLessThan(0);
+    ctl.setSunMarker(false);
+    expect(marker()).toBeNull();
   });
 
   it('re-reads the weather for a corrected time, remembered per sequence', async () => {
-    const { ctl, views, effects, store } = setup();
+    const { ctl, views, store } = setup();
     ctl.show(META);
     await settle();
     ctl.setTimeChoice(-3);
     expect(views.hist!.rows[0]![1]).toBe('2019-06-30 16:38 (UTC+3)');
     expect(views.hist!.summary).toMatch(/^Mainly clear/);
-    expect(effects().rain).toBe(0);
     expect(ctl.correctionFor(META)).toEqual({ hours: -3, method: 'manual' });
     // Another pano of the same sequence, after a reload.
     const again = setup(store);
@@ -96,31 +94,11 @@ describe('WeatherController', () => {
     expect(again.views.hist!.timeSelected).toBe(-3);
   });
 
-  it('keeps Creative choices out of Historical and back', async () => {
-    const { ctl, effects } = setup();
-    ctl.show(META);
-    await settle();
-    ctl.setMode('creative');
-    ctl.setCreativeWeather('fog');
-    ctl.setCreativeLook('night');
-    expect(effects().fog).toBeGreaterThan(0.5);
-    expect(effects().stars).toBeGreaterThan(0);
-    ctl.setMode('historical');
-    expect(effects().fog).toBe(0);
-    expect(effects().exposure).toBe(1);
-    ctl.setMode('creative');
-    expect(effects().fog).toBeGreaterThan(0.5);
-  });
-
-  it('light presets move the clock to when that light happens', async () => {
+  it('uses a correction saved in meta.json', async () => {
     const { ctl, views } = setup();
-    ctl.show(META);
+    ctl.show({ ...META, sequenceId: 'other', timeCorrection: { hours: -3, method: 'sun' } });
     await settle();
-    ctl.setMode('creative');
-    ctl.setCreativeLook('golden');
-    expect(views.creative!.sunText).toContain('golden hour');
-    ctl.setMinutes(12 * 60);
-    expect(views.creative!.look).toBe('auto');
-    expect(views.creative!.clock).toBe('12:00');
+    expect(views.hist!.timeSelected).toBe(-3);
+    expect(views.hist!.timeNote).toMatch(/saved with this pano/);
   });
 });

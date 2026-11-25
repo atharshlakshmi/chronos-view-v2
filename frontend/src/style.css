@@ -488,33 +488,8 @@ code {
 .wx__body {
   padding: 0 0.75rem 0.6rem;
 }
-.wx__body[hidden],
-.wx section[hidden] {
+.wx__body[hidden] {
   display: none;
-}
-.wx__tabs {
-  display: flex;
-  gap: 0.25rem;
-  margin-bottom: 0.5rem;
-}
-.wx button:not(.wx__toggle) {
-  padding: 0.2rem 0.5rem;
-  font: inherit;
-  color: var(--text);
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  cursor: pointer;
-}
-.wx__tabs button {
-  flex: 1;
-}
-.wx button:not(.wx__toggle):hover,
-.wx button.active {
-  border-color: var(--accent);
-}
-.wx button.active {
-  background: rgb(61 220 132 / 0.15);
 }
 .wx__summary {
   font-weight: 600;
@@ -543,8 +518,7 @@ code {
   gap: 0.2rem;
   color: var(--muted);
 }
-.wx__time select,
-.wx__prompt {
+.wx__time select {
   font: inherit;
   color: var(--text);
   background: var(--panel-2);
@@ -552,8 +526,7 @@ code {
   border-radius: 5px;
   padding: 0.2rem 0.3rem;
 }
-.wx__note,
-.wx__sun {
+.wx__note {
   margin: 0.3rem 0;
   color: var(--muted);
   line-height: 1.35;
@@ -578,33 +551,26 @@ code {
 .wx__credit a {
   color: var(--muted);
 }
-.wx__presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin-bottom: 0.4rem;
+.sun-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 34px;
+  height: 34px;
+  border: 3px solid rgb(255 209 51 / 0.95);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+  z-index: 1;
 }
-.wx__slider {
-  display: block;
-  margin-top: 0.3rem;
-  color: var(--muted);
+.sun-marker::after {
+  content: '';
+  position: absolute;
+  inset: 13px;
+  border-radius: 50%;
+  background: rgb(255 209 51 / 0.95);
 }
-.wx__slider input {
-  display: block;
-  width: 100%;
-  margin-top: 0.2rem;
-  accent-color: var(--accent);
-}
-.wx__clock {
-  float: right;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-.wx__prompt {
-  width: 100%;
-  box-sizing: border-box;
-  margin-top: 0.3rem;
-}
-.wx__prompt:disabled {
-  opacity: 0.6;
+.sun-marker--below {
+  border-style: dashed;
+  opacity: 0.7;
 }

@@ -29,7 +29,6 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import type { DepthMap } from '../core/depthMap';
-import { isNeutral, type EffectParams } from '../weather/effects';
 import type { Transition, WarpMode } from '../transitions/Transition';
 import { wrapDeg } from '../core/geo';
 import type { PanoLink, PanoMetadata, ViewState } from '../core/types';
@@ -41,8 +40,8 @@ import {
   depthMeshFragmentShader,
   depthMeshVertexShader,
 } from './depthShader';
-import { effectsFragmentShader, effectsVertexShader } from './effectsShader';
 import { panoFragmentShader, panoVertexShader } from './panoShader';
+import { SunMarker } from './sunMarker';
 import {
   DEFAULT_PROXY,
   FOV_MAX,
@@ -67,14 +66,6 @@ const DEPTH_MESH_SEGMENTS: [number, number] = [512, 256];
 const DEPTH_FAR = 2000;
 
 type Slot = 'A' | 'B';
-/** Full-screen weather/light pass (Stage 3), created on first use. */
-interface EffectsPass {
-  target: WebGLRenderTarget;
-  mesh: Mesh<PlaneGeometry, ShaderMaterial>;
-  scene: Scene;
-  camera: OrthographicCamera;
-}
-
 /** Orientation of a pano; yawOffsetDeg is the Stage 2 year-alignment correction. */
 export type PanoPose = Pick<PanoMetadata, 'heading' | 'pose'> & { yawOffsetDeg?: number };
 
@@ -125,6 +116,7 @@ export class PanoViewer {
   private readonly camera = new PerspectiveCamera(75, 1, 0.1, 1000);
   private readonly material: ShaderMaterial;
   private readonly arrows: NavArrows;
+  private readonly sun: SunMarker;
   private readonly listeners = new Set<(v: ViewState) => void>();
   private view = { yaw: 0, pitch: 0, fov: 75 };
   private frame = 0;
@@ -145,9 +137,6 @@ export class PanoViewer {
   private depthWarm = false;
   /** Depth textures uploaded ahead of use, keyed by pano (small LRU; see preloadDepth). */
   private readonly depthPreload = new Map<string, DataTexture>();
-  private effects: EffectParams | null = null;
-  private effectsPass: EffectsPass | null = null;
-  private readonly clockStart = performance.now();
   /** Warp mode of the most recent step (for status display and debugging). */
   lastWarp: WarpMode = 'none';
   private readonly cleanup: (() => void)[] = [];
@@ -199,6 +188,7 @@ export class PanoViewer {
     this.scene.add(new Mesh(new SphereGeometry(50, 96, 48), this.material));
     this.camera.rotation.order = 'YXZ';
     this.arrows = new NavArrows(container);
+    this.sun = new SunMarker(container);
 
     this.bindControls();
     const ro = new ResizeObserver(() => this.resize());
@@ -555,7 +545,7 @@ export class PanoViewer {
   }
 
   /** Render both depth meshes from the camera position into targets, then blend to screen. */
-  private renderDepthPass(mix: number, cam: Vector3, out: WebGLRenderTarget | null): void {
+  private renderDepthPass(mix: number, cam: Vector3): void {
     const pass = this.ensureDepthPass();
     const size = this.renderer.getDrawingBufferSize(new Vector2());
     const u = this.material.uniforms;
@@ -579,7 +569,7 @@ export class PanoViewer {
       this.renderer.render(pass.scene, this.camera);
       pass.scene.remove(pass.meshes[slot]);
     }
-    this.renderer.setRenderTarget(out);
+    this.renderer.setRenderTarget(null);
     position.copy(saved);
     this.camera.far = far;
     this.camera.updateProjectionMatrix();
@@ -589,101 +579,6 @@ export class PanoViewer {
     cu.uB!.value = pass.targets.B.texture;
     cu.uMix!.value = mix;
     this.renderer.render(pass.compositeScene, pass.compositeCamera);
-    this.renderer.setRenderTarget(null);
-  }
-
-  // ---------- weather and light effects (Stage 3) ----------
-
-  /** Apply weather/light effects to everything shown (null or neutral = off, no extra pass). */
-  setEffects(p: EffectParams | null): void {
-    this.effects = p && !isNeutral(p) ? p : null;
-    this.requestRender();
-  }
-
-  private ensureEffectsPass(): EffectsPass {
-    if (this.effectsPass) return this.effectsPass;
-    const mesh = new Mesh(
-      new PlaneGeometry(2, 2),
-      new ShaderMaterial({
-        vertexShader: effectsVertexShader,
-        fragmentShader: effectsFragmentShader,
-        uniforms: {
-          uScene: { value: null },
-          uDepth: { value: this.blank },
-          uHasDepth: { value: 0 },
-          uRotA: { value: new Matrix3() },
-          uInvProj: { value: this.camera.projectionMatrixInverse },
-          uCamRot: { value: new Matrix3() },
-          uTime: { value: 0 },
-          uResolution: { value: new Vector2(1, 1) },
-          uFog: { value: 0 },
-          uFogColor: { value: new Vector3() },
-          uRain: { value: 0 },
-          uSnow: { value: 0 },
-          uExposure: { value: 1 },
-          uSaturation: { value: 1 },
-          uContrast: { value: 1 },
-          uTint: { value: new Vector3(1, 1, 1) },
-          uSkyTop: { value: new Vector3() },
-          uSkyHorizon: { value: new Vector3() },
-          uSkyAmount: { value: 0 },
-          uStars: { value: 0 },
-          uSunDir: { value: new Vector3(0, 1, 0) },
-          uSunMarker: { value: 0 },
-          uSunGlow: { value: 0 },
-        },
-        depthTest: false,
-        depthWrite: false,
-      }),
-    );
-    mesh.frustumCulled = false;
-    const scene = new Scene();
-    scene.add(mesh);
-    this.effectsPass = {
-      target: new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false }),
-      mesh,
-      scene,
-      camera: new OrthographicCamera(-1, 1, 1, -1, 0, 1),
-    };
-    return this.effectsPass;
-  }
-
-  private prepareEffectsTarget(): WebGLRenderTarget {
-    const pass = this.ensureEffectsPass();
-    const size = this.renderer.getDrawingBufferSize(new Vector2());
-    if (pass.target.width !== size.x || pass.target.height !== size.y) {
-      pass.target.setSize(size.x, size.y);
-    }
-    return pass.target;
-  }
-
-  private renderEffects(p: EffectParams): void {
-    const pass = this.ensureEffectsPass();
-    const fu = pass.mesh.material.uniforms;
-    const u = this.material.uniforms;
-    fu.uScene!.value = pass.target.texture;
-    fu.uDepth!.value = this.slotDepth.A ?? this.blank;
-    fu.uHasDepth!.value = this.slotDepth.A ? 1 : 0;
-    (fu.uRotA!.value as Matrix3).copy(u.uRotA!.value as Matrix3);
-    (fu.uCamRot!.value as Matrix3).setFromMatrix4(this.camera.matrixWorld);
-    fu.uTime!.value = (performance.now() - this.clockStart) / 1000;
-    fu.uFog!.value = p.fog;
-    (fu.uFogColor!.value as Vector3).set(...p.fogColor);
-    fu.uRain!.value = p.rain;
-    fu.uSnow!.value = p.snow;
-    fu.uExposure!.value = p.exposure;
-    fu.uSaturation!.value = p.saturation;
-    fu.uContrast!.value = p.contrast;
-    (fu.uTint!.value as Vector3).set(...p.tint);
-    (fu.uSkyTop!.value as Vector3).set(...p.sky.top);
-    (fu.uSkyHorizon!.value as Vector3).set(...p.sky.horizon);
-    fu.uSkyAmount!.value = p.sky.amount;
-    fu.uStars!.value = p.stars;
-    (fu.uSunDir!.value as Vector3).set(...(p.sunDir ?? [0, 1, 0]));
-    fu.uSunMarker!.value = p.sunDir && p.sunMarker ? 1 : 0;
-    fu.uSunGlow!.value = p.sunDir ? p.sunGlow : 0;
-    this.renderer.setRenderTarget(null);
-    this.renderer.render(pass.scene, pass.camera);
   }
 
   private applyRotation(slot: Slot): void {
@@ -818,6 +713,12 @@ export class PanoViewer {
     return true;
   }
 
+  /** Mark the sun's direction (viewer frame), or null to hide the marker. */
+  setSunMarker(dir: Vec3 | null): void {
+    this.sun.set(dir);
+    this.requestRender();
+  }
+
   setLinks(links: PanoLink[], onWalk: (link: PanoLink) => void): void {
     this.arrows.set(links, onWalk);
     this.requestRender();
@@ -871,22 +772,14 @@ export class PanoViewer {
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
     const u = this.material.uniforms;
-    const fx = this.debugDepth ? null : this.effects;
-    const out = fx ? this.prepareEffectsTarget() : null;
     if (this.anim?.mode === 'depth' && !this.debugDepth) {
-      this.renderDepthPass(u.uMix!.value as number, u.uCam!.value as Vector3, out);
+      this.renderDepthPass(u.uMix!.value as number, u.uCam!.value as Vector3);
     } else {
-      this.renderer.setRenderTarget(out);
       this.renderer.render(this.scene, this.camera);
-      this.renderer.setRenderTarget(null);
-    }
-    if (fx) {
-      this.renderEffects(fx);
-      // Rain and snow move: keep drawing while they're on.
-      if (fx.rain > 0 || fx.snow > 0) this.requestRender();
     }
     const { clientWidth: w, clientHeight: h } = this.container;
     this.arrows.update(this.camera, w, h, this.view.pitch);
+    this.sun.update(this.camera, w, h);
   }
 
   private resize(): void {
@@ -994,11 +887,6 @@ export class PanoViewer {
       }
       p.composite.geometry.dispose();
       p.composite.material.dispose();
-    }
-    if (this.effectsPass) {
-      this.effectsPass.target.dispose();
-      this.effectsPass.mesh.geometry.dispose();
-      this.effectsPass.mesh.material.dispose();
     }
     this.renderer.dispose();
     this.material.dispose();

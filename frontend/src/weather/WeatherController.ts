@@ -1,29 +1,19 @@
 /**
- * Stage 3 wiring: weather and sun at the capture time (Historical) or chosen conditions
- * (Creative), shown in the panel and rendered by the viewer's effects pass. Also fixes
- * mislabelled capture times per sequence by finding the sun in the photo.
+ * Stage 3 wiring: weather and sun at the capture time, shown in the panel, with a sun marker
+ * in the viewer. Also fixes mislabelled capture times per sequence using the sun in the photo.
  */
 import { compassPoint } from '../core/geo';
 import type { PanoMetadata, TimeCorrection } from '../core/types';
-import type { CreativeView, HistoricalView, WeatherMode, WeatherPanel } from '../ui/weatherPanel';
-import type { Mat3 } from '../viewer/viewMath';
-import {
-  creativeEffects,
-  historicalEffects,
-  type CreativeLook,
-  type CreativeWeather,
-  type EffectParams,
-} from './effects';
+import type { HistoricalView, WeatherPanel } from '../ui/weatherPanel';
+import type { Mat3, Vec3 } from '../viewer/viewMath';
 import { hourAt, type KeyValueStore, type OpenMeteoClient, type WeatherSeries } from './openMeteo';
 import { sunDay, sunDirection, sunPhase, sunPosition, type SunPosition } from './sun';
 import { chooseCorrection, type RgbaImage } from './timeCorrection';
 import {
   approxOffsetMinutes,
-  atMinutesOfDay,
   formatAtOffset,
   formatClock,
   formatOffset,
-  minutesOfDay,
   utcOffsetMinutes,
 } from './timeZone';
 import { describeWeatherCode } from './wmo';
@@ -36,7 +26,7 @@ const PREFS_KEY = 'chronos.wx.prefs';
 const MANUAL_PREFIX = 'chronos.timefix.';
 
 export interface WeatherDeps {
-  viewer: { setEffects(p: EffectParams | null): void };
+  viewer: { setSunMarker(dir: Vec3 | null): void };
   panel: WeatherPanel;
   client: OpenMeteoClient;
   /** Small RGBA copy of a pano (for finding the sun), or null if unavailable. */
@@ -49,9 +39,7 @@ export interface WeatherDeps {
 }
 
 interface Prefs {
-  mode: WeatherMode;
   open: boolean;
-  weatherEffects: boolean;
   sunMarker: boolean;
 }
 
@@ -62,25 +50,13 @@ type CheckState =
   | { kind: 'unclear'; tries: number }
   | { kind: 'pending'; tries: number };
 
-const DEFAULT_PREFS: Prefs = {
-  mode: 'historical',
-  open: true,
-  weatherEffects: true,
-  sunMarker: true,
-};
+const DEFAULT_PREFS: Prefs = { open: true, sunMarker: true };
 
 const fmt = (v: number | null, digits: number, unit: string): string =>
   v === null ? '–' : `${v.toFixed(digits)} ${unit}`;
 
 export class WeatherController {
   private prefs: Prefs;
-  private creative = {
-    weather: 'clear' as CreativeWeather,
-    look: 'auto' as CreativeLook,
-    /** Minutes past local midnight, or null to follow the capture time. */
-    minutes: null as number | null,
-    sunMarker: true,
-  };
   private meta: PanoMetadata | null = null;
   private series: WeatherSeries | null = null;
   private seriesStatus: 'loading' | 'ready' | 'unavailable' = 'loading';
@@ -90,28 +66,18 @@ export class WeatherController {
 
   constructor(private readonly d: WeatherDeps) {
     this.prefs = { ...DEFAULT_PREFS, ...this.readJson<Partial<Prefs>>(PREFS_KEY) };
-    const p = d.panel;
-    p.setMode(this.prefs.mode);
-    p.setOpen(this.prefs.open);
+    d.panel.setOpen(this.prefs.open);
   }
 
   // ---------- inputs from the panel ----------
-
-  setMode(mode: WeatherMode): void {
-    this.prefs.mode = mode;
-    this.savePrefs();
-    this.d.panel.setMode(mode);
-    this.render();
-  }
 
   setOpen(open: boolean): void {
     this.prefs.open = open;
     this.savePrefs();
   }
 
-  setHistoricalToggle(what: 'weather' | 'marker', on: boolean): void {
-    if (what === 'weather') this.prefs.weatherEffects = on;
-    else this.prefs.sunMarker = on;
+  setSunMarker(on: boolean): void {
+    this.prefs.sunMarker = on;
     this.savePrefs();
     this.render();
   }
@@ -127,47 +93,6 @@ export class WeatherController {
     } catch {
       // not remembered across reloads
     }
-    this.render();
-  }
-
-  setCreativeWeather(w: CreativeWeather): void {
-    this.creative.weather = this.creative.weather === w ? 'clear' : w;
-    this.render();
-  }
-
-  /** Light presets also move the clock to when that light happens on the capture day. */
-  setCreativeLook(look: Exclude<CreativeLook, 'auto'>): void {
-    const meta = this.meta;
-    if (this.creative.look === look) {
-      this.creative.look = 'auto';
-      this.render();
-      return;
-    }
-    this.creative.look = look;
-    if (meta) {
-      const at = this.trueInstant(meta);
-      const day = sunDay(at, meta.lat, meta.lng);
-      const mid = (a: Date | null, b: Date | null): Date | null =>
-        a && b ? new Date((a.getTime() + b.getTime()) / 2) : null;
-      const when =
-        look === 'golden'
-          ? mid(day.goldenHour, day.sunset)
-          : look === 'twilight'
-            ? (mid(day.sunset, day.dusk) ?? day.sunset)
-            : day.nadir;
-      if (when) this.creative.minutes = minutesOfDay(when, this.offsetAt(meta, when));
-    }
-    this.render();
-  }
-
-  setMinutes(m: number): void {
-    this.creative.minutes = m;
-    this.creative.look = 'auto';
-    this.render();
-  }
-
-  setCreativeMarker(on: boolean): void {
-    this.creative.sunMarker = on;
     this.render();
   }
 
@@ -334,43 +259,11 @@ export class WeatherController {
     const offset = this.offsetAt(meta, at);
     const sun = sunPosition(at, meta.lat, meta.lng);
     const hour = this.series ? hourAt(this.series, at) : null;
-    this.d.panel.showHistorical(this.historicalView(meta, at, offset, sun, hour));
-
-    const minutes = this.creative.minutes ?? minutesOfDay(at, offset);
-    const creativeAt = atMinutesOfDay(at, offset, minutes);
-    const creativeSun = sunPosition(creativeAt, meta.lat, meta.lng);
-    const creativeOffset = this.offsetAt(meta, creativeAt);
-    const view: CreativeView = {
-      weather: this.creative.weather,
-      look: this.creative.look,
-      minutes,
-      clock: formatClock(creativeAt, creativeOffset),
-      sunText: `Sun ${describeSun(creativeSun)}`,
-      sunMarker: this.creative.sunMarker,
-    };
-    this.d.panel.showCreative(view);
-
-    this.d.viewer.setEffects(
-      this.prefs.mode === 'historical'
-        ? historicalEffects({
-            weatherCode: hour?.weatherCode ?? null,
-            cloudCover: hour?.cloudCover ?? null,
-            sunAltitude: sun.altitude,
-            sunDir: sunDirection(sun),
-            weatherEffects: this.prefs.weatherEffects,
-            sunMarker: this.prefs.sunMarker,
-          })
-        : creativeEffects({
-            weather: this.creative.weather,
-            look: this.creative.look,
-            sunAltitude: creativeSun.altitude,
-            sunDir: sunDirection(creativeSun),
-            sunMarker: this.creative.sunMarker,
-          }),
-    );
+    this.d.panel.show(this.view(meta, at, offset, sun, hour));
+    this.d.viewer.setSunMarker(this.prefs.sunMarker ? sunDirection(sun) : null);
   }
 
-  private historicalView(
+  private view(
     meta: PanoMetadata,
     at: Date,
     offset: number,
@@ -416,7 +309,6 @@ export class WeatherController {
       timeNote: this.timeNote(meta),
       timeOptions: this.timeOptions(meta),
       timeSelected: this.correctionHours(meta),
-      weatherEffects: this.prefs.weatherEffects,
       sunMarker: this.prefs.sunMarker,
     };
   }
