@@ -27,14 +27,13 @@ export class Toolbar {
   constructor(el: HTMLElement, handlers: ToolbarHandlers, walkOptions: readonly WalkOption[]) {
     el.innerHTML = `
       <span class="topbar__brand">${icons.logo}<span>Chronos View</span></span>
-      <span class="topbar__sep" aria-hidden="true"></span>
+      <span class="topbar__spacer"></span>
       <button type="button" class="icon-btn toolbar__export" disabled>${icons.download}</button>
       <button type="button" class="icon-btn toolbar__depth" aria-pressed="false"
         title="Depth view (V)" aria-label="Depth view (V)">${icons.layers}</button>
-      <div class="menu">
-        <button type="button" class="icon-btn menu__btn" aria-expanded="false" aria-haspopup="true"
-          title="Settings" aria-label="Settings">${icons.sliders}<span class="status-dot"></span></button>
-        <div class="menu__panel" hidden>
+      <button type="button" class="icon-btn menu__btn" aria-expanded="false" aria-haspopup="true"
+        title="Settings" aria-label="Settings">${icons.sliders}</button>
+      <div class="menu__panel glass" hidden>
           <label class="field"><span>Imagery</span>
             <select class="toolbar__source">
               <option value="mapillary">Mapillary</option>
@@ -56,7 +55,6 @@ export class Toolbar {
             <span><kbd>V</kbd> depth</span>
             <span><kbd>M</kbd> map</span>
           </div>
-        </div>
       </div>`;
     this.select = el.querySelector('.toolbar__source')!;
     this.walk = el.querySelector('.toolbar__walk')!;
@@ -85,9 +83,12 @@ export class Toolbar {
 
     this.menuBtn = el.querySelector('.menu__btn')!;
     this.menu = el.querySelector('.menu__panel')!;
+    // The menu is its own card under the bar (pushing the capture card down), not a popover.
+    el.after(this.menu);
     this.menuBtn.addEventListener('click', () => this.setMenu(this.menu.hidden === true));
     document.addEventListener('pointerdown', (e) => {
-      if (!this.menu.hidden && !el.querySelector('.menu')!.contains(e.target as Node)) {
+      const t = e.target as Node;
+      if (!this.menu.hidden && !this.menu.contains(t) && !this.menuBtn.contains(t)) {
         this.setMenu(false);
       }
     });

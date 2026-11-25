@@ -33,8 +33,8 @@
   --compare: #a78bfa;
   --ok: #4ade80;
   --bad: #f87171;
-  --radius: 14px;
-  --radius-sm: 9px;
+  --radius: 8px;
+  --radius-sm: 5px;
   --shadow: 0 10px 30px rgb(0 0 0 / 0.35), 0 1px 0 rgb(255 255 255 / 0.04) inset;
   --gap: 14px;
 }
@@ -239,20 +239,20 @@ select option {
 .hud--left {
   top: var(--gap);
   left: var(--gap);
+  /* Menu + Details together can exceed the window: the card scrolls instead. */
+  max-height: calc(100vh - 2 * var(--gap) - 60px);
   width: min(20rem, calc(100vw - 2 * var(--gap)));
 }
 
 /* ---------- top bar ---------- */
 .topbar {
-  /* Above the capture card, so the settings menu opens over it. */
-  position: relative;
-  z-index: 2;
   display: flex;
   align-items: center;
   gap: 2px;
-  align-self: flex-start;
   padding: 5px 6px 5px 12px;
-  border-radius: 999px;
+}
+.topbar__spacer {
+  flex: 1;
 }
 .topbar__brand {
   display: inline-flex;
@@ -266,42 +266,11 @@ select option {
 .topbar__brand .icon {
   color: var(--accent);
 }
-.topbar__sep {
-  width: 1px;
-  height: 18px;
-  margin: 0 6px;
-  background: var(--line-strong);
-}
-.topbar .icon-btn {
-  border-radius: 999px;
-}
-.menu {
-  position: relative;
-}
-.menu__btn .status-dot {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 7px;
-  height: 7px;
-  box-shadow: 0 0 0 2px var(--glass-strong);
-}
 .menu__panel {
-  position: absolute;
-  top: calc(100% + 10px);
-  left: -6px;
-  width: 17.5rem;
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
   padding: 14px;
-  background: var(--glass-strong);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  z-index: 5;
 }
 .menu__panel[hidden] {
   display: none;
@@ -339,7 +308,7 @@ select option {
 /* ---------- capture card ---------- */
 .capture {
   padding: 14px 14px 6px;
-  max-height: calc(100vh - 6.5rem);
+  min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
   cursor: auto;
@@ -361,7 +330,7 @@ select option {
   flex: none;
   color: var(--accent);
   background: var(--accent-soft);
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
 }
 .capture__icon .icon {
   width: 24px;
@@ -525,7 +494,7 @@ select option {
   color: var(--text);
   background: var(--glass-strong);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .minimap__toggle:hover {
@@ -552,7 +521,7 @@ select option {
   color: var(--muted);
   background: var(--glass-strong);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   z-index: 1;
 }
 .map-legend__item {
@@ -671,17 +640,13 @@ select option {
   backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   border: 1px solid var(--line);
-  /* A pill on one row, a rounded card when the years wrap. */
-  border-radius: 22px;
+  border-radius: var(--radius);
   box-shadow: var(--shadow);
   cursor: auto;
   z-index: 2;
 }
 .timeline[hidden] {
   display: none;
-}
-.timeline:has(.timeline__compare:not([hidden])) {
-  border-radius: var(--radius);
 }
 .timeline__row,
 .timeline__compare {
@@ -717,7 +682,7 @@ select option {
   color: var(--text);
   background: var(--raised);
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition:
     background 0.15s,
@@ -797,7 +762,7 @@ select option {
   font-size: 0.9rem;
   color: var(--accent-ink);
   background: #fff;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.4);
   pointer-events: none;
 }
@@ -819,7 +784,7 @@ select option {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   box-shadow: var(--shadow);
   overflow: hidden;
   animation: fade-in 0.2s ease;
@@ -913,7 +878,7 @@ select option {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   box-shadow: var(--shadow);
   cursor: pointer;
   animation: fade-in 0.2s ease;

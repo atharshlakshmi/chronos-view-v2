@@ -65,7 +65,7 @@ npm run build      # typecheck + production build
 - **Time travel:** the "Years here" bar lists every capture year at your spot. Click a year to jump (the view direction stays). **Compare** blends two years with a slider or a draggable **Wipe** split. Keys: `[` `]` change year, `,` `.` nudge the alignment, `Esc` leaves compare. On the map, violet and pink dots mark spots with several capture years.
 - **Capture card:** the real weather and sun at the capture hour (Open-Meteo), in local time, with a yellow sun marker in the viewer. The capture time is checked against the sun in the photo and can be overridden. Works without the backend.
 - The URL keeps the current pano and view, so a reload or a shared link reopens the same spot.
-- **Backend status:** the dot on the ⚙ button is green when the FastAPI backend is reachable (details in the menu). With it, depth is computed for each pano you visit and its neighbours. Without it, depth already on disk is still used (via the dev server) and everything else works.
+- **Backend status:** shown in the ⚙ menu (green dot when the FastAPI backend is reachable). With it, depth is computed for each pano you visit and its neighbours. Without it, depth already on disk is still used (via the dev server) and everything else works.
 
 ## 5. Coverage spike (Stage 0 tool)
 

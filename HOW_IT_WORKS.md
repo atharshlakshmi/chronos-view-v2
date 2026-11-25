@@ -55,7 +55,7 @@ The panorama fills the screen. Around it:
 
 ### Two parts
 - **Frontend** (the web page): shows the map and the viewer, and handles walking and time travel. It works on its own.
-- **Backend** (a Python server on your machine): runs AI models to compute depth maps on the Mac's GPU. If it isn't running, the app still works; it just uses the simpler walking effect for panoramas that have no depth map yet. A dot on the ⚙ button turns green when the backend is online.
+- **Backend** (a Python server on your machine): runs AI models to compute depth maps on the Mac's GPU. If it isn't running, the app still works; it just uses the simpler walking effect for panoramas that have no depth map yet. The ⚙ menu shows whether the backend is online.
 
 ### Loading imagery
 - When you pick a spot, the app first asks Mapillary for just that panorama, so it appears quickly.
@@ -109,7 +109,7 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] The panorama fills the window; the small map sits in the top-right corner.
 - [ ] The map's corner button (or `M`) makes it bigger and smaller again.
 - [ ] **Details** on the card opens the weather and photo information, and **Less** hides it.
-- [ ] The ⚙ menu holds Imagery, Walking, the backend status and the keys, and closes on Esc or a click outside.
+- [ ] The ⚙ menu opens as a card under the top bar (pushing the photo card down, same width), and closes on Esc, the ⚙ button or a click outside.
 - [ ] A small spinner appears at the bottom left while something loads or computes (e.g. a new street), and disappears after.
 
 **Map and viewer**
@@ -128,10 +128,10 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] **Proxy warp** and **Crossfade** can be picked from the Walk menu, and the choice survives a reload.
 
 **Depth**
-- [ ] The dot on ⚙ is green, and **Details → Photo** says the depth is ready.
+- [ ] The ⚙ menu says the backend is online, and **Details → Photo** says the depth is ready.
 - [ ] **V** shows the depth view (red near, blue far, dark sky) with no seam behind you.
 - [ ] Clicking a new street off the demo route shows the depth being computed, then ready.
-- [ ] With the backend stopped, the ⚙ dot turns grey and walking still works.
+- [ ] With the backend stopped, the ⚙ menu says it's offline and walking still works.
 
 **Time travel**
 - [ ] The **Years here** bar lists several years at Market Square.

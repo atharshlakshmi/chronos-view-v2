@@ -41,7 +41,7 @@ Setup: `cd frontend && npm run dev`, then open http://localhost:5173 (no backend
 6. **Offline weather:** block `open-meteo.com` (DevTools → Network → block request domain): the panel says "Weather unavailable", the local time is marked "approx.", the sun marker still works.
 7. **Export:** export a pano whose time was corrected; `data/panos/<id>/meta.json` has `"timeCorrection": {"hours": -3, ...}`.
 8. **Earlier stages still work:** walking (depth warp), years, compare and wipe, depth view (`V`), Local source.
-9. **UI:** the panorama fills the window; the mini-map (top right) expands and shrinks with its button or `M`; ⚙ opens Imagery, Walking, backend status and keys (Esc closes); clicking a new street shows the activity pill (bottom left) with "Loading panorama", then "Computing depth NN%"; at 390 px wide everything still fits and the credits stay visible.
+9. **UI:** the panorama fills the window; the mini-map (top right) expands and shrinks with its button or `M`; ⚙ opens Imagery, Walking, backend status and keys as a card under the bar, never over the capture card (Esc or a click outside closes); clicking a new street shows the activity pill (bottom left) with "Loading panorama", then "Computing depth NN%"; at 390 px wide everything still fits and the credits stay visible.
 10. **Checks:** `npm test`, `npm run lint`, `npm run build`, `pytest`.
 
 ## Known issues
