@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from backend.api.config import Settings
 from backend.api.main import create_app
+from backend.pipeline.stylize import KNOWN_STRENGTH
 from backend.tests.test_api_looks import FakeStylizer, FlatModel
 
 
@@ -57,8 +58,11 @@ def test_tour_generates_in_order_with_a_manifest(env) -> None:  # noqa: ANN001
     summary = job.result
     assert list(summary["stops"]) == ["p0", "p1", "p2"]
     assert "warpError" in summary["stops"]["p1"] and "warpError" not in summary["stops"]["p0"]
-    # Warp-and-refine: later stops start from the warped previous look.
-    assert "refine_mask" not in fake.calls[0] and "refine_mask" in fake.calls[1]
+    # Warp-and-refine: later stops start from the warped previous look. Snow is a weather
+    # look, so the refine is part of its per-region strength map (covered areas capped).
+    assert "refine_mask" not in fake.calls[0] and "refine_mask" not in fake.calls[1]
+    assert "strength_map" in fake.calls[0] and "edges_rgb" in fake.calls[0]
+    assert float(fake.calls[1]["strength_map"].min()) <= KNOWN_STRENGTH + 1e-6
     look1 = json.loads((data / f"panos/p1/looks/{summary['stops']['p1']['key']}.json").read_text())
     assert look1["params"]["anchor"] == summary["stops"]["p0"]["key"]
     assert look1["attribution"].startswith("©")

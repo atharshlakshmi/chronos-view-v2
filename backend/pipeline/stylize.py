@@ -11,6 +11,12 @@ into the init image (lit faces warmer and brighter, the rest cooler and darker, 
 the sky around the sun), then diffusion at moderate strength turns that into plausible
 light. Sky (65000 in depth.png) gets no shading.
 
+Weather looks (11-29, scope "regions"): instead of repainting the whole pano, each pixel
+gets its own img2img strength from the depth map (differential diffusion): surfaces facing
+up (ground, roofs, ledges) and the sky change a lot, facades and objects only a little, so
+the result reads as the same street in other weather. A second ControlNet on the photo's
+edges (Canny) holds windows, signs and outlines in place.
+
 Sun directions are in the pano's image frame: azimuth = equirect longitude in degrees
 (0 = image centre column, positive to the right), elevation = latitude. The frontend
 converts from the world with the pano's rotation, so this module needs no orientation.
@@ -32,6 +38,7 @@ from backend.pipeline.equirect import equirect_directions
 STYLIZE_VERSION = "looks-v1"
 DEFAULT_BASE_MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 DEFAULT_CONTROLNET = "lllyasviel/control_v11f1p_sd15_depth"
+DEFAULT_EDGES_CONTROLNET = "lllyasviel/control_v11p_sd15_canny"
 
 SIZES: dict[str, tuple[int, int]] = {"preview": (1024, 512), "standard": (1536, 768)}
 DEFAULT_SIZE = "standard"
@@ -51,6 +58,10 @@ class Preset:
     strength: float = 0.6
     control_scale: float = 0.9
     guidance: float = 7.0
+    # Weather presets: strength per region (up-facing, sky, the rest) and the edge control
+    # scale, used when the look's scope is "regions".
+    regions: tuple[float, float, float] | None = None
+    edges_scale: float = 0.0
 
 
 PRESETS: dict[str, Preset] = {
@@ -69,6 +80,8 @@ PRESETS: dict[str, Preset] = {
             "Snow",
             "the same city street in winter, deep fresh snow on the ground and roofs, "
             "snowfall, overcast soft light, photorealistic",
+            regions=(0.68, 0.55, 0.3),
+            edges_scale=0.55,
         ),
         Preset(
             "rainy-night",
@@ -76,6 +89,8 @@ PRESETS: dict[str, Preset] = {
             "the same city street at night in the rain, wet reflective pavement, glowing "
             "street lights and windows, puddles, photorealistic",
             strength=0.65,
+            regions=(0.62, 0.65, 0.45),
+            edges_scale=0.5,
         ),
         Preset(
             "autumn",
@@ -83,6 +98,8 @@ PRESETS: dict[str, Preset] = {
             "the same city street in autumn, golden and red leaves on the trees and the "
             "ground, warm low sun, photorealistic",
             strength=0.55,
+            regions=(0.55, 0.45, 0.4),
+            edges_scale=0.45,
         ),
         Preset(
             "watercolour",
@@ -129,6 +146,17 @@ PRESETS: dict[str, Preset] = {
 }
 
 
+# Look scopes: None = the whole picture at one strength; "regions" = per-pixel strength.
+SCOPES = ("regions",)
+
+
+def default_scope(preset: str | None, prompt: str) -> str | None:
+    """Weather presets (without extra prompt text) change regions; everything else the whole
+    picture. Mirrored by frontend/src/looks/params.ts lookScope()."""
+    p = PRESETS.get(preset or "")
+    return "regions" if p is not None and p.regions is not None and not prompt else None
+
+
 # Tour consistency layers: "warp" = warp-and-refine from the previous stop's look;
 # "warp+colour" adds a LAB colour lock to the first stop's look.
 CONSISTENCY = ("warp", "warp+colour")
@@ -160,6 +188,7 @@ class LookParams:
     # Tours (Stage 6): how the look was tied to its neighbour, and that neighbour's look key.
     consistency: str | None = None
     anchor: str | None = None
+    scope: str | None = None
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> LookParams:
@@ -205,10 +234,21 @@ class LookParams:
         anchor = d.get("anchor") or None
         if anchor is not None and not (isinstance(anchor, str) and anchor.isalnum()):
             raise BadParams("anchor must be a look key")
-        return LookParams(preset, prompt, seed, strength, sun, steps, size, consistency, anchor)
+        scope = d.get("scope") or None
+        if scope is not None and scope not in SCOPES:
+            raise BadParams(f"scope must be one of {SCOPES}")
+        if scope == "regions" and (preset is None or PRESETS[preset].regions is None):
+            raise BadParams("scope 'regions' needs a weather preset")
+        return LookParams(
+            preset, prompt, seed, strength, sun, steps, size, consistency, anchor, scope
+        )
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        # Older looks have no scope: leave it out when unset, so their cache keys hold.
+        if d["scope"] is None:
+            del d["scope"]
+        return d
 
     @property
     def resolved(self) -> tuple[str, float, float, float]:
@@ -300,6 +340,64 @@ def relight_init(rgb: np.ndarray, depth_m: np.ndarray, sun: Sun) -> np.ndarray:
     return (np.clip(out, 0, 1) * 255).astype(np.uint8)
 
 
+def up_vector(depth_m: np.ndarray, normals: np.ndarray | None = None) -> np.ndarray:
+    """World up in the pano camera frame, from the ground: the mean normal of nearby
+    surfaces below the horizon that roughly face image-up. Handles tilted (bike) captures
+    without the pano's rotation; falls back to image-up."""
+    h, w = depth_m.shape
+    n = normals_from_depth(depth_m) if normals is None else normals
+    lat = (0.5 - (np.arange(h) + 0.5) / h) * 180
+    rows = (lat < -20) & (lat > -70)
+    d = depth_m[rows]
+    cand = n[rows][(d < 15) & (n[rows][..., 1] < -0.5)]
+    if len(cand) < 50:
+        return np.array([0.0, -1.0, 0.0], np.float32)
+    v = cand.mean(axis=0)
+    return (v / max(float(np.linalg.norm(v)), 1e-9)).astype(np.float32)
+
+
+def region_strengths(
+    depth_m: np.ndarray, width: int, height: int, regions: tuple[float, float, float]
+) -> np.ndarray:
+    """Per-pixel img2img strength (H, W): `regions` = (up-facing, sky, everything else).
+    Up-facing = normal within ~25° of world up (ground, roofs, ledges). Soft edges, so the
+    change fades in instead of stopping at a line."""
+    up_s, sky_s, rest_s = regions
+    d = _resize_depth(depth_m, width, height)
+    sky = (d >= SKY_M * 0.99).astype(np.float32)
+    n = normals_from_depth(d)
+    up = np.clip(n @ up_vector(d, n), -1, 1)
+    t = np.clip((up - 0.82) / (0.94 - 0.82), 0, 1)
+    upward = (t * t * (3 - 2 * t)) * (1 - sky)
+    m = rest_s + (up_s - rest_s) * upward + (sky_s - rest_s) * sky
+    sigma = max(1.0, width / 512)
+    # The left and right edges are neighbours: blur across the seam too.
+    pad = int(sigma * 4)
+    wrapped = np.concatenate([m[:, -pad:], m, m[:, :pad]], axis=1).astype(np.float32)
+    blurred = cv2.GaussianBlur(wrapped, (0, 0), sigma)[:, pad:-pad]
+    return np.clip(blurred, 0.05, 0.95).astype(np.float32)
+
+
+def edges_image(rgb: np.ndarray) -> np.ndarray:
+    """ControlNet Canny input: white edges on black (RGB uint8), thresholds from the median."""
+    grey = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    grey = cv2.GaussianBlur(grey, (0, 0), 1.0)
+    med = float(np.median(grey))
+    lo, hi = int(max(0, 0.66 * med)), int(min(255, 1.33 * med))
+    e = cv2.Canny(grey, lo, max(hi, lo + 1))
+    return np.repeat(e[..., None], 3, axis=2)
+
+
+def strength_map_for(
+    mask: np.ndarray | None, strength: float, known_strength: float | None
+) -> np.ndarray | None:
+    """The tour's two-level refine (mask 1 = free, 0 = known) as a strength map."""
+    if mask is None or known_strength is None:
+        return None
+    m = mask.astype(np.float32)
+    return m * strength + (1 - m) * known_strength
+
+
 # ---------------------------------------------------------------- seamless convolutions
 
 
@@ -363,6 +461,9 @@ class Stylizer(Protocol):
         cancelled: Callable[[], bool],
         refine_mask: np.ndarray | None = None,
         known_strength: float | None = None,
+        strength_map: np.ndarray | None = None,
+        edges_rgb: np.ndarray | None = None,
+        edges_scale: float = 0.0,
     ) -> np.ndarray: ...
 
 
@@ -388,12 +489,31 @@ def stylize_pano(
     init = relight_init(img, depth_m, params.sun) if params.sun else img
     control = control_image(depth_m, w, h)
     prompt, strength, control_scale, guidance = params.resolved
-    refine = {}
+    refine: dict[str, Any] = {}
+    preset = PRESETS.get(params.preset or "")
+    regional = params.scope == "regions" and preset is not None and preset.regions is not None
+    smap = None
+    if regional:
+        assert preset is not None and preset.regions is not None
+        # An explicit strength scales the whole map (the preset's numbers are for its default).
+        k = (params.strength / preset.strength) if params.strength is not None else 1.0
+        smap = np.clip(region_strengths(depth_m, w, h, preset.regions) * k, 0.05, 0.95)
+        strength = float(smap.max())
     if warped is not None:
         look, mask = warped
         m = mask[..., None]
         init = (look.astype(np.float32) * (1 - m) + init.astype(np.float32) * m).astype(np.uint8)
-        refine = {"refine_mask": mask, "known_strength": min(KNOWN_STRENGTH, strength)}
+        known = min(KNOWN_STRENGTH, strength)
+        if smap is not None:
+            # Areas the neighbour's look covers change at most by the known strength.
+            smap = mask * smap + (1 - mask) * np.minimum(smap, known)
+        else:
+            refine = {"refine_mask": mask, "known_strength": known}
+    if smap is not None:
+        refine["strength_map"] = smap.astype(np.float32)
+    if regional and preset is not None and preset.edges_scale > 0:
+        refine["edges_rgb"] = edges_image(img)
+        refine["edges_scale"] = preset.edges_scale
     out = model(
         init,
         control,
@@ -423,6 +543,15 @@ def stylize_pano(
             "seamDiff": round(seam, 2),
             "adjacentDiff": round(inner, 2),
             **({"refinedFraction": round(float(warped[1].mean()), 3)} if warped else {}),
+            **(
+                {
+                    "scope": "regions",
+                    "meanStrength": round(float(smap.mean()), 3),
+                    "edgesScale": preset.edges_scale if preset else 0.0,
+                }
+                if smap is not None and regional
+                else {}
+            ),
         },
     )
 
@@ -430,13 +559,15 @@ def stylize_pano(
 class DiffusersStylizer:
     """SD 1.5 + ControlNet Depth with our own denoising loop (seamless convs, per-step
     progress and cancel). fp16 UNet/ControlNet on MPS/CUDA, fp32 VAE (fp16 VAE decodes to
-    black on MPS), attention slicing to fit the 1536×768 latent."""
+    black on MPS), attention slicing to fit the 1536×768 latent. The edge (Canny)
+    ControlNet for weather looks loads on first use; if it can't, looks use depth alone."""
 
     def __init__(
         self,
         device: "torch.device",  # noqa: F821
         base_model: str = DEFAULT_BASE_MODEL,
         controlnet: str = DEFAULT_CONTROLNET,
+        edges_controlnet: str = DEFAULT_EDGES_CONTROLNET,
     ) -> None:
         import torch
         from diffusers import (
@@ -479,6 +610,32 @@ class DiffusersStylizer:
             self.controlnet.set_attention_slice(2)
         self.vae.enable_slicing()
         self.vae_scale = float(self.vae.config.scaling_factor)
+        self._edges_id = edges_controlnet
+        self._edges: Any = None
+        self._edges_failed = False
+        self._kw = kw
+
+    def _edges_model(self) -> Any:
+        if self._edges is not None or self._edges_failed:
+            return self._edges
+        try:
+            from diffusers import ControlNetModel
+
+            m = ControlNetModel.from_pretrained(
+                self._edges_id, torch_dtype=self.dtype, **self._kw
+            ).to(self.device)
+            m.eval().requires_grad_(False)
+            wrap_horizontally(m)
+            if self.device.type == "mps":
+                m.set_attention_slice(2)
+            self._edges = m
+            self.model_id += f"+{self._edges_id}"
+        except Exception as err:  # offline or missing weights: depth control only
+            import logging
+
+            logging.getLogger(__name__).warning("Edge ControlNet unavailable: %s", err)
+            self._edges_failed = True
+        return self._edges
 
     def _embed(self, texts: list[str]) -> "torch.Tensor":  # noqa: F821
         ids = self.tokenizer(
@@ -506,8 +663,16 @@ class DiffusersStylizer:
         cancelled: Callable[[], bool],
         refine_mask: np.ndarray | None = None,
         known_strength: float | None = None,
+        strength_map: np.ndarray | None = None,
+        edges_rgb: np.ndarray | None = None,
+        edges_scale: float = 0.0,
     ) -> np.ndarray:
         torch = self._torch
+        if strength_map is None:
+            strength_map = strength_map_for(refine_mask, strength, known_strength)
+        if strength_map is not None:
+            strength = float(strength_map.max())
+        edges_model = self._edges_model() if edges_rgb is not None and edges_scale > 0 else None
         dev, dt = self.device, self.dtype
         with torch.inference_mode():
             emb = self._embed([negative, prompt])
@@ -517,6 +682,10 @@ class DiffusersStylizer:
             x0 = self.vae.encode(img).latent_dist.mean * self.vae_scale
             cond = torch.from_numpy(control_rgb).permute(2, 0, 1)[None].to(dev, dt) / 255.0
             cond = torch.cat([cond, cond])
+            edges = None
+            if edges_model is not None and edges_rgb is not None:
+                edges = torch.from_numpy(edges_rgb).permute(2, 0, 1)[None].to(dev, dt) / 255.0
+                edges = torch.cat([edges, edges])
 
             self.scheduler.set_timesteps(steps, device=dev)
             all_t = self.scheduler.timesteps
@@ -524,14 +693,15 @@ class DiffusersStylizer:
             timesteps = all_t[start:]
             noise = torch.randn(x0.shape, generator=gen, dtype=torch.float32).to(dev)
             latents = self.scheduler.add_noise(x0, noise, timesteps[:1])
-            # Differential img2img: until step `release`, covered areas are reset to the init
-            # noised to the current level, so they only change by `known_strength`.
-            mask = release = None
-            if refine_mask is not None and known_strength is not None:
+            # Differential img2img: a pixel with strength s is held to the init, noised to the
+            # current level, until the noise level drops to s; after that it is free. So it
+            # changes as much as plain img2img at strength s would (tours: covered areas at the
+            # known strength; weather looks: a strength per region).
+            smap = None
+            if strength_map is not None:
                 lh, lw = x0.shape[-2:]
-                small = cv2.resize(refine_mask.astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA)
-                mask = torch.from_numpy(small)[None, None].to(dev)
-                release = min(steps, int(round(steps * (1 - known_strength))))
+                small = cv2.resize(strength_map.astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA)
+                smap = torch.from_numpy(small)[None, None].to(dev)
             n = len(timesteps)
             for i, t in enumerate(timesteps):
                 if cancelled():
@@ -546,6 +716,17 @@ class DiffusersStylizer:
                     conditioning_scale=control_scale,
                     return_dict=False,
                 )
+                if edges is not None:
+                    down_e, mid_e = edges_model(
+                        x,
+                        t,
+                        encoder_hidden_states=emb,
+                        controlnet_cond=edges,
+                        conditioning_scale=edges_scale,
+                        return_dict=False,
+                    )
+                    down = [a + b for a, b in zip(down, down_e, strict=True)]
+                    mid = mid + mid_e
                 eps = self.unet(
                     x,
                     t,
@@ -557,9 +738,11 @@ class DiffusersStylizer:
                 eps = uncond + guidance * (text - uncond)
                 latents = self.scheduler.step(eps, t, latents.float()).prev_sample
                 nxt = start + i + 1
-                if mask is not None and release is not None and nxt < release:
-                    known = self.scheduler.add_noise(x0, noise, all_t[nxt : nxt + 1])
-                    latents = mask * latents + (1 - mask) * known
+                if smap is not None and nxt < steps:
+                    free = (smap >= 1 - nxt / steps).to(latents.dtype)
+                    if float(free.min()) < 1:
+                        known = self.scheduler.add_noise(x0, noise, all_t[nxt : nxt + 1])
+                        latents = free * latents + (1 - free) * known
                 progress((i + 1) / (n + 1), f"step {i + 1}/{n}")
             if cancelled():
                 raise Cancelled()

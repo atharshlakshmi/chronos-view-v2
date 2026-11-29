@@ -34,7 +34,14 @@ from backend.pipeline.consistency import (
     warp_error,
     warp_to,
 )
-from backend.pipeline.stylize import CONSISTENCY, PRESETS, SIZES, BadParams, LookParams
+from backend.pipeline.stylize import (
+    CONSISTENCY,
+    PRESETS,
+    SIZES,
+    BadParams,
+    LookParams,
+    default_scope,
+)
 
 MAX_STOPS = 25
 
@@ -248,6 +255,7 @@ class TourService:
                     "sun": sun,
                     "consistency": consistency,
                     "anchor": prev["key"] if (consistency and prev) else None,
+                    "scope": default_scope(vibe["preset"], vibe["prompt"]),
                 }
             )
             key = self.looks.key_for(image_sha1, params)

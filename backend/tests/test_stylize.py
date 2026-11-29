@@ -11,8 +11,13 @@ from backend.pipeline.equirect import equirect_directions
 from backend.pipeline.stylize import (
     BadParams,
     LookParams,
+    PRESETS,
     Sun,
     control_image,
+    default_scope,
+    edges_image,
+    region_strengths,
+    up_vector,
     normals_from_depth,
     relight_init,
     shading_map,
@@ -91,3 +96,56 @@ def test_two_sun_azimuths_give_opposite_shading() -> None:
     a = relight_init(rgb, depth, Sun(-90.0, 20.0)).astype(float)
     b = relight_init(rgb, depth, Sun(90.0, 20.0)).astype(float)
     assert a[wall].mean() > b[wall].mean() + 40
+
+
+def test_weather_scope_validates_and_keeps_old_keys() -> None:
+    p = LookParams.from_dict({"preset": "snow", "scope": "regions"})
+    assert p.scope == "regions" and p.to_dict()["scope"] == "regions"
+    # Looks made before scopes existed keep the same params dict (and cache key).
+    assert "scope" not in LookParams.from_dict({"preset": "snow"}).to_dict()
+    with pytest.raises(BadParams):
+        LookParams.from_dict({"preset": "watercolour", "scope": "regions"})
+    with pytest.raises(BadParams):
+        LookParams.from_dict({"preset": "snow", "scope": "everything"})
+    assert default_scope("snow", "") == "regions"
+    assert default_scope("snow", "at dusk") is None
+    assert default_scope("watercolour", "") is None
+    assert default_scope(None, "rain") is None
+
+
+def test_region_strengths_change_ground_and_sky_more_than_walls() -> None:
+    depth = street()
+    up_s, sky_s, rest_s = PRESETS["snow"].regions  # type: ignore[misc]
+    m = region_strengths(depth, W, H, (up_s, sky_s, rest_s))
+    ground = m[int(H * 0.85), W // 8]
+    wall = m[H // 2 - 4, W * 3 // 4]
+    sky = m[int(H * 0.1), W // 2]
+    assert abs(ground - up_s) < 0.03 and abs(sky - sky_s) < 0.03 and abs(wall - rest_s) < 0.03
+    # Seamless: across the edges it changes no more than between neighbouring columns
+    # (this street's wall happens to end right at the seam).
+    seam = np.abs(m[:, 0] - m[:, -1]).mean()
+    inner = np.abs(m[:, 1] - m[:, 2]).mean()
+    assert seam <= inner * 1.5 + 0.005
+
+
+def test_up_vector_follows_a_tilted_camera() -> None:
+    assert np.allclose(up_vector(street()), [0, -1, 0], atol=0.05)
+    # Tilt the scene 20° about the camera's x axis: the ground normal turns with it.
+    d = equirect_directions(W, H)
+    a = np.radians(20)
+    rot = np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]])
+    world = d @ rot.T  # camera direction -> level world direction
+    depth = np.full((H, W), SKY_M, np.float32)
+    down = world[..., 1] > 1e-3
+    depth[down] = 2.2 / world[..., 1][down]
+    up = up_vector(depth)
+    expected = rot.T @ np.array([0, -1, 0])
+    assert float(up @ expected) > 0.98
+
+
+def test_edges_image_marks_outlines() -> None:
+    rgb = np.zeros((64, 64, 3), np.uint8)
+    rgb[16:48, 16:48] = 200
+    e = edges_image(rgb)
+    assert e.shape == (64, 64, 3) and e[:, :, 0].max() == 255
+    assert e[32, 32, 0] == 0 and e[0, 0, 0] == 0

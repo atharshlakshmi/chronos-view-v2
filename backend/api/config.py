@@ -24,6 +24,7 @@ class Settings:
     sky_model: str = "nvidia/segformer-b2-finetuned-ade-512-512"
     style_model: str = "stable-diffusion-v1-5/stable-diffusion-v1-5"
     style_controlnet: str = "lllyasviel/control_v11f1p_sd15_depth"
+    style_edges_controlnet: str = "lllyasviel/control_v11p_sd15_canny"
 
 
 def load_settings() -> Settings:
@@ -39,4 +40,6 @@ def load_settings() -> Settings:
         sky_model=os.getenv("CHRONOS_SKY_MODEL") or Settings.sky_model,
         style_model=os.getenv("CHRONOS_STYLE_MODEL") or Settings.style_model,
         style_controlnet=os.getenv("CHRONOS_STYLE_CONTROLNET") or Settings.style_controlnet,
+        style_edges_controlnet=os.getenv("CHRONOS_STYLE_EDGES_CONTROLNET")
+        or Settings.style_edges_controlnet,
     )

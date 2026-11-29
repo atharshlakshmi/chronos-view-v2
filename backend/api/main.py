@@ -62,7 +62,9 @@ def _hf_stylizer(settings: Settings, device: torch.device) -> Callable[[], Styli
     def load() -> Stylizer:
         from backend.pipeline.stylize import DiffusersStylizer
 
-        return DiffusersStylizer(device, settings.style_model, settings.style_controlnet)
+        return DiffusersStylizer(
+            device, settings.style_model, settings.style_controlnet, settings.style_edges_controlnet
+        )
 
     return load
 
