@@ -69,13 +69,15 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Calibrated so the ground is 2.2 m below the camera.
   - `depth.json` holds provenance; a result is reused while `modelVersion` matches.
   - Decoded in the browser by `core/depthMap.ts`.
+  - `rig.png` (same job, `pipeline/rig.py`): 8-bit camera rig mask (rider, bike, car under the camera; SegFormer on a view straight down, components touching the nadir). Optional: `DepthMap.rig`, versioned in `depth.json` `rig.version`; add it to older depth with `precompute_depth --rig-only --all`.
 - **Depth warp:**
   - Each pano is a displaced sphere mesh at its SfM position (`viewer/depthShader.ts`), and both render from the moving camera.
   - The warp mode is chosen once per step: `depth` needs depth for both panos, else `proxy`.
   - Walks are driven by speed (`transitions/walkMotion.ts`, `Transition.mixAt`): held keys keep cruising speed through panos and the next step inherits it. Anything on the arrival path must be ready before arrival: the next pano's image (`prepareNext`) and depth are loaded mid-step. Don't add awaits between arrival and `continuePendingStep`.
   - Crossing captures: `transitionTo({ matchColour })` grades the incoming pano to the screen (`viewer/colourMatch.ts`) and relaxes it to the true photo; walk steps only, photo→photo or look→look. Never grade years or compare. Junction links are scored by `eraPenaltyM` (`sources/links.ts`).
   - Pass known depth into `transitionTo({ depth })`. Attaching it afterwards is too late.
-  - Feel (11-29): each step follows `transitions/walkPath.ts` (Hermite curve, direction continuous across steps, exact at both panos); speeds in `WALK_SPEEDS` (default walk 1.6 m/s, Shift glides); body motion (`viewer/bodyMotion.ts`) is zero at rest, so a still pano is always seen from its centre. Motion blur is a post pass (`viewer/postShader.ts`) only while moving.
+  - Feel (11-29): each step follows `transitions/walkPath.ts` (Hermite curve, direction continuous across steps, exact at both panos); speeds in `WALK_SPEEDS` (default walk 1.6 m/s, Shift glides); no body motion (removed 11-29, owner's request): the camera stays on the path, and the view turns with the street (`turnWithStreet`). A still pano is always seen from its centre. Motion blur is a post pass (`viewer/postShader.ts`) only while moving.
+  - Rig: the depth mesh gives rig pixels (`rig.png`, else the bottom of the pano) ~0 weight so the other pano shows the street; otherwise the next pano's rider is painted on the street ahead.
   - Depth blend: mesh targets have two attachments (colour + weight, distance + angle weight; GLSL3); the composite does a soft depth test and angle weighting. Per step, `viewer/depthAgree.ts` fits only the depth *ratio* between the two panos (sA·sB = 1; fitting both drifts large). `viewer.depthTuning` switches both off for A/B checks.
   - Keep depth work off the walking path: PNGs decode in a worker (`depth/decodeAsync.ts`), textures preload via `viewer.preloadDepth`, and backend jobs wait for `depth.setWalking(false)` + 1.2 s (they share the GPU).
 - **Looks (Stage 5):**

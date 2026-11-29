@@ -22,7 +22,7 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 
 - **Map:** MapLibre (OpenFreeMap dark), Mapillary 360° coverage, marker and heading cone, multi-year spot dots.
 - **Viewer:** three.js 360° viewer levelled by SfM rotation; nav arrows (sequence prev/next plus the best pano per 45° sector); URL hash restores pano and view.
-- **Walking:** the camera moves the real SfM offset. **⚙ → Walking** picks Depth warp (default), Proxy warp or Crossfade. Depth warp falls back to the proxy when either pano lacks depth. Holding ↑ walks at 1.6 m/s (⚙ → Speed: Walk / Brisk / Glide; Shift + ↑ glides at 6.5 m/s) through panos (no stop at each one; brakes onto a pano on release), along a smooth curve with no corner at each pano, stays in the same capture run, and prepares the next pano's image and depth mid-step. Body motion (bob, sway, roll, turning with the street), motion blur and hiding the camera rig are ⚙ switches (all on). The depth blend uses a soft depth test, angle weights and a per-step depth ratio between the two panos.
+- **Walking:** the camera moves the real SfM offset. **⚙ → Walking** picks Depth warp (default), Proxy warp or Crossfade. Depth warp falls back to the proxy when either pano lacks depth. Holding ↑ walks at 1.6 m/s (⚙ → Speed: Walk / Brisk / Glide; Shift + ↑ glides at 6.5 m/s) through panos (no stop at each one; brakes onto a pano on release), along a smooth curve with no corner at each pano, stays in the same capture run, and prepares the next pano's image and depth mid-step. Turning with the street, motion blur and hiding the camera rig are ⚙ switches (all on); there is no body motion (removed 11-29). Mid-step, the rider under each camera (`rig.png`, a SegFormer mask made with the depth) gets almost no weight, so the other pano's street shows instead of the next pano's rider. The depth blend uses a soft depth test, angle weights and a per-step depth ratio between the two panos.
 - **Sources:** Mapillary and Local (`data/panos/` via a Vite dev plugin); Export writes there.
 - **Time travel (Stage 2):** a "Years here" timeline, year switching that keeps the view direction, and Compare (blend or wipe) with automatic yaw alignment and a manual nudge.
 - **Depth (Stage 4):** `DepthProvider` loads depth from disk → backend cache → a backend job, for the current pano and its neighbours. Also a **Depth view** toggle (`V`) and a depth status line.
@@ -40,9 +40,9 @@ Setup as below (backend + frontend). The first weather look downloads ControlNet
 **Walking**
 1. **Pace:** at Market Square on the demo street (stop 1, face west), hold ↑ for ~10 s: a walking pace (~1.6 m/s, about 3 s per pano), no stop at any pano, no sharp turn where the street bends; release and it slows onto a pano. A single tap moves one pano in about 3–4 s.
 2. **Glide:** Shift + ↑ glides at the old speed; **⚙ → Speed → Glide** makes it the default; the choice survives a reload.
-3. **Body motion:** while walking there's a slight bob and sway; standing still there's none. **⚙ → Body motion** off makes it perfectly steady.
+3. **Steady camera:** no bob or sway while walking; round a bend the view turns with the street, and **⚙ → Turn with the street** off stops that.
 4. **Motion blur:** the screen edges blur a little while moving and are sharp at rest; **⚙ → Motion blur** off removes it.
-5. **Camera rig:** look straight down: the cyclist is blurred away; **⚙ → Hide camera rig** off shows it.
+5. **Camera rig:** look straight down: the cyclist is blurred away. Hold ↑ on the demo street looking ahead and a little down (pitch about −30°): the next pano's rider (hood, helmet, handlebars) no longer appears on the street ahead mid-step. **⚙ → Hide camera rig** off brings it back.
 6. **Smoothness:** walking holds 60 fps (DevTools performance, or `__chronos.viewer` in the console).
 
 **Weather looks**
@@ -88,6 +88,7 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 - Vector-tile IDs above 2^53 are corrupted; only Graph API IDs are fetched.
 - Graph API latency grows with result count (about 1 s for 17 m, 7 s for 120 m), so queries stay small.
 - The demo route's 2026 sequence is bike-mounted (cyclist in the nadir); Stage 6 can swap in another year.
+- Rider mask: from an AI model, so a bag or part of an arm can be missed. Just under the walking path, where neither photo saw the street, a little of the rider can still show. Panos with depth but no `rig.png` fall back to fading a fixed area straight down.
 
 **Depth and walking**
 - Depth scale is calibrated to a 2.2 m camera height, not measured, so car-roof or head-height captures are slightly off (`depth.json` → `stats.scale`).
@@ -186,6 +187,8 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 | 11-29 | Looks drawn over the photo with detail transfer (look's low mip × photo / its low mip) | Keeps the real windows, signs and textures and makes strength a live slider; old stored looks benefit too |
 | 11-29 | Weather presets made per region (differential diffusion with a depth strength map) + ControlNet Canny; `scope` param, left out of `to_dict` when unset | Real-model test on demo stop 3: the whole-picture Snow rebuilt the market and facades, the regions version kept them; old cache keys hold |
 | 11-29 | Depth agreement fits only the A/B ratio | Fitting both scales ran to the upper bound (1.7×) on every step: larger depth hides parallax, so the error always shrinks |
+| 11-29 | Body motion removed (owner didn't like it); turning with the street kept as its own ⚙ switch | Owner's request; turning is what keeps the view along a bending street |
+| 11-29 | Rider mask `rig.png` from SegFormer on a view straight down, components touching the nadir; separate file next to depth, not a depth version bump | The depth model flattens the rider onto the ground, so depth can't find it, and comparing neighbouring photos matched plain street as well as the rider; a separate file needs no depth recompute and older depth works without it |
 | 11-24 | Dev store sends file contents raw (it JSON-encoded Buffers, which broke `depth.json`/`index.json` reads) | Bug found while testing offline looks |
 
 ## Next steps

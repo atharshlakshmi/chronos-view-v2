@@ -362,11 +362,12 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Walking**
 - [x] Smooth path: each step is a Hermite curve that starts along the previous step's direction (`transitions/walkPath.ts`); the end direction overshoots the chord by half the deviation, so zig-zagging panos straighten out instead of snaking
 - [x] Walking pace: `WALK_SPEEDS` walk 1.6 / brisk 3.2 / glide 6.5 m/s (⚙ → Speed; Shift + ↑ glides)
-- [x] Body motion (`viewer/bodyMotion.ts`): bob per footstep, sway and roll per stride, faded by speed; the view turns with the path when it looks within 65° of the way ahead
+- [x] ~~Body motion (bob, sway, roll)~~: built, then removed on 11-29 at the owner's request. Kept: the view turns with the path when it looks within 65° of the way ahead (⚙ → Turn with the street)
 - [x] Motion blur: radial blur from the focus of expansion, by speed, as a post pass only while moving (`viewer/postShader.ts`)
 - [x] Depth blend: two-attachment mesh targets (colour + weight, distance + angle weight), soft depth test and angle weights in the composite
 - [x] Neighbour depth agreement (`viewer/depthAgree.ts`): per step, the depth *ratio* between the two panos (sA·sB = 1)
 - [x] Camera rig: nadir blurred when standing, down-weighted mid-step so the other pano covers the ground (⚙ → Hide camera rig)
+- [x] Rider mask (11-29, owner's report "the movement shows the helmet"): `rig.png` per pano from SegFormer looking straight down (`pipeline/rig.py`, written by the depth job; `precompute_depth --rig-only --all` for stored depth); the depth blend gives the rider ~0 weight, so the other pano's street replaces the next pano's rider painted on the street ahead
 - [x] Smooth light between captures (done 11-28, before this list)
 - [ ] Pose refinement by feature matching (SuperPoint/LightGlue): *not done* (stretch; needs a new model and plumbing poses through the viewer)
 - [ ] Free walking (WASD anywhere along the street): *not done* (stretch; a new rendering model, not a change to steps)
