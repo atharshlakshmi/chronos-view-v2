@@ -42,6 +42,16 @@ import {
 } from './depthShader';
 import { panoFragmentShader, panoVertexShader } from './panoShader';
 import { SunMarker } from './sunMarker';
+import {
+  IDENTITY,
+  applyGrade,
+  imageStats,
+  matchGrade,
+  relaxWeight,
+  weighted,
+  type ColourStats,
+  type Grade,
+} from './colourMatch';
 import { advanceWalk, type WalkState } from '../transitions/walkMotion';
 import {
   DEFAULT_PROXY,
@@ -78,6 +88,8 @@ export interface TransitionOptions {
   onProgress?: (travel: number) => void;
   /** Depth of the new pano if already known (needed up front for a depth-warped step). */
   depth?: DepthMap;
+  /** Grade the new pano to match the light on screen, then ease to its own (walk steps). */
+  matchColour?: boolean;
 }
 
 /** A large texture being filled strip by strip while the current image stays on screen. */
@@ -147,6 +159,15 @@ export class PanoViewer {
   lastWarp: WarpMode = 'none';
   /** Walk key held right now (true = backwards), or null. */
   private heldWalk: boolean | null = null;
+  /** Colour statistics of each slot's image (computed when first needed). */
+  private readonly slotStats: Record<Slot, ColourStats | null> = { A: null, B: null };
+  /** A slot's colour match and when it was made; it relaxes to the identity (colourMatch.ts). */
+  private readonly slotGrade: Record<Slot, { grade: Grade; at: number } | null> = {
+    A: null,
+    B: null,
+  };
+  /** Off: steps show every capture in its own colours straight away. */
+  matchColours = true;
   /** Speed at the end of the last walk step, for a seamless next step. */
   private carry: { v: number; at: number } | null = null;
   private readonly cleanup: (() => void)[] = [];
@@ -184,6 +205,10 @@ export class PanoViewer {
         uReproject: { value: 0 },
         uDepthScale: { value: 1 },
         uDebugDepth: { value: 0 },
+        uGainA: { value: new Vector3(1, 1, 1) },
+        uOffA: { value: new Vector3() },
+        uGainB: { value: new Vector3(1, 1, 1) },
+        uOffB: { value: new Vector3() },
         uProxy: {
           value: new Vector3(
             DEFAULT_PROXY.cameraHeight,
@@ -220,6 +245,7 @@ export class PanoViewer {
     this.clearCompare();
     this.finishTransition();
     this.setSlot('A', panoId, bitmap, meta);
+    this.measureSlot('A', panoId, bitmap);
     if (depth) this.setDepth(panoId, depth);
     this.clearSlot('B');
     this.resetMotion();
@@ -242,8 +268,11 @@ export class PanoViewer {
       this.showPano(panoId, bitmap, meta, opts.depth);
       return Promise.resolve();
     }
+    const now = performance.now();
     this.setSlot('B', panoId, bitmap, meta);
     if (opts.depth) this.setDepth(panoId, opts.depth);
+    if (opts.matchColour && this.matchColours) this.matchSlotB(panoId, bitmap, now);
+    else this.measureSlot('B', panoId, bitmap);
     const u = this.material.uniforms;
     (u.uPosA!.value as Vector3).set(0, 0, 0);
     (u.uPosB!.value as Vector3).set(...opts.offset);
@@ -256,7 +285,6 @@ export class PanoViewer {
     if (mode === 'depth' && !(this.slotDepth.A && this.slotDepth.B)) mode = 'proxy';
     this.lastWarp = mode;
     if (mode === 'depth') this.prepareDepthPass(opts.offset);
-    const now = performance.now();
     const carried = this.carry && now - this.carry.at < CARRY_SPEED_MS ? this.carry.v : 0;
     this.carry = null;
     return new Promise((resolve) => {
@@ -282,7 +310,12 @@ export class PanoViewer {
       return;
     }
     this.cancelUpload();
+    // Small images may be a different picture (a look): re-measure. Wide ones are the
+    // full-resolution copy of the same photo, so its statistics still hold.
     if (bitmap.width <= DIRECT_UPLOAD_MAX_WIDTH) {
+      const slot = this.slotOf(panoId)!;
+      this.slotStats[slot] = null;
+      this.measureSlot(slot, panoId, bitmap);
       this.replaceSlotTexture(panoId, this.makeTexture(bitmap));
       return;
     }
@@ -377,7 +410,60 @@ export class PanoViewer {
     (tex.image as ImageBitmap | undefined)?.close?.();
   }
 
+  /**
+   * Grade the incoming pano so it starts out looking like what is on screen (pano A with
+   * its own grade, which may still be relaxing from the previous step). The statistics
+   * arrive a frame or two later; the match counts from the start of the step.
+   */
+  private matchSlotB(panoId: string, bitmap: ImageBitmap, start: number): void {
+    const statsA = this.slotStats.A;
+    void imageStats(bitmap).then((statsB) => {
+      if (this.slotIds.B !== panoId || !statsB) return;
+      this.slotStats.B = statsB;
+      if (!statsA || this.slotStats.A !== statsA) return;
+      const shown = applyGrade(statsA, this.gradeAt('A', performance.now()));
+      this.slotGrade.B = { grade: matchGrade(statsB, shown), at: start };
+      this.requestRender();
+    });
+  }
+
+  /** Measure the pano now in a slot (for the next step's match). */
+  private measureSlot(slot: Slot, panoId: string, bitmap: ImageBitmap): void {
+    void imageStats(bitmap).then((stats) => {
+      if (this.slotIds[slot] === panoId && stats) this.slotStats[slot] = stats;
+    });
+  }
+
+  private gradeAt(slot: Slot, now: number): Grade {
+    const g = this.slotGrade[slot];
+    if (!g) return IDENTITY;
+    const k = relaxWeight(now - g.at);
+    if (k <= 0) {
+      this.slotGrade[slot] = null;
+      return IDENTITY;
+    }
+    return weighted(g.grade, k);
+  }
+
+  /** Push the current grades to the shaders; returns true while one is still relaxing. */
+  private applyGrades(now: number): boolean {
+    const u = this.material.uniforms;
+    for (const slot of ['A', 'B'] as const) {
+      const g = this.gradeAt(slot, now);
+      (u[`uGain${slot}`]!.value as Vector3).set(...g.gain);
+      (u[`uOff${slot}`]!.value as Vector3).set(...g.offset);
+      const mesh = this.depthPass?.meshes[slot].material.uniforms;
+      if (mesh) {
+        (mesh.uGain!.value as Vector3).set(...g.gain);
+        (mesh.uOff!.value as Vector3).set(...g.offset);
+      }
+    }
+    return this.slotGrade.A !== null || this.slotGrade.B !== null;
+  }
+
   private setSlot(slot: Slot, panoId: string, bitmap: ImageBitmap, meta: PanoPose): void {
+    this.slotStats[slot] = null;
+    this.slotGrade[slot] = null;
     const u = this.material.uniforms;
     this.disposeTexture(u[`uPano${slot}`]!.value as Texture);
     u[`uPano${slot}`]!.value = this.makeTexture(bitmap);
@@ -490,6 +576,8 @@ export class PanoViewer {
             uPos: { value: new Vector3() },
             uTexel: { value: new Vector2(1 / 1024, 1 / 512) },
             uEdge: { value: new Vector2(...DEPTH_EDGE) },
+            uGain: { value: new Vector3(1, 1, 1) },
+            uOff: { value: new Vector3() },
           },
           side: DoubleSide,
         }),
@@ -632,6 +720,7 @@ export class PanoViewer {
   ): void {
     this.finishTransition();
     this.setSlot('B', panoId, bitmap, meta);
+    this.slotGrade.A = null; // years are compared in their true colours
     this.resetMotion();
     this.comparing = true;
     this.compareOffset = opts.offset ?? null;
@@ -671,6 +760,8 @@ export class PanoViewer {
     u.value = this.blank;
     this.slotIds[slot] = null;
     this.slotPoses[slot] = null;
+    this.slotStats[slot] = null;
+    this.slotGrade[slot] = null;
     this.setSlotDepth(slot, null);
   }
 
@@ -699,6 +790,10 @@ export class PanoViewer {
     this.slotIds.B = null;
     this.slotPoses.A = this.slotPoses.B;
     this.slotPoses.B = null;
+    this.slotStats.A = this.slotStats.B;
+    this.slotGrade.A = this.slotGrade.B;
+    this.slotStats.B = null;
+    this.slotGrade.B = null;
     const depthB = this.slotDepth.B;
     this.slotDepth.B = null; // moved to A, not disposed
     u.uDepthB!.value = this.blank;
@@ -798,9 +893,11 @@ export class PanoViewer {
   }
 
   private render(): void {
-    const animating = this.stepAnimation(performance.now());
+    const now = performance.now();
+    const animating = this.stepAnimation(now);
     const uploading = this.stepUpload();
-    if (animating || uploading) this.requestRender();
+    const relaxing = this.applyGrades(now);
+    if (animating || uploading || relaxing) this.requestRender();
     this.camera.fov = this.view.fov;
     this.camera.rotation.set(this.view.pitch * DEG, -this.view.yaw * DEG, 0);
     this.camera.updateProjectionMatrix();

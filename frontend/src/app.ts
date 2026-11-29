@@ -54,6 +54,7 @@ interface HashState {
 
 const HEALTH_POLL_MS = 15_000;
 const WALK_PREF_KEY = 'chronos.walk';
+const MATCH_PREF_KEY = 'chronos.matchColours';
 /** Neighbours further apart than this are a teleport (crossfade), not a walk. */
 const MAX_WALK_M = 35;
 /** Pause on a pano before fetching its full-resolution image. */
@@ -177,6 +178,10 @@ export async function startApp(): Promise<void> {
         writePref(WALK_PREF_KEY, walkChoice.id);
       },
       onDepthView: (on) => setDepthView(on),
+      onMatchColours: (on) => {
+        viewer.matchColours = on;
+        writePref(MATCH_PREF_KEY, on ? '1' : '0');
+      },
       onLooks: (open) => looksPanel.setOpen(open),
       onTour: (open) => tourPanel.setOpen(open),
       onMenuOpen: () => {
@@ -187,6 +192,8 @@ export async function startApp(): Promise<void> {
     WALK_OPTIONS,
   );
   toolbar.setWalk(walkChoice.id);
+  viewer.matchColours = readPref(MATCH_PREF_KEY) !== '0';
+  toolbar.setMatchColours(viewer.matchColours);
   let debugDepthOn = false;
   function setDepthView(on: boolean): void {
     debugDepthOn = on;
@@ -572,6 +579,8 @@ export async function startApp(): Promise<void> {
         photo.close();
         preview = look.bitmap;
       }
+      // Colours are only matched photo→photo or look→look; a style change is meant to show.
+      const sameKind = !!prev && looks.isShowingLook(prev.panoId) === !!look;
       looks.noteShown(panoId, look?.key ?? null);
 
       viewer.setLinks([], () => undefined);
@@ -596,6 +605,7 @@ export async function startApp(): Promise<void> {
               : walkChoice.transition,
           offset: walking ? [e.x, 0, -e.y] : [0, 0, 0],
           depth: depth.get(panoId),
+          matchColour: walking && opts.kind === 'walk' && sameKind,
           onProgress: walking ? (f) => map.setMarker(lerpLatLng(prev, meta, f)) : undefined,
         });
         if (!walking) map.setPosition(meta);

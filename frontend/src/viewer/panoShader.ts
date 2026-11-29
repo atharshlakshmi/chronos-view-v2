@@ -83,6 +83,10 @@ uniform float uHasDepthB;
 uniform float uReproject;   // compare: show B as seen from A's position, via A's depth
 uniform float uDepthScale;  // compare: per-pair multiplier on A's depth (see core/align.ts)
 uniform float uDebugDepth;  // 1 = show depth instead of colour (dimmed colour if none yet)
+uniform vec3 uGainA;  // colour grade per pano, linear light (viewer/colourMatch.ts)
+uniform vec3 uOffA;
+uniform vec3 uGainB;
+uniform vec3 uOffB;
 varying vec3 vDir;
 
 const float INF = 1e9;
@@ -137,15 +141,21 @@ vec4 sampleCompareB(vec3 dir) {
 void main() {
   vec3 dir = normalize(vDir);
   vec4 a = samplePano(uPanoA, uRotA, uPosA, dir);
+  a.rgb = max(a.rgb * uGainA + uOffA, 0.0);
   vec4 color = a;
   // All branches are uniform, so the derivatives inside the samplers stay well defined.
   if (uSplit >= 0.0) {
     vec4 b = uReproject > 0.5 ? sampleCompareB(dir) : samplePano(uPanoB, uRotB, uPosB, dir);
+    b.rgb = max(b.rgb * uGainB + uOffB, 0.0);
     color = gl_FragCoord.x / uResolution.x < uSplit ? a : b;
   } else if (uReproject > 0.5) {
-    color = mix(a, sampleCompareB(dir), uMix);
+    vec4 b = sampleCompareB(dir);
+    b.rgb = max(b.rgb * uGainB + uOffB, 0.0);
+    color = mix(a, b, uMix);
   } else if (uMix > 0.0) {
-    color = mix(a, samplePano(uPanoB, uRotB, uPosB, dir), uMix);
+    vec4 b = samplePano(uPanoB, uRotB, uPosB, dir);
+    b.rgb = max(b.rgb * uGainB + uOffB, 0.0);
+    color = mix(a, b, uMix);
   }
   if (uDebugDepth > 0.5) {
     float d = texture(uDepthA, equirectUv(uRotA, dir)).r;

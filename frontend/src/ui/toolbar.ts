@@ -7,6 +7,7 @@ export interface ToolbarHandlers {
   onExport: () => void;
   onWalkChange: (id: string) => void;
   onDepthView: (on: boolean) => void;
+  onMatchColours: (on: boolean) => void;
   onLooks: (open: boolean) => void;
   onTour: (open: boolean) => void;
   /** The settings menu opened (other cards in the column close). */
@@ -25,6 +26,7 @@ export class Toolbar {
   private readonly dots: NodeListOf<HTMLElement>;
   private readonly walk: HTMLSelectElement;
   private readonly depthBox: HTMLInputElement;
+  private readonly matchBox: HTMLInputElement;
   private readonly menuBtn: HTMLButtonElement;
   private readonly menu: HTMLElement;
   private readonly looksBtn: HTMLButtonElement;
@@ -50,6 +52,9 @@ export class Toolbar {
           </label>
           <label class="field"><span>Walking</span>
             <select class="toolbar__walk"></select>
+          </label>
+          <label class="check" title="When a step crosses to another capture, start in the light on screen and ease into its own over two seconds">
+            <input type="checkbox" class="toolbar__match" checked /> Smooth light between captures
           </label>
           <label class="check toolbar__depth-row">
             <input type="checkbox" class="toolbar__depth" /> Depth view <kbd>V</kbd>
@@ -81,6 +86,8 @@ export class Toolbar {
     this.walk.addEventListener('change', () => handlers.onWalkChange(this.walk.value));
     this.depthBox = el.querySelector('.toolbar__depth')!;
     this.depthBox.addEventListener('change', () => handlers.onDepthView(this.depthBox.checked));
+    this.matchBox = el.querySelector('.toolbar__match')!;
+    this.matchBox.addEventListener('change', () => handlers.onMatchColours(this.matchBox.checked));
     this.looksBtn = el.querySelector('.toolbar__looks')!;
     this.looksBtn.addEventListener('click', () => {
       const open = this.looksBtn.getAttribute('aria-expanded') !== 'true';
@@ -125,6 +132,10 @@ export class Toolbar {
   private setMenu(open: boolean): void {
     this.menu.hidden = !open;
     this.menuBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  setMatchColours(on: boolean): void {
+    this.matchBox.checked = on;
   }
 
   setLooksOpen(open: boolean): void {

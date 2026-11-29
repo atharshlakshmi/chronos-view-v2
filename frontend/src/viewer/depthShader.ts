@@ -44,6 +44,8 @@ uniform sampler2D uPano;
 uniform mat3 uRot;
 uniform vec3 uPos;
 uniform vec2 uEdge;  // log-depth jump where the weight starts / finishes dropping
+uniform vec3 uGain;  // colour grade, linear light (viewer/colourMatch.ts)
+uniform vec3 uOff;
 varying vec3 vWorld;
 varying float vEdge;
 
@@ -52,6 +54,7 @@ void main() {
   // sits at the centre, whatever the triangle's shape.
   vec3 dir = normalize(vWorld - uPos);
   vec4 c = sampleEquirect(uPano, equirectUv(uRot, dir));
+  c.rgb = max(c.rgb * uGain + uOff, 0.0);
   float valid = 1.0 - smoothstep(uEdge.x, uEdge.y, vEdge);
   // Alpha = blend weight; never 0, so covered pixels stay distinguishable from empty ones.
   gl_FragColor = vec4(c.rgb, 0.002 + 0.998 * valid);
