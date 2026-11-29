@@ -1,6 +1,8 @@
 # Improvement ideas
 
-Ideas from the 11-28 brainstorm, aimed at the owner's two complaints. These are not planned work yet: move an item into [PLAN.md](PLAN.md) when it is approved. Items are in order of value for effort.
+Ideas from the 11-28 brainstorm, aimed at the owner's two complaints. Items are in order of value for effort.
+
+**Status (11-29):** built as Stage 6b ([PLAN.md](PLAN.md#stage-6b-realism-pass-m)), except the stretch items: pose refinement (8), free walking (10) and splatting (11) are not done. Walking items 1–7 and 9 and all weather ideas 1–7 are done; the effects decision below was taken by the owner ("work on all the improvements").
 
 ## 1. Walking should feel like walking in the real world
 

@@ -62,7 +62,7 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
 - **Timestamps:** `captured_at` may be local time labelled UTC. Sun and weather use the true instant `capturedAt + timeCorrection.hours` (per sequence; `WeatherController.correctionFor`). Local times come from the Open-Meteo zone name via `weather/timeZone.ts`, never from `utc_offset_seconds` (it ignores daylight saving).
 - **Weather (Stage 3):**
   - `weather/` holds pure logic (`openMeteo`, `sun`, `wmo`, `timeCorrection`, `timeZone`); `WeatherController` wires it to `ui/weatherPanel.ts` and `viewer.setSunMarker`.
-  - Data only: no weather effects are drawn over the photo (removed by the owner's decision).
+  - The capture card is data only: nothing is drawn over the plain photo. Depth weather effects (fog, wet ground, snow/rain) exist only as part of a Look (owner's request, 11-29): `looks/effects.ts` → `viewer/lookShader.ts` + `viewer/particles.ts`, faded with the look.
   - Credit Open-Meteo (CC BY 4.0) wherever weather is shown.
 - **Depth maps:**
   - `depth.png` is 16-bit, in the equirect layout, distance in cm; 65000 = sky.
@@ -75,11 +75,16 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Walks are driven by speed (`transitions/walkMotion.ts`, `Transition.mixAt`): held keys keep cruising speed through panos and the next step inherits it. Anything on the arrival path must be ready before arrival: the next pano's image (`prepareNext`) and depth are loaded mid-step. Don't add awaits between arrival and `continuePendingStep`.
   - Crossing captures: `transitionTo({ matchColour })` grades the incoming pano to the screen (`viewer/colourMatch.ts`) and relaxes it to the true photo; walk steps only, photo→photo or look→look. Never grade years or compare. Junction links are scored by `eraPenaltyM` (`sources/links.ts`).
   - Pass known depth into `transitionTo({ depth })`. Attaching it afterwards is too late.
+  - Feel (11-29): each step follows `transitions/walkPath.ts` (Hermite curve, direction continuous across steps, exact at both panos); speeds in `WALK_SPEEDS` (default walk 1.6 m/s, Shift glides); body motion (`viewer/bodyMotion.ts`) is zero at rest, so a still pano is always seen from its centre. Motion blur is a post pass (`viewer/postShader.ts`) only while moving.
+  - Depth blend: mesh targets have two attachments (colour + weight, distance + angle weight; GLSL3); the composite does a soft depth test and angle weighting. Per step, `viewer/depthAgree.ts` fits only the depth *ratio* between the two panos (sA·sB = 1; fitting both drifts large). `viewer.depthTuning` switches both off for A/B checks.
   - Keep depth work off the walking path: PNGs decode in a worker (`depth/decodeAsync.ts`), textures preload via `viewer.preloadDepth`, and backend jobs wait for `depth.setWalking(false)` + 1.2 s (they share the GPU).
 - **Looks (Stage 5):**
   - `pipeline/stylize.py`: SD 1.5 + ControlNet Depth, own denoising loop; `wrap_horizontally` makes every Conv2d wrap left/right (no seam). Keep it on any new model.
   - `LookParams` is the cache key and the lookup key: the sun is in the pano's **image frame** (`looks/params.ts` `sunInImage`, Python `consistency.sun_in_image`), whole degrees. Change the prompt/preset text → bump `STYLIZE_VERSION`.
-  - Looks live in `data/panos/<id>/looks/` with `index.json`; the frontend finds them by params (dev store first, then backend) and loadPano shows a stored look instead of the photo. Every look `.json` keeps the source pano and attribution.
+  - Looks live in `data/panos/<id>/looks/` with `index.json`; the frontend finds them by params (dev store first, then backend). Every look `.json` keeps the source pano and attribution.
+  - The viewer draws a look **over** the photo (`viewer.setLook`, `transitionTo({ look })`, `lookShader.ts`); never put a look in the photo texture. Strength, photo detail and effects are viewer state (`LookBlend`), not `LookParams`.
+  - Weather presets use `scope: 'regions'` (per-pixel strength from depth normals and sky + ControlNet Canny); `looks/params.ts` `lookScope` mirrors `stylize.default_scope`. `scope` is left out of `to_dict` when unset so older cache keys hold.
+  - Shader samplers use derivatives: branch only on uniforms (`uHasLook*`, `uHasDepth*`); per-pixel values go in as weights.
 - **Tours (Stage 6):**
   - Routes in `data/routes/<id>.json` (stops with poses + attribution, and a `looks` manifest: stop → look key). The frontend shows tour looks through the manifest (`TourController.resolveLook`), not by recomputing params.
   - Poses: ENU position + world→camera rotation (`consistency.world_to_cam`, mirror of `panoRotation`). Warp backward through both depth maps; `warp_error` is the consistency metric (log runs to `data/eval/tours.jsonl`).

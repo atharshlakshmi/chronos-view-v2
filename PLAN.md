@@ -16,6 +16,7 @@
    - [Stage 4: Backend, depth, smooth walking](#stage-4-backend-depth-smooth-walking-l)
    - [Stage 5: Vibes (ML relighting and stylization)](#stage-5-vibes-ml-relighting-and-stylization-l)
    - [Stage 6: Tour mode and consistency](#stage-6-tour-mode-and-consistency-l)
+   - [Stage 6b: Realism pass](#stage-6b-realism-pass-m)
    - [Stage 7: Change highlighting](#stage-7-change-highlighting-m)
    - [Stage 8: Evaluation and user study](#stage-8-evaluation-and-user-study-m)
    - [Stage 9: Extras](#stage-9-extras)
@@ -196,6 +197,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 | 4 | Backend, depth, smooth walking | L | yes | ✅ approved |
 | 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | done, awaiting approval |
 | 6 | Tour mode and consistency | L | yes | done, awaiting approval |
+| 6b | Realism pass: walking feel and weather looks ([IMPROVEMENTS.md](IMPROVEMENTS.md)) | M | yes | done, awaiting approval |
 | 7 | Change highlighting | M | yes | |
 | 8 | Evaluation and user study | M | yes | |
 | 9 | Extras | M–L each | mixed | |
@@ -350,6 +352,36 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Done when:** a user searches a new city, picks a ~10-pano route, generates a vibe, and walks it; the walk shows clearly less flicker than the baseline and warp error for layers 2–4 is below it; the Helsinki route with all presets runs with no backend.
 *Result (2026-11-24):* first 6 demo stops, Snow, 1024×512: warp error baseline 18.3, warp-and-refine 14.3 (−22%), + colour lock 14.8; ~25 s per stop. Snow (smooth) is precomputed for all 20 stops at 1536×768 (mean warp error 12.3; 34 min with the GPU shared, ~65 s per stop alone); the other presets are a `precompute_route --presets all` run away (shardable). A 3-stop route built and generated from the app (Follow street, Autumn, Quick) finished in 3.3 min (warp error 11.9).
 **Fallback:** start with 4 presets × 20 panos and shard across the two Macs. If geometry fusion is unreliable, fall back to per-pano depth.
+
+---
+
+### Stage 6b: Realism pass (M)
+
+**Goal:** the owner's two complaints from 11-28: walking should feel like walking in the real world, and weather looks should read as an effect on the real street, not a replaced panorama. Ideas and their order: [IMPROVEMENTS.md](IMPROVEMENTS.md).
+
+**Walking**
+- [x] Smooth path: each step is a Hermite curve that starts along the previous step's direction (`transitions/walkPath.ts`); the end direction overshoots the chord by half the deviation, so zig-zagging panos straighten out instead of snaking
+- [x] Walking pace: `WALK_SPEEDS` walk 1.6 / brisk 3.2 / glide 6.5 m/s (⚙ → Speed; Shift + ↑ glides)
+- [x] Body motion (`viewer/bodyMotion.ts`): bob per footstep, sway and roll per stride, faded by speed; the view turns with the path when it looks within 65° of the way ahead
+- [x] Motion blur: radial blur from the focus of expansion, by speed, as a post pass only while moving (`viewer/postShader.ts`)
+- [x] Depth blend: two-attachment mesh targets (colour + weight, distance + angle weight), soft depth test and angle weights in the composite
+- [x] Neighbour depth agreement (`viewer/depthAgree.ts`): per step, the depth *ratio* between the two panos (sA·sB = 1)
+- [x] Camera rig: nadir blurred when standing, down-weighted mid-step so the other pano covers the ground (⚙ → Hide camera rig)
+- [x] Smooth light between captures (done 11-28, before this list)
+- [ ] Pose refinement by feature matching (SuperPoint/LightGlue): *not done* (stretch; needs a new model and plumbing poses through the viewer)
+- [ ] Free walking (WASD anywhere along the street): *not done* (stretch; a new rendering model, not a change to steps)
+- [ ] Gaussian splatting of the demo route: *not done* (research; training on MPS is slow and uncertain)
+
+**Weather looks**
+- [x] Looks drawn over the photo (`viewer.setLook`, `viewer/lookShader.ts`): **Strength** and **Photo detail** sliders (the look's low frequencies × the photo's detail ratio), photo kept underneath and sharpened to full resolution
+- [x] Reveal: a new look grows in over 2.4 s, up-facing surfaces first; Photo/Look fades
+- [x] Weather presets made per region (`scope: "regions"`): strength map from depth normals and the sky (`region_strengths`, up-facing found from the ground, so tilted captures work) via differential diffusion; combined with tour warp-and-refine
+- [x] ControlNet Canny with Depth for weather presets (loaded on first use; falls back to depth only)
+- [x] Depth effects with a look (`looks/effects.ts`): fog by distance towards the look's horizon colour, wet ground with puddle reflections and rain ripples, 3D snow or rain particles occluded by depth (switch: **Weather effects** in the Looks card); prompts get effects from their words
+- [x] Older full-repaint looks stand in until the weather version is made ("Make the weather version")
+
+**Done when:** holding ↑ on the demo street walks at a walking pace along a smooth path at 60 fps; Snow made in the app keeps the street's buildings and signs, with snow on the ground; fog, snow and rain appear over looks only.
+*Result (2026-11-29):* headless Chrome on the M3 Pro (Metal): 8 s held walk on the demo street, depth warp on every step, 919 frames, median and p95 16.7 ms, none over 33 ms; idle with rain effects 16.7 ms p95. Real models, demo stop 3, Snow at 1024×512: the whole-picture look turns the market into a snow hill and rebuilds the facades; the regions look keeps the buildings, lamp post, signs and people with snow on the ground (mean strength 0.55; seam diff 2.87 vs adjacent 3.01). A/B frames of the old and new depth blend on the demo street look about the same (remaining doubles are people who moved between captures); the depth ratio fit makes small corrections there (0.96 / 1.04 on two of four steps, 1 on the rest).
 
 ---
 

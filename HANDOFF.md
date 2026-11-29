@@ -1,6 +1,6 @@
 # HANDOFF: current status
 
-Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-11-24.
+Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-11-29.
 
 ## Status
 
@@ -13,6 +13,7 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 3 Weather + sun | approved | `stage-3` |
 | 5 Looks (ML relighting and styles) | **done, awaiting approval** | – |
 | 6 Tours and consistency | **done, awaiting approval** | – |
+| 6b Realism pass (walking feel, weather looks) | **done, awaiting approval** | – |
 | 7–9 | not started | – |
 
 Tags are local only (not pushed). City: **Helsinki Market Square**; start location in `.env.example`.
@@ -21,16 +22,37 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 
 - **Map:** MapLibre (OpenFreeMap dark), Mapillary 360° coverage, marker and heading cone, multi-year spot dots.
 - **Viewer:** three.js 360° viewer levelled by SfM rotation; nav arrows (sequence prev/next plus the best pano per 45° sector); URL hash restores pano and view.
-- **Walking:** the camera moves the real SfM offset. **⚙ → Walking** picks Depth warp (default), Proxy warp or Crossfade. Depth warp falls back to the proxy when either pano lacks depth. Holding ↑ glides at a constant 6.5 m/s through panos (no stop at each one; brakes onto a pano on release), stays in the same capture run, and prepares the next pano's image and depth mid-step.
+- **Walking:** the camera moves the real SfM offset. **⚙ → Walking** picks Depth warp (default), Proxy warp or Crossfade. Depth warp falls back to the proxy when either pano lacks depth. Holding ↑ walks at 1.6 m/s (⚙ → Speed: Walk / Brisk / Glide; Shift + ↑ glides at 6.5 m/s) through panos (no stop at each one; brakes onto a pano on release), along a smooth curve with no corner at each pano, stays in the same capture run, and prepares the next pano's image and depth mid-step. Body motion (bob, sway, roll, turning with the street), motion blur and hiding the camera rig are ⚙ switches (all on). The depth blend uses a soft depth test, angle weights and a per-step depth ratio between the two panos.
 - **Sources:** Mapillary and Local (`data/panos/` via a Vite dev plugin); Export writes there.
 - **Time travel (Stage 2):** a "Years here" timeline, year switching that keeps the view direction, and Compare (blend or wipe) with automatic yaw alignment and a manual nudge.
 - **Depth (Stage 4):** `DepthProvider` loads depth from disk → backend cache → a backend job, for the current pano and its neighbours. Also a **Depth view** toggle (`V`) and a depth status line.
 - **Weather and sun (Stage 3):** the capture card (top left; **Details** for the full list) shows Open-Meteo weather and the sun at the capture hour, in local time, with a sun marker in the viewer. A per-sequence **capture-time check** compares the sun in the photo with the two readings of the timestamp; the user can override it, and Export saves it as `timeCorrection` in `meta.json`. No backend needed.
 - **UI (11-24 redesign):** full-window panorama with glass overlays: top bar (Looks, Tour, Export, ⚙) + capture card (top left), expandable mini-map (top right, `M`), activity pill (bottom left) for anything loading or computing, years bar (bottom centre), credits (bottom right). Depth view moved into ⚙ (still `V`).
-- **Looks (Stage 5):** the Looks card (wand, `L`): 10 presets or a prompt, light (as photographed / sun at capture time / chosen sun), quality (Standard 1536×768 ~65 s, Quick 1024×512 ~26 s). SD 1.5 + ControlNet Depth on the whole equirect with wrap-around convolutions (no seam); sun relighting via a depth-normal shading map in the init image. Photo/Look toggle (`B`). Looks are cached in `data/panos/<id>/looks/` and found again by their params, also offline and while walking.
+- **Looks (Stage 5):** the Looks card (wand, `L`): 10 presets or a prompt, light (as photographed / sun at capture time / chosen sun), quality (Standard 1536×768 ~65 s, Quick 1024×512 ~26 s). SD 1.5 + ControlNet Depth on the whole equirect with wrap-around convolutions (no seam); sun relighting via a depth-normal shading map in the init image. Photo/Look toggle (`B`, fades). Since 11-29 the viewer draws the look over the photo: **Strength**, **Photo detail** (look tones × photo detail) and **Weather effects** (depth fog, wet ground with reflections, 3D snow/rain) in the Looks card; a new look grows in from the up-facing surfaces. Weather presets (Snow, Rainy night, Autumn) are made with `scope: "regions"` (per-pixel strength from depth: up-facing and sky strong, facades light) plus ControlNet Canny. Looks are cached in `data/panos/<id>/looks/` and found again by their params, also offline and while walking.
 - **Tours (Stage 6):** the Tour card (route icon, `T`): Nominatim place search; routes by **Follow street** or **Record my walk** (≤ 25 stops, saved in `data/routes/`); **Make … for all stops** runs one backend job in walking order (stops usable as they finish; amber on the map); consistency by warp-and-refine (previous stop's look warped through depth + SfM poses, refined by differential img2img) with optional LAB colour lock; Prev/Play/Next. The demo route (`data/routes/demo.json`) has Snow (smooth, 1536×768) precomputed for all 20 stops (mean warp error 12.3), plus Quick test looks for the first 6 stops in all three layers. Walking the route with looks holds 60 fps (one 33 ms frame over 4 steps).
 - **Backend:** FastAPI with a single-worker job queue: `/depth`, `/looks`, `/routes`, `/tours`, `/jobs`; timings in `data/eval/timings.jsonl`, tour warp errors in `data/eval/tours.jsonl`; `scripts/precompute_depth.py` and `scripts/precompute_route.py`. Depth for all 20 demo stops and the demo looks are on the owner's Mac (gitignored; `demo.json` is tracked).
-- **Tests:** 117 Vitest, 41 pytest (fake models).
+- **Tests:** 145 Vitest, 45 pytest (fake models).
+
+## How to test (Stage 6b: realism pass)
+
+Setup as below (backend + frontend). The first weather look downloads ControlNet Canny (~0.7 GB) once.
+
+**Walking**
+1. **Pace:** at Market Square on the demo street (stop 1, face west), hold ↑ for ~10 s: a walking pace (~1.6 m/s, about 3 s per pano), no stop at any pano, no sharp turn where the street bends; release and it slows onto a pano. A single tap moves one pano in about 3–4 s.
+2. **Glide:** Shift + ↑ glides at the old speed; **⚙ → Speed → Glide** makes it the default; the choice survives a reload.
+3. **Body motion:** while walking there's a slight bob and sway; standing still there's none. **⚙ → Body motion** off makes it perfectly steady.
+4. **Motion blur:** the screen edges blur a little while moving and are sharp at rest; **⚙ → Motion blur** off removes it.
+5. **Camera rig:** look straight down: the cyclist is blurred away; **⚙ → Hide camera rig** off shows it.
+6. **Smoothness:** walking holds 60 fps (DevTools performance, or `__chronos.viewer` in the console).
+
+**Weather looks**
+7. **Weather version:** Looks → **Snow** at a spot with no look: when done, the same buildings, windows and signs, with snow on the ground and roofs; it grows in from the ground over ~2 s.
+8. **Older looks:** on demo stop 1 the stored (older) Snow shows, and the card says it's an older version with **Make the weather version**.
+9. **Sliders:** **Strength** 0% → photo, 100% → look; **Photo detail** 0% → the look exactly as made (an older look shows a different town there), 55% → the real street.
+10. **Effects:** snow falls in front of the buildings, drifts as you look round and walk, and disappears behind them; far buildings fade into fog. **Rainy night**: rain streaks and wet ground reflecting the street. Unticking **Weather effects** removes them and keeps the look.
+11. **Photo / Look** (`B`) fades between the two.
+12. **Tours:** a new **Make Snow for all stops** uses the weather version and still says *smooth* consistency; the demo route's stored Snow still plays.
+13. **Checks:** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `pytest`.
 
 ## How to test (Stages 5 and 6)
 
@@ -102,6 +124,15 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 - Running `precompute_depth` for a pano the server is computing does redundant work (writes are atomic).
 - The build warns about a chunk over 500 kB (three.js + MapLibre).
 
+**Realism pass (6b)**
+- The new depth blend (soft depth test + angle weights) looked about the same as the old blend in A/B frames on the demo street; what still doubles is mostly people who moved between captures, and objects whose depth differs between the two panos.
+- The per-step depth ratio makes only small corrections on the demo street (0.96 / 1.04 on some steps, 1 on others); it acts only when it clearly improves agreement.
+- The reveal shows brief stair-steps along rooflines (coarse sky edge in the depth map).
+- Snow's sky stays blue at its sky strength (0.55); a stronger sky is a preset tweak (bump `STYLIZE_VERSION` if the prompt changes).
+- Effects follow the depth map: fog and puddles can be off on thin poles and at the sky edge; particles are hidden by the current pano's depth only.
+- Older weather looks (no `scope`) repaint everything; they stand in until remade. The demo route's tour looks are the older kind until `precompute_route` is run again.
+- Not done (stretch): pose refinement by feature matching, free walking, Gaussian splatting.
+
 ## Decisions log
 
 | Date | Decision | Why |
@@ -150,10 +181,15 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 | 11-28 | Walking is motion, not timed steps: accelerate to 6.5 m/s, hold it through panos while ↑ is held, brake onto a pano on release (`transitions/walkMotion.ts`); the next pano's image and depth load mid-step; same-run links preferred (+25° penalty for other runs); next link area prefetched 6 m from the centre, 24 m ahead | Owner: walking still not seamless. Measured before: every step eased to zero speed, a pause at each pano, 2 s stall at an area edge, almost every step on the proxy (next depth not loaded in time). After: 8 s held walk with 0 still frames, constant speed, depth warp on every step, 60 fps |
 | 11-28 | Activity pill opens a task list (running + queued, Cancel for looks and tours); rows update in place | Owner wanted to see queued looks; rebuilding rows each poll made Cancel clicks miss |
 | 11-28 | Glass panels nearly opaque (0.9), blur without saturate | Owner saw the top bar's colour flicker: the 72% tint followed the moving panorama and Chrome sometimes skips backdrop filters over WebGL |
+| 11-29 | Owner asked for all the improvements in IMPROVEMENTS.md (Stage 6b), which brings back weather effects, now only as part of a look and driven by depth | Weather looks read as a different place; the 11-24 decision removed screen-space overlays, not depth effects tied to a look |
+| 11-29 | Walk at 1.6 m/s by default along Hermite curves; end direction overshoots the chord by half the deviation | 6.5 m/s felt like cycling; straight segments cornered at every pano; ending on the chord made the heading swing back (measured 12° overshoot on a 45° turn) |
+| 11-29 | Looks drawn over the photo with detail transfer (look's low mip × photo / its low mip) | Keeps the real windows, signs and textures and makes strength a live slider; old stored looks benefit too |
+| 11-29 | Weather presets made per region (differential diffusion with a depth strength map) + ControlNet Canny; `scope` param, left out of `to_dict` when unset | Real-model test on demo stop 3: the whole-picture Snow rebuilt the market and facades, the regions version kept them; old cache keys hold |
+| 11-29 | Depth agreement fits only the A/B ratio | Fitting both scales ran to the upper bound (1.7×) on every step: larger depth hides parallax, so the error always shrinks |
 | 11-24 | Dev store sends file contents raw (it JSON-encoded Buffers, which broke `depth.json`/`index.json` reads) | Bug found while testing offline looks |
 
 ## Next steps
 
-1. Owner tests and approves Stages 5 and 6, then tag `stage-5` and `stage-6`. Push `main` and the tags when wanted.
+1. Owner tests and approves Stages 5, 6 and 6b, then tag `stage-5`, `stage-6` and `stage-6b`. Push `main` and the tags when wanted.
 2. Optional precompute for the demo: `python -m backend.scripts.precompute_route demo --presets all --shard 1/2` on one Mac and `--shard 2/2` on the other (~20 min per preset), then copy `data/panos/*/looks/` and `data/routes/demo.json` across (merge the `looks` lists).
 3. Stage 7 (change highlighting) can reuse `pipeline/consistency.py`'s warp to compare years.

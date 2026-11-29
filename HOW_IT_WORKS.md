@@ -25,8 +25,10 @@ The panorama fills the screen. Around it:
 
 ### Walking
 - Click the arrows on the ground, or hold ↑ to walk down the street.
-- Holding ↑ glides at a steady speed through panorama after panorama without stopping, and slows down smoothly when you let go. A single tap or click moves one panorama.
-- The camera moves the real distance between the two photos, so the step feels like walking rather than jumping.
+- Holding ↑ walks at a person's pace (about 1.6 m/s) through panorama after panorama without stopping, and slows down smoothly when you let go. A single tap or click moves one panorama. Hold **Shift + ↑** to glide fast instead, or pick **⚙ → Speed** (Walk, Brisk, Glide).
+- The camera moves the real distance between the two photos, along a gentle curve instead of straight lines, so there's no sharp corner at each panorama. Where the street bends, your view turns with it (unless you're looking to the side).
+- **Body motion** (⚙): a slight head bob with each footstep, a little sway, and a small tilt. **Motion blur** (⚙): a light blur away from where you're heading. Both can be switched off.
+- **Hide camera rig** (⚙): the car or bike under the camera is blurred away, and while you walk the next panorama fills in the ground there.
 - Walking stays on the same capture run, so the light and season don't change with every step. At a crossing it prefers a photo from the same day, or at least a nearby date, even if it is a few metres further away.
 - When a step does cross to another capture, the new panorama starts out in the colours and brightness of the one you're leaving, then eases into its own over about two seconds. After that you see the real photo. Sunshine versus cloud can't be hidden this way; it only softens the change. Turn it off with **⚙ → Smooth light between captures**.
 - **⚙ → Walking** picks the effect:
@@ -49,9 +51,14 @@ The panorama fills the screen. Around it:
 
 ### Looks (AI styles)
 - The wand button (or `L`) opens **Looks**. Pick a preset (Sunlight, Snow, Rainy night, Autumn, Watercolour, Ukiyo-e, Pixel art, Film noir, Oil painting, Cyberpunk night) or type your own description.
-- The backend repaints the whole panorama, keeping the buildings in place. It takes about a minute (or 30 s at **Quick** quality); the spinner at the bottom left shows the steps and the time left, and you can keep looking around.
+- **Weather looks** (Snow, Rainy night, Autumn) change the street, not replace it: the AI changes the ground, roofs and sky a lot and the walls only a little, and it keeps the photo's outlines. Styles (Watercolour, Pixel art…) and your own descriptions still repaint the whole picture.
+- It takes about a minute (or 30 s at **Quick** quality); the spinner at the bottom left shows the steps and the time left, and you can keep looking around. A new look grows in over two seconds, starting on the ground and roofs.
+- The look is shown **over the photo**:
+  - **Strength** blends between the photo (0%) and the look (100%).
+  - **Photo detail** keeps the photo's own windows, signs and textures under the look's colours and light. At 0% you see the look exactly as the AI made it.
+  - **Weather effects**: fog that gets thicker with real distance, falling snow or rain that drifts past as you walk (and disappears behind buildings), and wet ground with puddles that reflect the street. They come with Snow, Rainy night, Autumn, Film noir and Cyberpunk night, and with your own descriptions that mention snow, rain, fog or puddles.
 - **Light** can stay as photographed, use the **sun at capture time** (from the weather card), or a sun you choose. Lit walls get warmer and brighter, the others fall into shade.
-- **Photo / Look** (or `B`) flips between the original and the look.
+- **Photo / Look** (or `B`) fades between the original and the look.
 - Looks are saved, so coming back to a spot shows its look at once, even with the backend off.
 
 ### Tours
@@ -94,6 +101,8 @@ Each map takes about 3–4 seconds and is saved to disk next to the panorama, so
 
 ### Smooth walking
 - **Depth warp:** each panorama is drawn as a 3D shell, pushed out by its depth map and placed where it was taken. During a step, the camera moves from one to the other while the two shells fade across.
+- **Which shell to show:** for every pixel, the app prefers the panorama that saw that spot from nearest to where the camera is now, and a surface that is clearly behind the other shell's solid surface is hidden. If the two depth maps disagree on how far away things are, one is scaled to match the other for that step.
+- **Path and body:** the camera follows a smooth curve through the panoramas. A gentle bob, sway and tilt follow your footsteps, and fade out when you stop, so each panorama is still seen from exactly where it was taken.
 - **Moving, not jumping:** the camera speeds up to walking pace, keeps that speed through every panorama while ↑ is held, and only brakes (landing exactly on a panorama) when you let go.
 - **Getting ready early:** while you move towards one panorama, the one after it is already being downloaded, decoded and given its depth map, so the next step starts the instant you arrive. The next area of the street is loaded well before you reach it.
 - **Depth further ahead:** when you stop, depth maps are made for a few panoramas along the street in both directions, so your next walk uses real depth all the way.
@@ -102,6 +111,8 @@ Each map takes about 3–4 seconds and is saved to disk next to the panorama, so
 
 ### Looks
 - The AI is **Stable Diffusion 1.5** guided by **ControlNet Depth**: it repaints the photo following a prompt, while the depth map keeps walls, roofs and the street where they are.
+- **Weather looks:** from the depth map the app works out which surfaces face up (ground, roofs, ledges) and where the sky is. Each part of the picture gets its own amount of change: a lot on the ground, roofs and sky, a little on the walls. A second guide (**ControlNet Canny**) holds the photo's outlines in place.
+- **Over the photo:** the viewer keeps the photo underneath. It takes the look's broad colours and light, and the photo's fine detail. Fog, wet ground and falling snow or rain are drawn live in 3D using the depth map; they are not part of the saved image.
 - It works on the whole panorama at once. The image is treated as a loop, so its left and right edges join without a seam behind you.
 - **Sun:** from the depth map, the app works out which way every surface faces, and brightens and warms the faces turned towards the chosen sun before the AI repaints. The AI then turns that into believable light.
 - A look is saved next to the panorama with everything that made it (preset, prompt, sun, seed), so the same request is never made twice.
@@ -132,7 +143,8 @@ Each map takes about 3–4 seconds and is saved to disk next to the panorama, so
 | Weather for each place and day | Browser storage | Until the browser clears it |
 | Your capture-time choices | Browser storage (and `meta.json` on Export) | Permanently |
 | Your chosen look and place searches | Browser storage / memory | Until the browser clears it |
-| AI models (about 3 GB: depth, sky, Stable Diffusion, ControlNet) | Hugging Face cache in your home folder | Downloaded once |
+| AI models (about 3.5 GB: depth, sky, Stable Diffusion, two ControlNets) | Hugging Face cache in your home folder | Downloaded once |
+| Look strength, photo detail, effects, walking speed and feel | Browser storage | Until the browser clears it |
 | Nearby panorama lists, decoded depth maps, year alignments | Browser memory | Until you close the tab |
 | Panorama images | Fetched from Mapillary each time | Not saved by the app |
 
@@ -160,7 +172,12 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 
 **Walking**
 - [ ] Clicking a ground arrow walks one step.
-- [ ] Holding ↑ glides down the street at a steady speed with no stop at each panorama, and slows down smoothly when released; a single tap moves one panorama.
+- [ ] Holding ↑ walks down the street at a walking pace with no stop at each panorama, and slows down smoothly when released; a single tap moves one panorama.
+- [ ] **Shift + ↑** glides fast; **⚙ → Speed** changes the pace, and the choice survives a reload.
+- [ ] Walking round a gentle bend turns the view with the street; there's no sharp turn at each panorama.
+- [ ] With **Body motion** on there's a slight bob and sway while walking, and none when standing still; switching it off makes walking perfectly steady.
+- [ ] With **Motion blur** on, the edges blur a little while moving and are sharp again when you stop.
+- [ ] Looking straight down, the car or bike under the camera is blurred away (**Hide camera rig**); unticking it shows it again.
 - [ ] Holding ↑ stays in one capture year (the year chip doesn't change while you walk).
 - [ ] Stepping onto another capture (a "nearby capture" arrow) starts in the current light and eases into the new photo's own colours; with **⚙ → Smooth light between captures** off, it switches straight away.
 - [ ] Walking past the end of the loaded area doesn't pause for long.
@@ -191,8 +208,12 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 
 **Looks**
 - [ ] The wand (or `L`) opens Looks; clicking **Snow** starts it, and the spinner shows "Styling: Snow · step N/15 · ~N s".
-- [ ] When done, the panorama shows the snowy street with the same buildings; turning right round shows no seam.
-- [ ] **Photo / Look** and `B` flip between the original and the look.
+- [ ] When done, the snow grows in over two seconds, ground and roofs first; the buildings, windows and signs are the real ones; turning right round shows no seam.
+- [ ] Snow falls in front of the buildings and drifts past as you look around and walk; far buildings fade into the fog.
+- [ ] **Strength** at 0% shows the photo, 100% the full look; **Photo detail** at 0% shows the look exactly as made.
+- [ ] Unticking **Weather effects** removes the fog, snow and wet ground but keeps the look.
+- [ ] **Rainy night**: rain streaks, and wet ground with puddles reflecting the buildings.
+- [ ] **Photo / Look** and `B` fade between the original and the look.
 - [ ] **Light → Choose the sun**: two opposite sun directions light opposite walls.
 - [ ] Your own description (e.g. "a street on Mars") works.
 - [ ] Coming back to a styled spot shows the look at once; with the backend stopped it still shows, and the card says new looks need the backend.
@@ -218,7 +239,9 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - Walking can briefly pause if Mapillary is slow to answer.
 
 - Looks take about a minute per panorama on an M3 Pro; a 20-stop tour takes about 20 minutes.
-- The AI can still change small things between stops (signs, cars), and the ground straight below the camera (the car or bike) is repainted too.
+- The AI can still change small things between stops (signs, cars). Weather looks keep much more of the photo than styles do.
+- Looks made before 29 November repaint the whole picture. The Looks card offers **Make the weather version** for them. **Photo detail** helps the old ones too, but they don't line up exactly with the photo.
+- Fog, puddles and falling snow follow the depth map, so where it is rough (thin poles, the sky's edge) they can be a little off.
 - Tours use each panorama's own depth map; they don't build a combined 3D model of the street yet.
 
 ## Coming next
