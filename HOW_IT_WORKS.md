@@ -9,7 +9,7 @@ Chronos View lets you walk down real streets in 360°, and go back in time to se
 The panorama fills the screen. Around it:
 - **Top left:** the top bar (Looks, Tour, Export and a ⚙ settings menu) and a card showing when the photo was taken and the weather. **Details** opens everything else. The Looks and Tour cards open in the same column.
 - **Top right:** a small map. Click its corner button (or press `M`) to make it bigger.
-- **Bottom:** the years bar in the middle, a small spinner on the left whenever something is loading or being computed, and the credits on the right.
+- **Bottom:** the years bar in the middle, a small spinner on the left whenever something is loading or being computed (click it to see every running and queued task, and cancel looks or tours), and the credits on the right.
 
 ## Features
 
@@ -142,6 +142,8 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] The ⚙ menu opens as a card under the top bar (pushing the photo card down, same width), and closes on Esc, the ⚙ button or a click outside.
 - [ ] The top bar fits on one line (logo, Looks, Tour, Export, ⚙), also at phone width.
 - [ ] A small spinner appears at the bottom left while something loads or computes (e.g. a new street), and disappears after.
+- [ ] Clicking the spinner lists every task; with several looks clicked (e.g. Sunlight, Snow), the later ones say "queued", and **Cancel** removes one.
+- [ ] The top bar and cards keep the same dark colour whatever the panorama behind them shows (no flicker).
 
 **Map and viewer**
 - [ ] Green coverage lines appear; clicking one loads the nearest panorama.

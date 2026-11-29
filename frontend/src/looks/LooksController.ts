@@ -35,7 +35,10 @@ export interface LooksDeps {
   /** The original full image, for "before". */
   original: (meta: PanoMetadata) => Promise<ImageBitmap>;
   current: () => PanoMetadata | null;
-  activity?: { set(id: string, label: string, progress?: number): void; end(id: string): void };
+  activity?: {
+    set(id: string, label: string, progress?: number, cancel?: () => void): void;
+    end(id: string): void;
+  };
   onError?: (err: unknown) => void;
   fetchImpl?: typeof fetch;
   store?: Pick<Storage, 'getItem' | 'setItem'> | null;
@@ -227,7 +230,9 @@ export class LooksController {
     const activityId = `look:${meta.panoId}:${++this.seq}`;
     const started = Date.now();
     const report = (): void => {
-      this.d.activity?.set(activityId, this.activityLabel(run, started), run.progress);
+      this.d.activity?.set(activityId, this.activityLabel(run, started), run.progress, () =>
+        this.cancelRun(run),
+      );
       this.render();
     };
     report();
@@ -269,10 +274,13 @@ export class LooksController {
   cancel(): void {
     const meta = this.d.current();
     for (const run of this.running.values()) {
-      if (run.panoId !== meta?.panoId) continue;
-      if (run.jobId) void this.d.backend()?.cancelJob(run.jobId);
-      run.ctl.abort();
+      if (run.panoId === meta?.panoId) this.cancelRun(run);
     }
+  }
+
+  private cancelRun(run: Running): void {
+    if (run.jobId) void this.d.backend()?.cancelJob(run.jobId);
+    run.ctl.abort();
   }
 
   private async request(

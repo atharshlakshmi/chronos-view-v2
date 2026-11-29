@@ -60,7 +60,10 @@ export interface TourDeps {
   captureSun: (meta: PanoMetadata) => SunPosition;
   /** Re-show the current pano's look (a stop finished, or the route look changed). */
   looksChanged: () => void;
-  activity?: { set(id: string, label: string, progress?: number): void; end(id: string): void };
+  activity?: {
+    set(id: string, label: string, progress?: number, cancel?: () => void): void;
+    end(id: string): void;
+  };
   onError?: (err: unknown) => void;
   fetchImpl?: typeof fetch;
 }
@@ -123,6 +126,8 @@ export class TourController {
   /** Stops the last tour job couldn't make (no image, etc.). */
   private failed = new Set<string>();
   private chosenLookId: string | null = null;
+  /** The user stopped the running tour (its "cancelled" status is not an error). */
+  private cancelled = false;
   private playing = false;
   private playTimer: ReturnType<typeof setTimeout> | undefined;
   private online = false;
@@ -367,6 +372,7 @@ export class TourController {
     const n = route.stops.length;
     this.job = { id: '', progress: 0, message: 'starting', done: 0, vibe: null, consistency };
     this.failed.clear();
+    this.cancelled = false;
     this.render();
     try {
       const vibe = await this.tourVibe(route);
@@ -385,7 +391,7 @@ export class TourController {
       this.route = await backend.getRoute(route.id).catch(() => this.route);
       await this.refreshRoutes();
     } catch (err) {
-      if (!isAbortError(err)) this.d.onError?.(err);
+      if (!isAbortError(err) && !this.cancelled) this.d.onError?.(err);
     } finally {
       this.job = null;
       this.d.activity?.end(activityId);
@@ -413,6 +419,7 @@ export class TourController {
       activityId,
       `Tour: ${label} · ${done}/${n} stops${step ? ` · step ${step[1]}/${step[2]}` : ''}`,
       j.progress,
+      () => this.cancel(),
     );
     for (const id of Object.keys(j.result?.failed ?? {})) this.failed.add(id);
     if (grew && j.result && this.job.vibe) {
@@ -443,7 +450,9 @@ export class TourController {
   }
 
   cancel(): void {
-    if (this.job?.id) void this.d.backend()?.cancelJob(this.job.id);
+    if (!this.job?.id) return;
+    this.cancelled = true;
+    void this.d.backend()?.cancelJob(this.job.id);
   }
 
   // ---------------------------------------------------------------- walking the route

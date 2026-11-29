@@ -18,8 +18,10 @@
   -webkit-font-smoothing: antialiased;
 
   --bg: #0a0c10;
-  --glass: rgb(17 20 27 / 0.72);
-  --glass-strong: rgb(17 20 27 / 0.9);
+  /* Nearly opaque: panels sit over a WebGL canvas that redraws every frame, so a see-through
+     tint shifts with the scene and flickers when Chrome skips the backdrop filter. */
+  --glass: rgb(17 20 27 / 0.9);
+  --glass-strong: rgb(17 20 27 / 0.95);
   --raised: rgb(255 255 255 / 0.06);
   --raised-hover: rgb(255 255 255 / 0.11);
   --line: rgb(255 255 255 / 0.08);
@@ -96,8 +98,8 @@ input {
 /* ---------- shared pieces ---------- */
 .glass {
   background: var(--glass);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
@@ -899,8 +901,8 @@ input[type='range'] {
   gap: 8px;
   font-size: 0.83rem;
   background: var(--glass);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
@@ -1034,25 +1036,37 @@ input[type='range'] {
   position: absolute;
   left: var(--gap);
   bottom: calc(var(--gap) + 16px);
-  z-index: 3;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: min(22rem, calc(100vw - 2 * var(--gap)));
+}
+.activity[hidden] {
+  display: none;
+}
+.activity__pill {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  max-width: min(20rem, calc(100vw - 2 * var(--gap)));
+  max-width: 100%;
   padding: 7px 14px 7px 10px;
   font-size: 0.8rem;
   color: var(--text);
+  text-align: left;
   background: var(--glass-strong);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow);
   overflow: hidden;
+  cursor: pointer;
   animation: fade-in 0.2s ease;
 }
-.activity[hidden] {
-  display: none;
+.activity__pill:hover,
+.activity__pill[aria-expanded='true'] {
+  border-color: var(--line-strong);
 }
 .activity__spinner {
   width: 14px;
@@ -1081,14 +1095,73 @@ input[type='range'] {
   height: 2px;
   display: none;
 }
-.activity.has-progress .activity__bar {
+.activity__pill.has-progress .activity__bar {
   display: block;
 }
-.activity__bar i {
+.activity__bar i,
+.activity__item-bar i {
   display: block;
   height: 100%;
   background: var(--accent);
   transition: width 0.3s;
+}
+.activity__list {
+  width: min(22rem, calc(100vw - 2 * var(--gap)));
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  animation: fade-in 0.15s ease;
+}
+.activity__list[hidden] {
+  display: none;
+}
+.activity__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 7px 8px;
+  font-size: 0.8rem;
+  border-radius: var(--radius-sm);
+}
+.activity__item + .activity__item {
+  border-top: 1px solid var(--line);
+}
+.activity__item-label {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.activity__cancel {
+  padding: 2px 8px;
+  font-size: 0.74rem;
+  color: var(--muted);
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.activity__cancel:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--raised-hover);
+}
+.activity__cancel[hidden],
+.activity__item-bar[hidden] {
+  display: none;
+}
+.activity__cancel:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.activity__item-bar {
+  flex: 1 0 100%;
+  height: 2px;
+  overflow: hidden;
+  background: var(--raised);
+  border-radius: 1px;
 }
 @keyframes spin {
   to {

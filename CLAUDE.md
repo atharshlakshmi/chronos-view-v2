@@ -94,8 +94,9 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - The panorama fills the window; everything else floats over it on glass panels (`.glass`). Keep the regions: top bar + capture card top left (`hud--left`), mini-map top right, activity pill bottom left, years bar bottom centre, credits bottom right.
   - Top bar: logo, Looks, Tour, Export, ⚙ (it must fit on one line at 390 px). The ⚙ menu, Looks and Tour open as cards in the left column (the column scrolls if they don't fit).
   - Keep the screen calm: show at-a-glance facts only; put the rest behind the card's **Details** dropdown (`CapturePanel` sections) or the ⚙ menu (`Toolbar`). New settings go in the menu, not as new top-bar buttons.
-  - Report any work the user waits for (> 250 ms: loads, depth, weather, alignment, looks, tours) with `activity.set(id, label, progress?)` / `end(id)` or `activity.track(id, label, promise)`. Use unique ids per run so an aborted run only clears its own entry.
+  - Report any work the user waits for (> 250 ms: loads, depth, weather, alignment, looks, tours) with `activity.set(id, label, progress?, cancel?)` / `end(id)` or `activity.track(id, label, promise)`. Use unique ids per run so an aborted run only clears its own entry. Pass `cancel` for work the user may stop (looks, tours): clicking the pill lists all tasks with Cancel buttons.
   - Panels in the left column stack and never overlap; they share the column width. Corners stay small (`--radius` 8px, `--radius-sm` 5px; no pills).
+  - Glass stays nearly opaque (`--glass` 0.9, plain blur, no saturate): see-through panels over the WebGL canvas change tint with the scene and flicker.
   - Colours and sizes come from the CSS variables in `style.css` (amber `--accent` = the sun and active state, violet `--compare` = the compared year, green only for map coverage). Icons are inline SVGs in `ui/icons.ts`.
   - Credits stay visible at every size (CC-BY-SA). Check new UI at 1440×860 and 390×800, and that walking still holds 60 fps.
 - **Errors:** use the typed errors in `core/errors.ts`; the UI maps them to messages.
