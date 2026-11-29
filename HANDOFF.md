@@ -54,9 +54,10 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 13. **Flicker:** generate the same route with Consistency → **Independent** and compare walking both; the Look list shows each one's warp error (lower is steadier).
 14. **Precompute:** `python -m backend.scripts.precompute_route demo --presets autumn --size preview --stops 4` finishes and prints the mean warp error.
 15. **Seamless walking:** on the demo street, face west and hold ↑ for ~10 s: the camera glides at a steady speed with no stop or pause at any pano, the year stays 2026, and walking stays smooth; release: it slows down onto a pano. A single tap moves one pano.
-16. **Task list:** click Sunlight, Snow and Film noir quickly (Quick quality): the pill says "+2"; click it: one is running (step N/M), the others are queued; **Cancel** one and it disappears (the backend job is cancelled). The top bar keeps one steady colour while the panorama moves.
-17. **Earlier stages still work:** walking, years and compare, weather card, depth view (⚙ or `V`), Export, Local source.
-18. **Checks:** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `pytest`.
+16. **Light between captures:** at a junction, click a *nearby capture* arrow (hover says so) onto a different day: the new pano arrives in the current colours/brightness and eases into its own over ~2 s, with no jump at the end of the step. Untick **⚙ → Smooth light between captures** and repeat: it changes straight away. Holding ↑ through a junction prefers a same-day capture.
+17. **Task list:** click Sunlight, Snow and Film noir quickly (Quick quality): the pill says "+2"; click it: one is running (step N/M), the others are queued; **Cancel** one and it disappears (the backend job is cancelled). The top bar keeps one steady colour while the panorama moves.
+18. **Earlier stages still work:** walking, years and compare, weather card, depth view (⚙ or `V`), Export, Local source.
+19. **Checks:** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `pytest`.
 
 ## Known issues
 
@@ -145,6 +146,7 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 | 11-24 | Consistency: backward warp through both depth maps + SfM poses, differential img2img (covered 0.38, new areas at preset strength); default *Smooth* = warp only | Warp error 18.3 → 14.3 on 6 stops; colour lock 14.8 (no gain), kept optional |
 | 11-24 | Skipped: IP-Adapter, fused route geometry, map waypoint clicks, pole pass | Scope; per-pano depth is the plan's fallback and already beats the baseline |
 | 11-24 | Depth view moved from the top bar into ⚙ (still `V`) | Top bar got Looks and Tour; it must fit on one line |
+| 11-28 | Light between captures: walk steps grade the incoming pano to the on-screen pano (per-channel mean/std transfer in linear light, gain 0.55–1.8, offset ±0.12), which relaxes to the identity over 2.2 s; only photo→photo or look→look, never years/compare. Junction links scored by distance + era penalty (same run 0, same day 2 m, other day 6–12 m) | Owner: the light and look change drastically when walking across paths. Stats are measured off the main thread (0.02 ms main-thread cost); held walk still 60 fps. Weather/season changes can't be removed by colour, only softened; the setting shows raw photos |
 | 11-28 | Walking is motion, not timed steps: accelerate to 6.5 m/s, hold it through panos while ↑ is held, brake onto a pano on release (`transitions/walkMotion.ts`); the next pano's image and depth load mid-step; same-run links preferred (+25° penalty for other runs); next link area prefetched 6 m from the centre, 24 m ahead | Owner: walking still not seamless. Measured before: every step eased to zero speed, a pause at each pano, 2 s stall at an area edge, almost every step on the proxy (next depth not loaded in time). After: 8 s held walk with 0 still frames, constant speed, depth warp on every step, 60 fps |
 | 11-28 | Activity pill opens a task list (running + queued, Cancel for looks and tours); rows update in place | Owner wanted to see queued looks; rebuilding rows each poll made Cancel clicks miss |
 | 11-28 | Glass panels nearly opaque (0.9), blur without saturate | Owner saw the top bar's colour flicker: the 72% tint followed the moving panorama and Chrome sometimes skips backdrop filters over WebGL |

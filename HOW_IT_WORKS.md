@@ -27,7 +27,8 @@ The panorama fills the screen. Around it:
 - Click the arrows on the ground, or hold ↑ to walk down the street.
 - Holding ↑ glides at a steady speed through panorama after panorama without stopping, and slows down smoothly when you let go. A single tap or click moves one panorama.
 - The camera moves the real distance between the two photos, so the step feels like walking rather than jumping.
-- Walking stays on the same capture run, so the light and season don't change with every step.
+- Walking stays on the same capture run, so the light and season don't change with every step. At a crossing it prefers a photo from the same day, or at least a nearby date, even if it is a few metres further away.
+- When a step does cross to another capture, the new panorama starts out in the colours and brightness of the one you're leaving, then eases into its own over about two seconds. After that you see the real photo. Sunshine versus cloud can't be hidden this way; it only softens the change. Turn it off with **⚙ → Smooth light between captures**.
 - **⚙ → Walking** picks the effect:
   - **Depth warp** (default): uses a depth map, so near poles slide past faster than distant buildings, as in real life.
   - **Proxy warp**: imitates depth with a flat ground and a stand-in wall. It needs no depth map.
@@ -161,6 +162,7 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] Clicking a ground arrow walks one step.
 - [ ] Holding ↑ glides down the street at a steady speed with no stop at each panorama, and slows down smoothly when released; a single tap moves one panorama.
 - [ ] Holding ↑ stays in one capture year (the year chip doesn't change while you walk).
+- [ ] Stepping onto another capture (a "nearby capture" arrow) starts in the current light and eases into the new photo's own colours; with **⚙ → Smooth light between captures** off, it switches straight away.
 - [ ] Walking past the end of the loaded area doesn't pause for long.
 - [ ] **Depth warp:** near poles slide past faster than buildings.
 - [ ] **Proxy warp** and **Crossfade** can be picked from the Walk menu, and the choice survives a reload.

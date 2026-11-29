@@ -73,6 +73,7 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Each pano is a displaced sphere mesh at its SfM position (`viewer/depthShader.ts`), and both render from the moving camera.
   - The warp mode is chosen once per step: `depth` needs depth for both panos, else `proxy`.
   - Walks are driven by speed (`transitions/walkMotion.ts`, `Transition.mixAt`): held keys keep cruising speed through panos and the next step inherits it. Anything on the arrival path must be ready before arrival: the next pano's image (`prepareNext`) and depth are loaded mid-step. Don't add awaits between arrival and `continuePendingStep`.
+  - Crossing captures: `transitionTo({ matchColour })` grades the incoming pano to the screen (`viewer/colourMatch.ts`) and relaxes it to the true photo; walk steps only, photo→photo or look→look. Never grade years or compare. Junction links are scored by `eraPenaltyM` (`sources/links.ts`).
   - Pass known depth into `transitionTo({ depth })`. Attaching it afterwards is too late.
   - Keep depth work off the walking path: PNGs decode in a worker (`depth/decodeAsync.ts`), textures preload via `viewer.preloadDepth`, and backend jobs wait for `depth.setWalking(false)` + 1.2 s (they share the GPU).
 - **Looks (Stage 5):**
