@@ -24,16 +24,17 @@ The panorama fills the window. Everything else floats over it:
 
 | Where | What |
 |---|---|
-| Top left | The top bar (**Looks**, **Tour**, **Export**, ⚙ settings), then a card with the capture date and weather. **Details** opens the rest. |
+| Top left | The top bar (**Looks**, **Tour**, **Export**, ⚙ settings), then a card with the capture date, weather and the other years photographed here. **Details** opens the rest. |
 | Top right | A small map. Its corner button (or `M`) makes it bigger. |
 | Bottom left | A spinner while something loads or computes. Click it to see every task and cancel looks or tours. |
-| Bottom centre | The **Years here** bar (on a phone, one row you can scroll sideways). |
+| Bottom centre | The compare bar, only while you compare two years. |
 | Bottom right | Credits: photographer, licence and map. Always visible. |
 
 To keep the screen calm:
 - **One card at a time:** Looks, Tour and ⚙ open in the top-left column, and the capture card steps aside while one is open.
 - **Less-used settings are folded away:** under **Options** in Looks, and **Walking options** and **Keyboard shortcuts** in ⚙.
-- **Nothing overlaps:** the column always stops above the years bar and the spinner, and scrolls if a card is taller than the space.
+- **A clear bottom:** nothing sits at the bottom of the screen except the credits (and the spinner while something loads), until you compare two years.
+- **Nothing overlaps:** the column always stops above the compare bar and the spinner, and scrolls if a card is taller than the space.
 
 ## Features
 
@@ -73,10 +74,10 @@ To keep the screen calm:
 
 | Feature | What it does |
 |---|---|
-| Years here | Lists every year this spot was photographed. Click one to jump there, still facing the same way. |
-| Compare | Shows two years at once: **Blend** with a slider, or **Wipe** with a draggable dividing line. Click another year to compare with it; Esc ends Compare. |
+| Years | The capture card lists every year this spot was photographed (the current one in amber). Click one to jump there, still facing the same way. |
+| Compare | The **Compare** button in the card opens a bar at the bottom that shows two years at once: **Blend** with a slider, or **Wipe** with a draggable dividing line. Click another year in the card to compare with it (it turns violet); × or Esc closes the bar. |
 | Alignment | The two years are lined up automatically, and re-projected through depth when that helps. Nudge by hand with `,` and `.`. |
-| One capture only | If a spot has a single year, the bar says so; violet dots on the map show spots with more. |
+| One capture only | If a spot has a single year, the card shows no year row; violet dots on the map show spots with more. |
 
 ### Weather and sun
 
@@ -282,8 +283,8 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] **Details** opens the weather and photo information; **Less** hides it.
 - [ ] Only one card is open at a time: opening Looks, Tour or ⚙ hides the capture card, and closing it brings the card back.
 - [ ] ⚙ shows Imagery, Walking, Speed, Depth view and the backend status; **Walking options** and **Keyboard shortcuts** unfold.
-- [ ] At 390 × 800 with Compare on, Looks → **Options** open, the column stops above the years bar and scrolls; nothing overlaps.
-- [ ] On a phone the years bar is one row, scrolls sideways, and the current year is in view.
+- [ ] The bottom of the screen shows only the credits until **Compare** is on; × or Esc hides the compare bar again.
+- [ ] At 390 × 800 with Compare on, Looks → **Options** open, the column stops above the compare bar and scrolls; nothing overlaps.
 - [ ] The ⚙ menu opens as a card under the top bar and closes on Esc, the ⚙ button or a click outside.
 - [ ] The top bar fits on one line, also at phone width.
 - [ ] The spinner appears while something loads, lists every task when clicked, and **Cancel** removes one.
@@ -312,7 +313,7 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] With the backend stopped, the menu says offline and walking still works.
 
 **Time travel**
-- [ ] **Years here** lists several years at Market Square; clicking one keeps your view direction.
+- [ ] The capture card lists several years at Market Square; clicking one keeps your view direction.
 - [ ] **Compare** blends two years; **Wipe** splits them; `,` and `.` nudge the alignment.
 - [ ] Both photographers are credited while comparing.
 

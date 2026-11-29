@@ -940,7 +940,8 @@ input[type='range'] {
   color: var(--muted);
   padding: 0 6px;
 }
-.timeline button {
+.timeline button,
+.years-row button {
   padding: 0.3rem 0.7rem;
   font-size: 0.83rem;
   font-variant-numeric: tabular-nums;
@@ -953,14 +954,17 @@ input[type='range'] {
     background 0.15s,
     border-color 0.15s;
 }
-.timeline button:disabled {
+.timeline button:disabled,
+.years-row button:disabled {
   opacity: 0.4;
   cursor: default;
 }
-.timeline button:not(:disabled):hover {
+.timeline button:not(:disabled):hover,
+.years-row button:not(:disabled):hover {
   background: var(--raised-hover);
 }
-.timeline button.active {
+.timeline button.active,
+.years-row button.active {
   color: var(--accent);
   border-color: rgb(244 183 64 / 0.5);
   background: var(--accent-soft);
@@ -1346,24 +1350,35 @@ input[type='range'] {
   display: none;
 }
 
-@media (max-width: 720px) {
-  /* Years in one scrolling row, so the bar stays one line high. */
-  .timeline__label {
-    display: none;
-  }
-  .timeline__row {
-    flex-wrap: nowrap;
-  }
-  .timeline__years {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    min-width: 0;
-    flex: 1 1 auto;
-    position: relative; /* offsetLeft of the chips (timeline.ts) */
-  }
-  .timeline__years button,
-  .timeline__compare-btn {
-    flex: none;
-  }
+/* Years: a quiet row of chips in the capture card (wraps when there are many). */
+.years-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 0.8rem;
+}
+.years-row[hidden] {
+  display: none;
+}
+.years-row {
+  align-items: flex-start;
+}
+.years-row .timeline__years {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.years-row button {
+  flex: none;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.8rem;
+}
+.timeline__close {
+  margin-left: auto;
+  padding: 0.15rem 0.55rem !important;
+  font-size: 1rem !important;
+  line-height: 1;
 }

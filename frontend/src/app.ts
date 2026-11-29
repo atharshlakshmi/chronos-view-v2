@@ -324,7 +324,7 @@ export async function startApp(): Promise<void> {
 
   // ---------- time travel (Stage 2) ----------
   let compareMeta: PanoMetadata | null = null;
-  const timeline = new Timeline(viewerPane, {
+  const timeline = new Timeline(viewerPane, card.yearsSlot, {
     onSwitchYear: (c) => void timeTravel.switchYear(c),
     onCompareToggle: (on) => void timeTravel.toggleCompare(on),
     onCompareYear: (c) => void timeTravel.compareWith(c),

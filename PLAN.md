@@ -384,10 +384,10 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 - [x] Fold-outs for less-used settings: Looks → **Options** (light, strength, photo detail, effects, quality); ⚙ → **Walking options** and **Keyboard shortcuts**; backend hint only when offline
 - [x] Tour card shows the look, consistency and playback controls only once a route is open; shorter help text
 - [x] The left column stops above the years bar, the activity pill and the credits where they share its width (`ui/layout.ts`), and scrolls inside
-- [x] Phone: the years bar is one sideways-scrolling row with the current year kept in view
+- [x] Years moved into the capture card as chips + Compare (none shown with one capture); the bottom bar is only the compare controls, shown while comparing, with × (owner: the years bar cluttered the screen)
 
 **Done when:** holding ↑ on the demo street walks at a walking pace along a smooth path at 60 fps; Snow made in the app keeps the street's buildings and signs, with snow on the ground; fog, snow and rain appear over looks only.
-*UI result (2026-11-29):* at 390×800 with Compare on and Looks → Options open, the column ends at 641 px and the years bar starts at 651 px (before: the cards covered the years bar); at 1440×860 and 1280×640 the column and the bar sit side by side.
+*UI result (2026-11-29):* at 390×800 with Compare on and Looks → Options open, the column ends at 641 px and the bar starts at 651 px (before: the cards covered the years bar). After moving the years into the card, the bottom of the screen is empty except the credits until Compare is on; all 7 years at Market Square fit in the card on two lines at 1440 px and three at 390 px.
 *Result (2026-11-29):* headless Chrome on the M3 Pro (Metal): 8 s held walk on the demo street, depth warp on every step, 919 frames, median and p95 16.7 ms, none over 33 ms; idle with rain effects 16.7 ms p95. Real models, demo stop 3, Snow at 1024×512: the whole-picture look turns the market into a snow hill and rebuilds the facades; the regions look keeps the buildings, lamp post, signs and people with snow on the ground (mean strength 0.55; seam diff 2.87 vs adjacent 3.01). A/B frames of the old and new depth blend on the demo street look about the same (remaining doubles are people who moved between captures); the depth ratio fit makes small corrections there (0.96 / 1.04 on two of four steps, 1 on the rest).
 
 ---

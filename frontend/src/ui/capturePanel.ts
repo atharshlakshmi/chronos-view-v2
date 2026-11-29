@@ -13,6 +13,8 @@ export class CapturePanel {
   readonly weatherBody: HTMLElement;
   /** Body of the "Photo" section. */
   readonly photoBody: HTMLElement;
+  /** Where the years row (Timeline) lives: under the date, above Details. */
+  readonly yearsSlot: HTMLElement;
   private readonly icon: HTMLElement;
   private readonly date: HTMLElement;
   private readonly sub: HTMLElement;
@@ -32,6 +34,7 @@ export class CapturePanel {
           <div class="capture__sub"></div>
         </div>
       </div>
+      <div class="capture__years"></div>
       <div class="capture__compare" hidden></div>
       <button type="button" class="capture__toggle" aria-expanded="false">
         <span>Details</span>${icons.chevron}
@@ -51,6 +54,7 @@ export class CapturePanel {
     this.date = this.el.querySelector('.capture__date')!;
     this.sub = this.el.querySelector('.capture__sub')!;
     this.compare = this.el.querySelector('.capture__compare')!;
+    this.yearsSlot = this.el.querySelector('.capture__years')!;
     this.toggle = this.el.querySelector('.capture__toggle')!;
     this.body = this.el.querySelector('.capture__body')!;
     this.weatherBody = this.el.querySelector('.capture__weather')!;
