@@ -9,6 +9,11 @@ export interface DepthMap {
   width: number;
   height: number;
   data: Float32Array;
+  /**
+   * Camera rig mask (rig.png: the rider, bike or car under the camera; 255 = rig), same
+   * layout, lower resolution. Missing for depth made before the mask existed.
+   */
+  rig?: ImageBitmap;
 }
 
 export const SKY_CM = 65000;

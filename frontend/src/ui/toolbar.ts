@@ -19,7 +19,8 @@ export interface ToolbarHandlers {
 /** How walking feels (⚙ menu). */
 export interface WalkFeel {
   speed: WalkSpeed;
-  body: boolean;
+  /** The view turns as the street bends. */
+  turn: boolean;
   blur: boolean;
   hideRig: boolean;
 }
@@ -38,7 +39,7 @@ export class Toolbar {
   private readonly depthBox: HTMLInputElement;
   private readonly matchBox: HTMLInputElement;
   private readonly speed: HTMLSelectElement;
-  private readonly bodyBox: HTMLInputElement;
+  private readonly turnBox: HTMLInputElement;
   private readonly blurBox: HTMLInputElement;
   private readonly rigBox: HTMLInputElement;
   private readonly menuBtn: HTMLButtonElement;
@@ -74,13 +75,13 @@ export class Toolbar {
               <option value="glide">Glide · 6.5 m/s</option>
             </select>
           </label>
-          <label class="check" title="Head bob, sway and turning with the street while walking">
-            <input type="checkbox" class="toolbar__body" /> Body motion
+          <label class="check" title="The view turns as the street bends while you look along it">
+            <input type="checkbox" class="toolbar__turn" /> Turn with the street
           </label>
           <label class="check" title="Blur along the motion while walking">
             <input type="checkbox" class="toolbar__blur" /> Motion blur
           </label>
-          <label class="check" title="Blur the car or cyclist under the camera, and let the next panorama show the ground there mid-step">
+          <label class="check" title="Blur the rider, bike or car under the camera, and while walking show the street from the other panorama there">
             <input type="checkbox" class="toolbar__rig" /> Hide camera rig
           </label>
           <label class="check" title="When a step crosses to another capture, start in the light on screen and ease into its own over two seconds">
@@ -123,8 +124,8 @@ export class Toolbar {
     this.speed.addEventListener('change', () =>
       handlers.onWalkFeel({ speed: this.speed.value as WalkSpeed }),
     );
-    this.bodyBox = el.querySelector('.toolbar__body')!;
-    this.bodyBox.addEventListener('change', () => handlers.onWalkFeel({ body: this.bodyBox.checked }));
+    this.turnBox = el.querySelector('.toolbar__turn')!;
+    this.turnBox.addEventListener('change', () => handlers.onWalkFeel({ turn: this.turnBox.checked }));
     this.blurBox = el.querySelector('.toolbar__blur')!;
     this.blurBox.addEventListener('change', () => handlers.onWalkFeel({ blur: this.blurBox.checked }));
     this.rigBox = el.querySelector('.toolbar__rig')!;
@@ -181,7 +182,7 @@ export class Toolbar {
 
   setWalkFeel(f: WalkFeel): void {
     this.speed.value = f.speed;
-    this.bodyBox.checked = f.body;
+    this.turnBox.checked = f.turn;
     this.blurBox.checked = f.blur;
     this.rigBox.checked = f.hideRig;
   }

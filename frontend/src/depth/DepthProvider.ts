@@ -118,7 +118,7 @@ export class DepthProvider {
 
   private async load(panoId: string, opts: EnsureOptions): Promise<DepthMap | null> {
     const disk = await this.fromDisk(panoId);
-    if (disk) return this.done(panoId, disk, 'disk');
+    if (disk) return this.done(panoId, await this.withRig(panoId, disk), 'disk');
 
     const backend = this.backend();
     if (!backend) {
@@ -126,7 +126,9 @@ export class DepthProvider {
       return null;
     }
     const stored = await backend.optionalBytes(`/panos/${encodeURIComponent(panoId)}/depth.png`);
-    if (stored) return this.done(panoId, await this.decode(stored), 'backend');
+    if (stored) {
+      return this.done(panoId, await this.withRig(panoId, await this.decode(stored)), 'backend');
+    }
     if (!opts.compute) {
       this.emit(panoId, { kind: 'missing', reason: 'not computed yet' });
       return null;
@@ -167,7 +169,31 @@ export class DepthProvider {
               }),
           });
     if (!info) throw new Error('backend returned no depth');
-    return this.done(panoId, await this.decode(await backend.bytes(info.url)), 'backend');
+    const map = await this.decode(await backend.bytes(info.url));
+    return this.done(panoId, await this.withRig(panoId, map), 'backend');
+  }
+
+  /** Attach the camera rig mask (dev store first, then the backend); optional, fails soft. */
+  private async withRig(panoId: string, map: DepthMap): Promise<DepthMap> {
+    if (typeof createImageBitmap !== 'function') return map;
+    const id = encodeURIComponent(panoId);
+    try {
+      let bytes: ArrayBuffer | null = null;
+      const res = await this.fetchImpl(`${LOCAL_ROUTE}/${id}/rig.png?optional`).catch(() => null);
+      if (res?.status === 200 && (res.headers.get('content-type') ?? '').includes('png')) {
+        bytes = await res.arrayBuffer();
+      }
+      bytes ??= (await this.backend()?.optionalBytes(`/panos/${id}/rig.png`)) ?? null;
+      if (bytes) {
+        map.rig = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), {
+          colorSpaceConversion: 'none',
+          premultiplyAlpha: 'none',
+        });
+      }
+    } catch {
+      // No mask: the viewer falls back to fading the bottom of each pano.
+    }
+    return map;
   }
 
   private async fromDisk(panoId: string): Promise<DepthMap | null> {

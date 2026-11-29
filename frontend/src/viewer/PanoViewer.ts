@@ -22,6 +22,7 @@ import {
   ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
+  NoColorSpace,
   Texture,
   UnsignedByteType,
   Vector2,
@@ -62,7 +63,6 @@ import {
 } from '../transitions/walkMotion';
 import { walkPath, yawOfDir, type WalkPath } from '../transitions/walkPath';
 import { NO_EFFECTS, type LookEffects } from '../looks/effects';
-import { advanceBody, bodyOffset, BODY_REST, type BodyState } from './bodyMotion';
 import { agreeingDepthScales, type DepthScales } from './depthAgree';
 import { WeatherParticles } from './particles';
 import { blurFor, postFragmentShader, postVertexShader } from './postShader';
@@ -214,18 +214,15 @@ export class PanoViewer {
   // ---- walking feel (11-29) ----
   /** Cruising speed preset; Shift held while walking glides. */
   walkSpeed: WalkSpeed = 'walk';
-  /** Head bob, sway, roll and turning with the street. */
-  bodyMotion = true;
+  /** The view turns as the street bends (when looking roughly along it). */
+  turnWithStreet = true;
   /** Blur along the motion while walking. */
   motionBlur = true;
   private boost = false;
-  private body: BodyState = BODY_REST;
-  private bodyLast = 0;
-  /** Walking direction of the last frame (for the body sway and turning with the path). */
+  /** Walking direction of the last frame (for turning with the path). */
   private moveDir: Vec3 = [0, 0, -1];
   private pathYaw: number | null = null;
   private speedNow = 0;
-  private roll = 0;
   /** Debug switches for the 11-29 depth blending (compare against the old blend). */
   depthTuning = { softZ: true, agree: true };
   /** Depth scales chosen for the running step (debugging and status). */
@@ -819,6 +816,18 @@ export class PanoViewer {
     tex.generateMipmaps = false;
     tex.flipY = false;
     tex.needsUpdate = true;
+    if (map.rig) {
+      const rig = new Texture(map.rig);
+      rig.minFilter = rig.magFilter = LinearFilter;
+      rig.wrapS = RepeatWrapping;
+      rig.wrapT = ClampToEdgeWrapping;
+      rig.generateMipmaps = false;
+      rig.flipY = false;
+      rig.colorSpace = NoColorSpace;
+      rig.needsUpdate = true;
+      tex.userData.rig = rig;
+      tex.addEventListener('dispose', () => rig.dispose());
+    }
     return tex;
   }
 
@@ -847,6 +856,8 @@ export class PanoViewer {
             uEdge: { value: new Vector2(...DEPTH_EDGE) },
             uGain: { value: new Vector3(1, 1, 1) },
             uOff: { value: new Vector3() },
+            uRig: { value: this.blank },
+            uHasRig: { value: 0 },
             ...this.shared,
           },
           side: DoubleSide,
@@ -922,6 +933,9 @@ export class PanoViewer {
       const depth = this.slotDepth[slot]!;
       mu.uPano!.value = u[`uPano${slot}`]!.value;
       mu.uDepth!.value = depth;
+      const rig = depth.userData.rig as Texture | undefined;
+      mu.uRig!.value = rig ?? this.blank;
+      mu.uHasRig!.value = rig ? 1 : 0;
       (mu.uTexel!.value as Vector2).set(1 / depth.image.width, 1 / depth.image.height);
       (mu.uRot!.value as Matrix3).copy(u[`uRot${slot}`]!.value as Matrix3);
       (mu.uPos!.value as Vector3).set(...(slot === 'A' ? ([0, 0, 0] as Vec3) : offset));
@@ -1172,8 +1186,7 @@ export class PanoViewer {
     u.uWarp!.value = anim.mode === 'none' ? 0 : 1; // depth frames don't use the sphere
     const [x, y, z] = anim.opts.offset;
     const c = cam ?? [x * f.travel, y * f.travel, z * f.travel];
-    const b = this.bodyMotion ? bodyOffset(this.body, this.moveDir).offset : [0, 0, 0];
-    (u.uCam!.value as Vector3).set(c[0] + b[0]!, c[1] + b[1]!, c[2] + b[2]!);
+    (u.uCam!.value as Vector3).set(c[0], c[1], c[2]);
     anim.opts.onProgress?.(f.travel);
     return true;
   }
@@ -1186,7 +1199,7 @@ export class PanoViewer {
     const yaw = yawOfDir(dir);
     const prev = this.pathYaw;
     this.pathYaw = yaw;
-    if (!this.bodyMotion || prev === null) return;
+    if (!this.turnWithStreet || prev === null) return;
     const delta = wrapDeg(yaw - prev);
     if (Math.abs(delta) < 1e-4 || Math.abs(delta) > 20) return;
     const ahead = this.heldWalk === true ? yaw + 180 : yaw;
@@ -1194,16 +1207,6 @@ export class PanoViewer {
     this.setView({ yaw: this.view.yaw + delta });
   }
 
-  /** Body motion state, advanced every frame from the walking speed. */
-  private stepBody(now: number): boolean {
-    const dt = this.bodyLast ? Math.min(0.05, (now - this.bodyLast) / 1000) : 0;
-    this.bodyLast = now;
-    const v = this.anim?.walk ? this.speedNow : 0;
-    this.body = advanceBody(this.body, this.bodyMotion ? v : 0, dt);
-    this.roll = this.bodyMotion ? bodyOffset(this.body, this.moveDir).roll : 0;
-    if (!this.anim) this.speedNow = 0;
-    return this.body.envelope > 0;
-  }
 
   /** Mark the sun's direction (viewer frame), or null to hide the marker. */
   setSunMarker(dir: Vec3 | null): void {
@@ -1262,7 +1265,7 @@ export class PanoViewer {
 
   private render(): void {
     const now = performance.now();
-    const moving = this.stepBody(now);
+    if (!this.anim) this.speedNow = 0;
     const animating = this.stepAnimation(now);
     const uploading = this.stepUpload();
     const relaxing = this.applyGrades(now);
@@ -1272,9 +1275,9 @@ export class PanoViewer {
     const fxMoving =
       weight > 0.01 && (this.particles.active || this.shared.uFx.value.w > 0);
     this.shared.uFx.value.z = (now / 1000) % 3600;
-    if (animating || uploading || relaxing || looking || moving || fxMoving) this.requestRender();
+    if (animating || uploading || relaxing || looking || fxMoving) this.requestRender();
     this.camera.fov = this.view.fov;
-    this.camera.rotation.set(this.view.pitch * DEG, -this.view.yaw * DEG, this.roll * DEG);
+    this.camera.rotation.set(this.view.pitch * DEG, -this.view.yaw * DEG, 0);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
     const u = this.material.uniforms;

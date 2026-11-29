@@ -4,7 +4,7 @@
  * builds have no such endpoint, and the app falls back to browser downloads.
  *
  *   GET  /__chronos/panos                      -> { panos: meta[] }
- *   GET  /__chronos/panos/<id>/<file>          -> file (also depth.png / depth.json, written
+ *   GET  /__chronos/panos/<id>/<file>          -> file (also depth.png / depth.json / rig.png, written
  *                                                by the backend; read-only here). With
  *                                                ?optional, a missing file is 204, not 404
  *                                                (probes don't spam the browser console).
@@ -25,6 +25,7 @@ const FILES: Record<string, string> = {
   'meta.json': 'application/json',
   'depth.png': 'image/png',
   'depth.json': 'application/json',
+  'rig.png': 'image/png',
 };
 /** Files the browser may write (depth comes from the backend). */
 const WRITABLE = new Set(['equirect.jpg', 'meta.json']);

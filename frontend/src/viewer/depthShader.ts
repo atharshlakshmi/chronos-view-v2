@@ -14,7 +14,9 @@
  * unstructured lumigraph rendering). The composite gives a soft depth test (a surface hidden
  * behind the other pano's solid surface drops out) and favours the pano that saw a point
  * most nearly from where the camera is, so near objects stop doubling mid-step. The camera
- * rig in each pano's nadir gets almost no weight, so the other pano covers the ground there.
+ * rig (the rider, bike or car under each pano: rig.png from the backend, else just the
+ * bottom of the pano) gets almost no weight, so the other pano covers the street there;
+ * otherwise the next pano's rider is painted onto the street ahead.
  */
 import { lookGlsl } from './lookShader';
 import { equirectGlsl, equirectSampleGlsl } from './panoShader';
@@ -63,6 +65,8 @@ uniform float uHasGeo;
 uniform vec2 uEdge;  // log-depth jump where the weight starts / finishes dropping
 uniform vec3 uGain;  // colour grade, linear light (viewer/colourMatch.ts)
 uniform vec3 uOff;
+uniform sampler2D uRig;  // camera rig mask, 1 = rig (rig.png)
+uniform float uHasRig;
 in vec3 vWorld;
 in float vEdge;
 layout(location = 0) out highp vec4 outColour;
@@ -86,7 +90,9 @@ void main() {
                 length(vWorld - uCamPos), view, n, uHasGeo);
   c = max(c * uGain + uOff, 0.0);
   float valid = 1.0 - smoothstep(uEdge.x, uEdge.y, vEdge);
-  valid *= 1.0 - 0.95 * nadirWeight(uv);  // the rig: let the other pano show the ground
+  float rig = nadirWeight(uv);
+  if (uHasRig > 0.5) rig = max(rig, uNadir * textureLod(uRig, uv, 0.0).r);
+  valid *= 1.0 - 0.97 * rig;  // the rig: let the other pano show the street
   float angle = acos(clamp(dot(view, dir), -1.0, 1.0));
   float angleW = 1.0 / (1.0 + (angle / ANGLE_HALF) * (angle / ANGLE_HALF));
   // Alpha = blend weight; never 0, so covered pixels stay distinguishable from empty ones.

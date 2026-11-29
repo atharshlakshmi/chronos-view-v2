@@ -57,14 +57,14 @@ const HEALTH_POLL_MS = 15_000;
 const WALK_PREF_KEY = 'chronos.walk';
 const MATCH_PREF_KEY = 'chronos.matchColours';
 const FEEL_PREF_KEY = 'chronos.walkFeel';
-const DEFAULT_FEEL: WalkFeel = { speed: 'walk', body: true, blur: true, hideRig: true };
+const DEFAULT_FEEL: WalkFeel = { speed: 'walk', turn: true, blur: true, hideRig: true };
 
 function readFeel(): WalkFeel {
   try {
     const raw = JSON.parse(readPref(FEEL_PREF_KEY) ?? '{}') as Partial<WalkFeel>;
     return {
       speed: isWalkSpeed(raw.speed) ? raw.speed : DEFAULT_FEEL.speed,
-      body: typeof raw.body === 'boolean' ? raw.body : DEFAULT_FEEL.body,
+      turn: typeof raw.turn === 'boolean' ? raw.turn : DEFAULT_FEEL.turn,
       blur: typeof raw.blur === 'boolean' ? raw.blur : DEFAULT_FEEL.blur,
       hideRig: typeof raw.hideRig === 'boolean' ? raw.hideRig : DEFAULT_FEEL.hideRig,
     };
@@ -219,7 +219,7 @@ export async function startApp(): Promise<void> {
   let feel = readFeel();
   function applyFeel(): void {
     viewer.walkSpeed = feel.speed;
-    viewer.bodyMotion = feel.body;
+    viewer.turnWithStreet = feel.turn;
     viewer.motionBlur = feel.blur;
     viewer.setHideRig(feel.hideRig);
     toolbar.setWalkFeel(feel);
