@@ -29,12 +29,26 @@ const DEFAULTS: Required<LinkOptions> = {
 };
 
 const SECTORS = 8;
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * Extra "distance" (metres) for switching capture: a pano from the same run is free, one
+ * from the same day costs a little, another day (other light, weather, season) costs more
+ * the further away in time. So at a junction a same-day pano 12 m away beats one from
+ * years ago 4 m away, and the light doesn't jump.
+ */
+export function eraPenaltyM(current: LinkCandidate, c: LinkCandidate): number {
+  if (current.sequenceId && c.sequenceId === current.sequenceId) return 0;
+  const days = Math.abs(c.capturedAt - current.capturedAt) / DAY_MS;
+  if (days < 0.5) return 2;
+  return 6 + 6 * Math.min(1, days / 365);
+}
 
 /**
  * Navigation links for `current`: previous/next in its own sequence, plus the best pano per
  * 45° sector from other captures (so arrows also appear at junctions). Within a sector we
- * take the capture closest in time among those nearly as close as the nearest, so walking
- * stays in roughly the same era.
+ * take the best by distance plus eraPenaltyM, so walking stays in the same run, day and era
+ * where it can.
  */
 export function buildLinks(
   current: LinkCandidate,
@@ -72,15 +86,10 @@ export function buildLinks(
     if (list) list.push(x);
     else bySector.set(s, [x]);
   }
-  const picks = [...bySector.values()].map((list) => {
-    const nearest = Math.min(...list.map((x) => x.d));
-    const pool = list.filter((x) => x.d <= Math.max(nearest * 1.5, nearest + 3));
-    return pool.sort(
-      (a, b) =>
-        Math.abs(a.c.capturedAt - current.capturedAt) -
-          Math.abs(b.c.capturedAt - current.capturedAt) || a.d - b.d,
-    )[0]!;
-  });
+  const score = (x: (typeof others)[number]): number => x.d + eraPenaltyM(current, x.c);
+  const picks = [...bySector.values()].map(
+    (list) => list.sort((a, b) => score(a) - score(b) || a.d - b.d)[0]!,
+  );
   // Nearer picks win when two sectors' picks end up within minSeparationDeg of each other.
   for (const x of picks.sort((a, b) => a.d - b.d)) add(x, 'nearby');
 

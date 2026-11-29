@@ -50,6 +50,20 @@ describe('buildLinks', () => {
     expect(links.map((l) => l.panoId)).toEqual(['recent']);
   });
 
+  it('at a junction, a same-day capture further away beats an old one close by', () => {
+    const old = at('old', 0, 5, -4 * YEAR, 'a'); // 5 m north, 4 years earlier
+    const sameDay = at('today', 0, 14, 3600 * 1000, 'b'); // 14 m north, an hour later
+    const links = buildLinks(current, [...street, old, sameDay]);
+    expect(links.find((l) => Math.round(l.heading) === 0)!.panoId).toBe('today');
+  });
+
+  it('still takes another era when nothing from this one is near', () => {
+    const old = at('old', 0, 5, -4 * YEAR, 'a');
+    const sameDayFar = at('today', 0, 24, 3600 * 1000, 'b');
+    const links = buildLinks(current, [...street, old, sameDayFar]);
+    expect(links.find((l) => Math.round(l.heading) === 0)!.panoId).toBe('old');
+  });
+
   it('returns links sorted by heading', () => {
     const cands = [at('a', 10, 10, 0, 'q'), at('b', -10, -10, 0, 'q'), at('c', -10, 10, 0, 'q')];
     const hs = buildLinks(at('me', 0, 0, 0, 'z'), cands).map((l) => l.heading);
