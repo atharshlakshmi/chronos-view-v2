@@ -26,6 +26,12 @@ export interface Transition {
   durationMs(distanceM: number): number;
   /** Must return mix 0 / travel 0 at t = 0 and mix 1 / travel ∈ {0,1} at t = 1. */
   frame(t: number): TransitionFrame;
+  /**
+   * Walks only: blend for a travel fraction. When present, the viewer moves the camera at a
+   * walking speed instead of on a timed curve (see walkMotion.ts), so held steps chain at a
+   * constant speed with no stop at each pano.
+   */
+  mixAt?(travel: number): number;
 }
 
 export function smoothstep(e0: number, e1: number, x: number): number {

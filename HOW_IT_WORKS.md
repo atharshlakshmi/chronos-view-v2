@@ -25,7 +25,9 @@ The panorama fills the screen. Around it:
 
 ### Walking
 - Click the arrows on the ground, or hold ↑ to walk down the street.
+- Holding ↑ glides at a steady speed through panorama after panorama without stopping, and slows down smoothly when you let go. A single tap or click moves one panorama.
 - The camera moves the real distance between the two photos, so the step feels like walking rather than jumping.
+- Walking stays on the same capture run, so the light and season don't change with every step.
 - **⚙ → Walking** picks the effect:
   - **Depth warp** (default): uses a depth map, so near poles slide past faster than distant buildings, as in real life.
   - **Proxy warp**: imitates depth with a flat ground and a stand-in wall. It needs no depth map.
@@ -91,7 +93,9 @@ Each map takes about 3–4 seconds and is saved to disk next to the panorama, so
 
 ### Smooth walking
 - **Depth warp:** each panorama is drawn as a 3D shell, pushed out by its depth map and placed where it was taken. During a step, the camera moves from one to the other while the two shells fade across.
-- **Getting ready early:** depth maps for nearby panoramas (the one straight ahead first) are fetched, decoded in the background and sent to the graphics card before you need them.
+- **Moving, not jumping:** the camera speeds up to walking pace, keeps that speed through every panorama while ↑ is held, and only brakes (landing exactly on a panorama) when you let go.
+- **Getting ready early:** while you move towards one panorama, the one after it is already being downloaded, decoded and given its depth map, so the next step starts the instant you arrive. The next area of the street is loaded well before you reach it.
+- **Depth further ahead:** when you stop, depth maps are made for a few panoramas along the street in both directions, so your next walk uses real depth all the way.
 - **No competition for the GPU:** the backend only computes new depth maps once you've stood still for over a second, because the AI model and the browser share the same graphics chip.
 - **Fallback:** if a step's panoramas have no depth map yet, that step uses the proxy warp instead.
 
@@ -155,7 +159,8 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 
 **Walking**
 - [ ] Clicking a ground arrow walks one step.
-- [ ] Holding ↑ walks smoothly down the street without stutter.
+- [ ] Holding ↑ glides down the street at a steady speed with no stop at each panorama, and slows down smoothly when released; a single tap moves one panorama.
+- [ ] Holding ↑ stays in one capture year (the year chip doesn't change while you walk).
 - [ ] Walking past the end of the loaded area doesn't pause for long.
 - [ ] **Depth warp:** near poles slide past faster than buildings.
 - [ ] **Proxy warp** and **Crossfade** can be picked from the Walk menu, and the choice survives a reload.

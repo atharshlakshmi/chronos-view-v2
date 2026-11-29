@@ -73,13 +73,14 @@ describe('MapillaryPanoSource', () => {
     const { src, f } = source();
     await src.findNearest(origin.lat, origin.lng, 20);
     await src.getLinks('a');
-    await src.getLinks('b'); // 8 m away: inside the cached area
+    await src.getLinks('b'); // 8 m away: inside the cached area (starts a prefetch ahead)
     const areaQueries = f.mock.calls.filter(([u]) => String(u).includes('/images?'));
-    expect(areaQueries).toHaveLength(2); // one findNearest + one shared area
+    // findNearest + one shared area + the prefetch; b's links needed no query of their own.
+    expect(areaQueries).toHaveLength(3);
   });
 
   it('prefetches the next area when the walk nears the edge of the loaded one', async () => {
-    const walk = [0, 6, 12, 18, 24].map((x, i) => mly(`w${i}`, x, 0, 1000 + i, 'walk'));
+    const walk = [0, 3, 7, 20, 30].map((x, i) => mly(`w${i}`, x, 0, 1000 + i, 'walk'));
     const bboxes: string[] = [];
     const f = vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input));
@@ -89,14 +90,15 @@ describe('MapillaryPanoSource', () => {
     const src = new MapillaryPanoSource('MLY|test', f as unknown as typeof fetch);
     await src.findNearest(origin.lat, origin.lng, 10); // query 1 (nearest)
     await src.getLinks('w0'); // query 2: area centred on w0
-    await src.getLinks('w2'); // 12 m from the centre: still close, no prefetch
+    await src.getLinks('w1'); // 3 m from the centre: still close, no prefetch
     expect(bboxes).toHaveLength(2);
-    await src.getLinks('w3'); // 18 m: prefetch an area centred ahead (east)
+    await src.getLinks('w2'); // 7 m: prefetch an area centred well ahead (east)
     expect(bboxes).toHaveLength(3);
     const [west, , east] = bboxes[2]!.split(',').map(Number);
     const centre = toEnu(origin, { lat: origin.lat, lng: (west! + east!) / 2 });
-    expect(centre.x).toBeCloseTo(33, 0); // 18 m + 15 m ahead
-    await src.getLinks('w4'); // covered by the prefetched area: no new query
+    expect(centre.x).toBeCloseTo(31, 0); // 7 m + 24 m ahead
+    await src.getLinks('w3'); // covered by the prefetched area: no new query
+    await src.getLinks('w4');
     expect(bboxes).toHaveLength(3);
   });
 

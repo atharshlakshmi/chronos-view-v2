@@ -27,6 +27,7 @@ import { TimeTravel } from './timeTravel';
 import { Timeline } from './ui/timeline';
 import { WipeHandle } from './ui/wipeHandle';
 import { PanoViewer } from './viewer/PanoViewer';
+import { pickLinkFrom } from './viewer/navArrows';
 import { correctedPanoRotation } from './viewer/viewMath';
 import { browserStore, OpenMeteoClient } from './weather/openMeteo';
 import { panoPixels } from './weather/panoPixels';
@@ -251,6 +252,35 @@ export async function startApp(): Promise<void> {
       ...links.filter((l) => l.kind !== 'nearby' && l.panoId !== ahead?.panoId),
     ];
     for (const link of order) ensureDepth(source, link.panoId);
+    void depthAlongStreet(source, links);
+  }
+
+  /** Panos this many steps along the street (both ways) get depth while you stand still. */
+  const DEPTH_HORIZON_STEPS = 4;
+
+  /**
+   * Depth for the panos further along the street in both directions, so the next continuous
+   * walk uses real depth all the way (backend jobs still wait until you stand still).
+   */
+  async function depthAlongStreet(source: PanoSource, links: PanoLink[]): Promise<void> {
+    const yaw = viewer.getView().yaw;
+    for (const backwards of [false, true]) {
+      let here = links;
+      let heading = backwards ? yaw + 180 : yaw;
+      const seen = new Set<string>();
+      for (let i = 0; i < DEPTH_HORIZON_STEPS; i++) {
+        const next = pickLinkFrom(here, heading);
+        if (!next || seen.has(next.panoId)) break;
+        seen.add(next.panoId);
+        if (i > 0) ensureDepth(source, next.panoId);
+        heading = next.heading;
+        try {
+          here = await source.getLinks(next.panoId);
+        } catch {
+          break;
+        }
+      }
+    }
   }
 
   // ---------- time travel (Stage 2) ----------
@@ -463,11 +493,48 @@ export async function startApp(): Promise<void> {
     return loadPano(sources[store.get().source], panoId, { kind: 'walk' });
   }
 
+  /** Next step: a queued one, or keep going while a walk key is still held. */
   function continuePendingStep(): void {
     const step = pendingStep;
     pendingStep = null;
-    const link = step ? viewer.pickLink(step.backwards) : null;
+    const backwards = step ? step.backwards : viewer.walkKeyHeld;
+    const link = backwards === null ? null : viewer.pickLink(backwards);
     if (link) void walkTo(link.panoId);
+  }
+
+  // While a walk key is held, the pano after the current step is fetched and decoded during
+  // the step, so the next step starts the moment this one arrives (no pause at each pano).
+  let prepared: { panoId: string; bitmap: Promise<ImageBitmap | null> } | null = null;
+
+  function prepareNext(source: PanoSource, links: PanoLink[]): void {
+    const backwards = viewer.walkKeyHeld;
+    if (backwards === null) return;
+    const next = pickLinkFrom(links, viewer.getView().yaw, backwards);
+    if (!next || prepared?.panoId === next.panoId) return;
+    dropPrepared();
+    source.getMetadata(next.panoId).catch(() => undefined);
+    prepared = {
+      panoId: next.panoId,
+      bitmap: source
+        .getEquirect(next.panoId, {
+          size: source.hasPreview ? 'preview' : 'full',
+          maxWidth: viewer.maxTextureWidth,
+        })
+        .catch(() => null),
+    };
+  }
+
+  function takePrepared(panoId: string): Promise<ImageBitmap | null> | null {
+    if (prepared?.panoId !== panoId) return null;
+    const p = prepared.bitmap;
+    prepared = null;
+    return p;
+  }
+
+  function dropPrepared(): void {
+    if (!prepared) return;
+    void prepared.bitmap.then((b) => b?.close());
+    prepared = null;
   }
 
   async function loadPano(
@@ -488,8 +555,11 @@ export async function startApp(): Promise<void> {
       const meta = await source.getMetadata(panoId, signal);
       const size = source.hasPreview ? 'preview' : 'full';
       // With a look chosen, a stored look for this pano replaces the photo (also mid-walk).
+      const load = (): Promise<ImageBitmap> =>
+        source.getEquirect(panoId, { size, signal, maxWidth: viewer.maxTextureWidth });
+      const ready = takePrepared(panoId);
       const [photo, look] = await Promise.all([
-        source.getEquirect(panoId, { size, signal, maxWidth: viewer.maxTextureWidth }),
+        ready ? ready.then((b) => b ?? load()) : load(),
         looks.bitmapFor(meta, signal),
       ]);
       activity.end(`pano:${seq}`);
@@ -544,6 +614,16 @@ export async function startApp(): Promise<void> {
         'Finding nearby panoramas',
         source.getLinks(panoId, signal),
       );
+      if (opts.kind === 'walk') {
+        // Mid-step: get the following pano's image and depth ready, so the next step can
+        // start the moment this one arrives and still use the depth warp.
+        void links
+          .then((l) => {
+            prepareNext(source, l);
+            if (prepared) ensureDepth(source, prepared.panoId);
+          })
+          .catch(() => {});
+      }
       Promise.all([links, arrived])
         .then(([links]) => {
           if (signal.aborted) return;

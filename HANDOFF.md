@@ -21,7 +21,7 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 
 - **Map:** MapLibre (OpenFreeMap dark), Mapillary 360° coverage, marker and heading cone, multi-year spot dots.
 - **Viewer:** three.js 360° viewer levelled by SfM rotation; nav arrows (sequence prev/next plus the best pano per 45° sector); URL hash restores pano and view.
-- **Walking:** the camera moves the real SfM offset. **⚙ → Walking** picks Depth warp (default), Proxy warp or Crossfade. Depth warp falls back to the proxy when either pano lacks depth. Holding ↑ walks continuously.
+- **Walking:** the camera moves the real SfM offset. **⚙ → Walking** picks Depth warp (default), Proxy warp or Crossfade. Depth warp falls back to the proxy when either pano lacks depth. Holding ↑ glides at a constant 6.5 m/s through panos (no stop at each one; brakes onto a pano on release), stays in the same capture run, and prepares the next pano's image and depth mid-step.
 - **Sources:** Mapillary and Local (`data/panos/` via a Vite dev plugin); Export writes there.
 - **Time travel (Stage 2):** a "Years here" timeline, year switching that keeps the view direction, and Compare (blend or wipe) with automatic yaw alignment and a manual nudge.
 - **Depth (Stage 4):** `DepthProvider` loads depth from disk → backend cache → a backend job, for the current pano and its neighbours. Also a **Depth view** toggle (`V`) and a depth status line.
@@ -53,9 +53,10 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 12. **Generate:** pick a look in the Looks card (e.g. Autumn, Quick), then **Make Autumn for all stops** (Consistency: Smooth). Stops turn amber as they finish (~30 s each at Quick); walk to finished stops meanwhile. **Cancel** stops the job; running it again resumes.
 13. **Flicker:** generate the same route with Consistency → **Independent** and compare walking both; the Look list shows each one's warp error (lower is steadier).
 14. **Precompute:** `python -m backend.scripts.precompute_route demo --presets autumn --size preview --stops 4` finishes and prints the mean warp error.
-15. **Task list:** click Sunlight, Snow and Film noir quickly (Quick quality): the pill says "+2"; click it: one is running (step N/M), the others are queued; **Cancel** one and it disappears (the backend job is cancelled). The top bar keeps one steady colour while the panorama moves.
-16. **Earlier stages still work:** walking, years and compare, weather card, depth view (⚙ or `V`), Export, Local source.
-17. **Checks:** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `pytest`.
+15. **Seamless walking:** on the demo street, face west and hold ↑ for ~10 s: the camera glides at a steady speed with no stop or pause at any pano, the year stays 2026, and walking stays smooth; release: it slows down onto a pano. A single tap moves one pano.
+16. **Task list:** click Sunlight, Snow and Film noir quickly (Quick quality): the pill says "+2"; click it: one is running (step N/M), the others are queued; **Cancel** one and it disappears (the backend job is cancelled). The top bar keeps one steady colour while the panorama moves.
+17. **Earlier stages still work:** walking, years and compare, weather card, depth view (⚙ or `V`), Export, Local source.
+18. **Checks:** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `pytest`.
 
 ## Known issues
 
@@ -67,7 +68,7 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 
 **Depth and walking**
 - Depth scale is calibrated to a 2.2 m camera height, not measured, so car-roof or head-height captures are slightly off (`depth.json` → `stats.scale`).
-- Depth isn't computed while you walk: backend jobs wait until you've stood still for 1.2 s (the model shares the GPU with the browser). Off the precomputed route, a continuous walk therefore uses the proxy warp; depth catches up when you pause. Precompute any route you'll demo.
+- Depth isn't computed while you walk: backend jobs wait until you've stood still for 1.2 s (the model shares the GPU with the browser). Off the precomputed route, a first continuous walk can use the proxy warp; when you stop, depth is queued for 4 panos along the street both ways. Precompute any route you'll demo (all 46 panos of the demo sequence near the route have depth).
 - Walking far in one go can still pause if Mapillary is slow: the next 60 m link area is prefetched once you're 15 m from the current area's centre, and a query takes 1–7 s.
 - Occluded areas seen badly by both panos can smear mid-step; both ends of a step are exact.
 - Sky edges are blocky in the depth view (coarse SegFormer mask).
@@ -144,6 +145,7 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 | 11-24 | Consistency: backward warp through both depth maps + SfM poses, differential img2img (covered 0.38, new areas at preset strength); default *Smooth* = warp only | Warp error 18.3 → 14.3 on 6 stops; colour lock 14.8 (no gain), kept optional |
 | 11-24 | Skipped: IP-Adapter, fused route geometry, map waypoint clicks, pole pass | Scope; per-pano depth is the plan's fallback and already beats the baseline |
 | 11-24 | Depth view moved from the top bar into ⚙ (still `V`) | Top bar got Looks and Tour; it must fit on one line |
+| 11-28 | Walking is motion, not timed steps: accelerate to 6.5 m/s, hold it through panos while ↑ is held, brake onto a pano on release (`transitions/walkMotion.ts`); the next pano's image and depth load mid-step; same-run links preferred (+25° penalty for other runs); next link area prefetched 6 m from the centre, 24 m ahead | Owner: walking still not seamless. Measured before: every step eased to zero speed, a pause at each pano, 2 s stall at an area edge, almost every step on the proxy (next depth not loaded in time). After: 8 s held walk with 0 still frames, constant speed, depth warp on every step, 60 fps |
 | 11-28 | Activity pill opens a task list (running + queued, Cancel for looks and tours); rows update in place | Owner wanted to see queued looks; rebuilding rows each poll made Cancel clicks miss |
 | 11-28 | Glass panels nearly opaque (0.9), blur without saturate | Owner saw the top bar's colour flicker: the 72% tint followed the moving panorama and Chrome sometimes skips backdrop filters over WebGL |
 | 11-24 | Dev store sends file contents raw (it JSON-encoded Buffers, which broke `depth.json`/`index.json` reads) | Bug found while testing offline looks |

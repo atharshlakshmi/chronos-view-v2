@@ -74,12 +74,33 @@ export class NavArrows {
 
   /** The link most nearly in front of (or behind) the view, within ±50°. */
   pick(yaw: number, backwards = false): PanoLink | null {
-    const target = backwards ? yaw + 180 : yaw;
-    let best: { link: PanoLink; diff: number } | null = null;
-    for (const { link } of this.items) {
-      const diff = Math.abs(((link.heading - target + 540) % 360) - 180);
-      if (diff <= 50 && (!best || diff < best.diff)) best = { link, diff };
-    }
-    return best?.link ?? null;
+    return pickLinkFrom(
+      this.items.map((i) => i.link),
+      yaw,
+      backwards,
+    );
   }
+}
+
+/**
+ * Penalty (degrees) for leaving the current capture run: walking prefers the same sequence,
+ * so the light and season don't flip every step, unless another one is clearly better aimed.
+ */
+const OTHER_RUN_PENALTY_DEG = 25;
+
+/** The link closest to the view direction (or straight behind), within 50°. */
+export function pickLinkFrom(
+  links: readonly PanoLink[],
+  yaw: number,
+  backwards = false,
+): PanoLink | null {
+  const target = backwards ? yaw + 180 : yaw;
+  let best: { link: PanoLink; diff: number } | null = null;
+  for (const link of links) {
+    const off = Math.abs(((link.heading - target + 540) % 360) - 180);
+    if (off > 50) continue;
+    const diff = off + (link.kind === 'nearby' ? OTHER_RUN_PENALTY_DEG : 0);
+    if (!best || diff < best.diff) best = { link, diff };
+  }
+  return best?.link ?? null;
 }

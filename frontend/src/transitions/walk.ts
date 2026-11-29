@@ -13,4 +13,5 @@ export const proxyWalkTransition: Transition = {
     mix: smoothstep(0.25, 0.8, t),
     warp: 'proxy',
   }),
+  mixAt: (travel) => smoothstep(0.25, 0.8, travel),
 };

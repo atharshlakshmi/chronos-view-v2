@@ -14,4 +14,5 @@ export const depthWarpTransition: Transition = {
     const travel = easeInOutSine(t);
     return { travel, mix: smoothstep(0.2, 0.8, travel), warp: 'depth' };
   },
+  mixAt: (travel) => smoothstep(0.2, 0.8, travel),
 };

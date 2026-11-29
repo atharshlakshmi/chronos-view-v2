@@ -42,6 +42,7 @@ import {
 } from './depthShader';
 import { panoFragmentShader, panoVertexShader } from './panoShader';
 import { SunMarker } from './sunMarker';
+import { advanceWalk, type WalkState } from '../transitions/walkMotion';
 import {
   DEFAULT_PROXY,
   FOV_MAX,
@@ -96,7 +97,12 @@ interface Animation {
   /** Re-projection actually used (the transition's wish, downgraded if depth is missing). */
   mode: WarpMode;
   resolve: () => void;
+  /** Walks move at a walking speed (walkMotion.ts) instead of on the timed curve. */
+  walk: (WalkState & { dist: number; last: number }) | null;
 }
+
+/** A walk that arrived at speed hands it to the next step if that starts this soon. */
+const CARRY_SPEED_MS = 300;
 
 /** GPU resources for depth-warped steps, created on first use. */
 interface DepthPass {
@@ -139,6 +145,10 @@ export class PanoViewer {
   private readonly depthPreload = new Map<string, DataTexture>();
   /** Warp mode of the most recent step (for status display and debugging). */
   lastWarp: WarpMode = 'none';
+  /** Walk key held right now (true = backwards), or null. */
+  private heldWalk: boolean | null = null;
+  /** Speed at the end of the last walk step, for a seamless next step. */
+  private carry: { v: number; at: number } | null = null;
   private readonly cleanup: (() => void)[] = [];
 
   constructor(private readonly container: HTMLElement) {
@@ -246,13 +256,17 @@ export class PanoViewer {
     if (mode === 'depth' && !(this.slotDepth.A && this.slotDepth.B)) mode = 'proxy';
     this.lastWarp = mode;
     if (mode === 'depth') this.prepareDepthPass(opts.offset);
+    const now = performance.now();
+    const carried = this.carry && now - this.carry.at < CARRY_SPEED_MS ? this.carry.v : 0;
+    this.carry = null;
     return new Promise((resolve) => {
       this.anim = {
-        start: performance.now(),
+        start: now,
         duration: opts.transition.durationMs(dist),
         opts,
         mode,
         resolve,
+        walk: opts.transition.mixAt && dist > 0.3 ? { dist, s: 0, v: carried, last: now } : null,
       };
       this.requestRender();
     });
@@ -674,6 +688,7 @@ export class PanoViewer {
     const anim = this.anim;
     if (!anim) return;
     this.anim = null;
+    if (anim.walk && this.heldWalk !== null) this.carry = { v: anim.walk.v, at: performance.now() };
     anim.opts.onProgress?.(anim.opts.transition.frame(1).travel);
     const u = this.material.uniforms;
     this.disposeTexture(u.uPanoA!.value as Texture);
@@ -698,12 +713,26 @@ export class PanoViewer {
   private stepAnimation(now: number): boolean {
     const anim = this.anim;
     if (!anim) return false;
-    const t = Math.min(1, (now - anim.start) / anim.duration);
-    if (t >= 1) {
-      this.finishTransition();
-      return false;
+    let f;
+    if (anim.walk) {
+      const w = anim.walk;
+      const dt = Math.min(0.05, Math.max(0, (now - w.last) / 1000));
+      w.last = now;
+      Object.assign(w, advanceWalk(w, w.dist, dt, this.heldWalk !== null));
+      if (w.s >= w.dist - 1e-3) {
+        this.finishTransition();
+        return false;
+      }
+      const travel = w.s / w.dist;
+      f = { travel, mix: anim.opts.transition.mixAt!(travel), warp: anim.mode };
+    } else {
+      const t = Math.min(1, (now - anim.start) / anim.duration);
+      if (t >= 1) {
+        this.finishTransition();
+        return false;
+      }
+      f = anim.opts.transition.frame(t);
     }
-    const f = anim.opts.transition.frame(t);
     const u = this.material.uniforms;
     u.uMix!.value = f.mix;
     u.uWarp!.value = anim.mode === 'none' ? 0 : 1; // depth frames don't use the sphere
@@ -725,6 +754,11 @@ export class PanoViewer {
   }
 
   /** The link most nearly ahead of (or behind) the current view, if any. */
+  /** The walk key held right now: false = forwards, true = backwards, null = none. */
+  get walkKeyHeld(): boolean | null {
+    return this.heldWalk;
+  }
+
   pickLink(backwards: boolean): PanoLink | null {
     return this.arrows.pick(this.view.yaw, backwards);
   }
@@ -837,8 +871,12 @@ export class PanoViewer {
       { passive: false },
     );
     on('keyup', (e) => {
-      if (PanoViewer.STEP_KEYS.has(e.key)) this.stepRelease?.();
+      if (PanoViewer.STEP_KEYS.has(e.key)) {
+        this.heldWalk = null;
+        this.stepRelease?.();
+      }
     });
+    on('blur', () => (this.heldWalk = null));
     on('keydown', (e) => {
       const step = e.shiftKey ? 15 : 5;
       switch (e.key) {
@@ -854,7 +892,8 @@ export class PanoViewer {
         case 'w':
         case 'ArrowDown':
         case 's':
-          this.stepHandler?.(e.key === 'ArrowDown' || e.key === 's', e.repeat);
+          this.heldWalk = e.key === 'ArrowDown' || e.key === 's';
+          this.stepHandler?.(this.heldWalk, e.repeat);
           break;
         case '+':
         case '=':

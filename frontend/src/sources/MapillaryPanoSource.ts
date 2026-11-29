@@ -30,9 +30,11 @@ const NEAREST_FIRST_M = 12;
 const AREA_MARGIN_M = AREA_HALF_M - LINK_RADIUS_M;
 /**
  * Once a walk gets this far from its area's centre, the next area is fetched in the
- * background, centred ahead (an area query takes 1–7 s; walking 15 m takes ~4 s).
+ * background, centred PREFETCH_AHEAD_M ahead. An area query takes 1–7 s and a held walk
+ * covers 6.5 m/s, so this leaves ~24 m (≈ 4 s) of lead before the old area runs out.
  */
-const PREFETCH_AT_M = 15;
+const PREFETCH_AT_M = 6;
+const PREFETCH_AHEAD_M = 24;
 
 interface Area {
   center: LatLng;
@@ -170,7 +172,10 @@ export class MapillaryPanoSource implements PanoSource {
     const e = toEnu(home.center, p);
     const dist = Math.hypot(e.x, e.y);
     if (dist < PREFETCH_AT_M) return;
-    const ahead = fromEnu(p, { x: (e.x / dist) * PREFETCH_AT_M, y: (e.y / dist) * PREFETCH_AT_M });
+    const ahead = fromEnu(p, {
+      x: (e.x / dist) * PREFETCH_AHEAD_M,
+      y: (e.y / dist) * PREFETCH_AHEAD_M,
+    });
     // Already loaded or loading an area that keeps us covered for the next stretch?
     if (this.areas.some((a) => a !== home && covers(a.center, ahead, AREA_MARGIN_M))) return;
     this.newArea(ahead);
