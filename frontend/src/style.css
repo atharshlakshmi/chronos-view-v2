@@ -422,8 +422,9 @@ input[type='range'] {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 0.75rem;
-  padding-top: 0.7rem;
-  border-top: 1px solid var(--line);
+}
+.looks__foot[hidden] {
+  display: none;
 }
 .looks__status {
   flex: 1 1 12rem;
@@ -1282,5 +1283,87 @@ input[type='range'] {
   .credits {
     white-space: normal;
     font-size: 0.62rem;
+  }
+}
+
+/* ---------- calmer cards (11-29) ---------- */
+/* Fold-outs for the less-used settings (⚙ menu, Looks options). */
+.fold {
+  border-top: 1px solid var(--line);
+  padding-top: 0.6rem;
+}
+.fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+.fold[open] > summary::after {
+  transform: rotate(-135deg);
+}
+.fold > summary:hover {
+  color: var(--text);
+}
+.fold__body,
+.fold > .menu__keys {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-top: 0.7rem;
+}
+.fold > .menu__keys {
+  flex-direction: row;
+  padding-top: 0;
+  border-top: 0;
+}
+.menu__hint[hidden],
+.tour__section[hidden],
+.tour__play[hidden],
+.tour .btn[hidden] {
+  display: none;
+}
+.tour__info:empty {
+  display: none;
+}
+/* One card at a time: the capture card steps aside while Looks, Tour or ⚙ is open. */
+.hud--left:has(.looks:not([hidden]), .tour:not([hidden]), .menu__panel:not([hidden])) #capture-slot {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  /* Years in one scrolling row, so the bar stays one line high. */
+  .timeline__label {
+    display: none;
+  }
+  .timeline__row {
+    flex-wrap: nowrap;
+  }
+  .timeline__years {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    min-width: 0;
+    flex: 1 1 auto;
+    position: relative; /* offsetLeft of the chips (timeline.ts) */
+  }
+  .timeline__years button,
+  .timeline__compare-btn {
+    flex: none;
   }
 }

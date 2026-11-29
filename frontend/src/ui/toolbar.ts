@@ -75,6 +75,12 @@ export class Toolbar {
               <option value="glide">Glide · 6.5 m/s</option>
             </select>
           </label>
+          <label class="check toolbar__depth-row">
+            <input type="checkbox" class="toolbar__depth" /> Depth view <kbd>V</kbd>
+          </label>
+          <details class="fold">
+            <summary>Walking options</summary>
+            <div class="fold__body">
           <label class="check" title="The view turns as the street bends while you look along it">
             <input type="checkbox" class="toolbar__turn" /> Turn with the street
           </label>
@@ -87,14 +93,15 @@ export class Toolbar {
           <label class="check" title="When a step crosses to another capture, start in the light on screen and ease into its own over two seconds">
             <input type="checkbox" class="toolbar__match" checked /> Smooth light between captures
           </label>
-          <label class="check toolbar__depth-row">
-            <input type="checkbox" class="toolbar__depth" /> Depth view <kbd>V</kbd>
-          </label>
+            </div>
+          </details>
           <div class="menu__status">
             <span class="status-dot"></span>
             <span class="toolbar__backend">Backend: checking…</span>
           </div>
-          <p class="menu__hint"></p>
+          <p class="menu__hint" hidden></p>
+          <details class="fold">
+            <summary>Keyboard shortcuts</summary>
           <div class="menu__keys">
             <span><kbd>↑</kbd><kbd>↓</kbd> walk</span>
             <span><kbd>⇧</kbd><kbd>↑</kbd> glide</span>
@@ -104,7 +111,9 @@ export class Toolbar {
             <span><kbd>L</kbd> looks</span>
             <span><kbd>T</kbd> tour</span>
             <span><kbd>B</kbd> photo/look</span>
+            <span><kbd>V</kbd> depth view</span>
           </div>
+          </details>
       </div>`;
     this.select = el.querySelector('.toolbar__source')!;
     this.walk = el.querySelector('.toolbar__walk')!;
@@ -226,8 +235,10 @@ export class Toolbar {
   setBackend(online: boolean, detail: string): void {
     for (const d of this.dots) d.dataset.state = online ? 'ok' : 'off';
     this.backend.textContent = online ? `Backend online (${detail})` : 'Backend offline';
+    // Only worth a line when something is missing.
+    this.backendHint.hidden = online;
     this.backendHint.textContent = online
-      ? 'Depth is computed for panos without stored depth.'
-      : 'Stored depth still works; other panos walk with the proxy warp. Everything else works.';
+      ? ''
+      : 'Stored depth and looks still work; other panos walk with the proxy warp.';
   }
 }

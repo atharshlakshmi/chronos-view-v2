@@ -51,6 +51,14 @@ export class LooksPanel implements LooksView {
       <form class="looks__prompt">
         <input type="text" maxlength="300" placeholder="Or describe a look…" aria-label="Describe a look" />
       </form>
+      <div class="looks__foot">
+        <div class="looks__status" role="status"></div>
+        <span class="looks__bar"><i></i></span>
+        <button type="button" class="btn btn--primary looks__action" hidden></button>
+      </div>
+      <details class="fold">
+        <summary>Options</summary>
+        <div class="fold__body">
       <label class="field"><span>Light</span>
         <select class="looks__light">
           <option value="photo">As photographed</option>
@@ -81,11 +89,8 @@ export class LooksPanel implements LooksView {
           <option value="preview">Quick · ~30 s</option>
         </select>
       </label>
-      <div class="looks__foot">
-        <div class="looks__status" role="status"></div>
-        <span class="looks__bar"><i></i></span>
-        <button type="button" class="btn btn--primary looks__action" hidden></button>
-      </div>`;
+        </div>
+      </details>`;
     anchor.after(this.el);
     this.chips = this.el.querySelector('.looks__chips')!;
     this.prompt = this.el.querySelector('.looks__prompt input')!;
@@ -205,9 +210,7 @@ export class LooksPanel implements LooksView {
     let progress: number | null = null;
     switch (status.kind) {
       case 'none':
-        text = online
-          ? 'Pick a preset or describe a look. It keeps the buildings and runs on your backend.'
-          : 'Stored looks show without the backend; start it to make new ones.';
+        text = online ? '' : 'Start the backend to make new looks.';
         break;
       case 'ready':
         text =
@@ -237,6 +240,7 @@ export class LooksPanel implements LooksView {
     this.action.classList.toggle('btn--primary', action !== 'Cancel');
     this.bar.parentElement!.hidden = progress === null;
     this.bar.style.width = `${Math.round((progress ?? 0) * 100)}%`;
+    this.status.parentElement!.hidden = !text && !action && progress === null;
     this.el.dataset.online = String(online);
   }
 }

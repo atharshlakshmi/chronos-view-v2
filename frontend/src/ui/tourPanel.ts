@@ -72,7 +72,7 @@ export class TourPanel implements TourView {
           <button type="button" class="btn tour__clear">Clear</button>
         </div>
       </div>
-      <div class="tour__section">
+      <div class="tour__section tour__make">
         <label class="field"><span>Look</span>
           <select class="tour__look"></select>
         </label>
@@ -199,10 +199,13 @@ export class TourPanel implements TourView {
     const n = s.route?.stops.length ?? 0;
     this.routeInfo.textContent = s.route
       ? `${n} stop${n === 1 ? '' : 's'} · ${Math.round(s.lengthM)} m${s.recording ? ` · recording (max ${MAX_STOPS})` : ''}`
-      : 'Open a saved route, record a walk, or follow the street ahead.';
+      : '';
     this.recordBtn.textContent = s.recording ? 'Stop recording' : 'Record my walk';
     this.recordBtn.classList.toggle('btn--primary', s.recording);
-    this.clearBtn.disabled = !s.route;
+    this.clearBtn.hidden = !s.route;
+    // Looks and playback only mean something once there is a route.
+    this.el.querySelector<HTMLElement>('.tour__make')!.hidden = !s.route;
+    this.el.querySelector<HTMLElement>('.tour__play')!.hidden = !s.route;
 
     // Looks on this route
     const looks = s.route?.looks.filter((l) => l.id !== 'pending') ?? [];
@@ -226,9 +229,7 @@ export class TourPanel implements TourView {
         ? 'Stored route looks show without the backend; start it to make new ones.'
         : !s.vibeLabel
           ? 'Pick a look in the Looks card (wand) first.'
-          : n
-            ? `About 1 min per stop (Standard) or 30 s (Quick); you can walk meanwhile.`
-            : '';
+          : '';
     this.bar.parentElement!.hidden = !s.job;
     this.bar.style.width = `${Math.round((s.job?.progress ?? 0) * 100)}%`;
 

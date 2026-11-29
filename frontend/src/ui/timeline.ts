@@ -140,6 +140,11 @@ export class Timeline {
       });
       this.years.append(b);
     }
+    // On a phone the years scroll in one row: keep the current one in view.
+    const cur = this.years.querySelector<HTMLElement>('.year-chip--current');
+    if (cur && this.years.scrollWidth > this.years.clientWidth) {
+      this.years.scrollLeft = cur.offsetLeft - (this.years.clientWidth - cur.offsetWidth) / 2;
+    }
     this.panel.hidden = !this.compare;
     if (this.compare) {
       const { current, target, mode, value, note } = this.compare;

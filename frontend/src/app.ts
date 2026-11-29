@@ -16,6 +16,7 @@ import { describeError } from './ui/errorMessages';
 import { InfoPanel } from './ui/infoPanel';
 import { Activity } from './ui/activity';
 import { CapturePanel } from './ui/capturePanel';
+import { keepColumnClear } from './ui/layout';
 import { MiniMap } from './ui/miniMap';
 import { showSetupBanner } from './ui/setupBanner';
 import { toast } from './ui/toasts';
@@ -332,6 +333,11 @@ export async function startApp(): Promise<void> {
     onNudge: (d) => timeTravel.nudge(d),
   });
   const wipe = new WipeHandle(viewerPane, (split) => timeTravel.setSlider(split));
+  keepColumnClear(el<HTMLElement>('.hud--left'), () => [
+    document.querySelector<HTMLElement>('.timeline'),
+    document.querySelector<HTMLElement>('.activity'),
+    footer,
+  ]);
   const timeTravel = new TimeTravel({
     viewer,
     info,
