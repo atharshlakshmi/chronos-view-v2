@@ -101,7 +101,8 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Never special-case sources or transitions in the viewer.
 - **UI:**
   - The panorama fills the window; everything else floats over it on glass panels (`.glass`). Keep the regions: top bar + capture card top left (`hud--left`), mini-map top right, activity pill bottom left, years bar bottom centre, credits bottom right.
-  - Top bar: logo, Looks, Tour, Export, ⚙ (it must fit on one line at 390 px). The ⚙ menu, Looks and Tour open as cards in the left column (the column scrolls if they don't fit).
+  - Top bar: logo, Looks, Tour, Export, ⚙ (it must fit on one line at 390 px). The ⚙ menu, Looks and Tour open as cards in the left column, one at a time; the capture card steps aside while one is open. The column's height is set by `ui/layout.ts` so it stops above the years bar, activity pill and credits, and scrolls inside.
+  - Less-used settings go in a fold (`<details class="fold">`): Looks → Options, ⚙ → Walking options / Keyboard shortcuts. Show controls only when they apply (tour controls need a route; help text only when something is missing).
   - Keep the screen calm: show at-a-glance facts only; put the rest behind the card's **Details** dropdown (`CapturePanel` sections) or the ⚙ menu (`Toolbar`). New settings go in the menu, not as new top-bar buttons.
   - Report any work the user waits for (> 250 ms: loads, depth, weather, alignment, looks, tours) with `activity.set(id, label, progress?, cancel?)` / `end(id)` or `activity.track(id, label, promise)`. Use unique ids per run so an aborted run only clears its own entry. Pass `cancel` for work the user may stop (looks, tours): clicking the pill lists all tasks with Cancel buttons.
   - Panels in the left column stack and never overlap; they share the column width. Corners stay small (`--radius` 8px, `--radius-sm` 5px; no pills).

@@ -13,7 +13,7 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 3 Weather + sun | approved | `stage-3` |
 | 5 Looks (ML relighting and styles) | **done, awaiting approval** | – |
 | 6 Tours and consistency | **done, awaiting approval** | – |
-| 6b Realism pass (walking feel, weather looks) | **done, awaiting approval** | – |
+| 6b Realism pass (walking feel, weather looks, calmer UI) | **done, awaiting approval** | – |
 | 7–9 | not started | – |
 
 Tags are local only (not pushed). City: **Helsinki Market Square**; start location in `.env.example`.
@@ -27,11 +27,11 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 - **Time travel (Stage 2):** a "Years here" timeline, year switching that keeps the view direction, and Compare (blend or wipe) with automatic yaw alignment and a manual nudge.
 - **Depth (Stage 4):** `DepthProvider` loads depth from disk → backend cache → a backend job, for the current pano and its neighbours. Also a **Depth view** toggle (`V`) and a depth status line.
 - **Weather and sun (Stage 3):** the capture card (top left; **Details** for the full list) shows Open-Meteo weather and the sun at the capture hour, in local time, with a sun marker in the viewer. A per-sequence **capture-time check** compares the sun in the photo with the two readings of the timestamp; the user can override it, and Export saves it as `timeCorrection` in `meta.json`. No backend needed.
-- **UI (11-24 redesign):** full-window panorama with glass overlays: top bar (Looks, Tour, Export, ⚙) + capture card (top left), expandable mini-map (top right, `M`), activity pill (bottom left) for anything loading or computing, years bar (bottom centre), credits (bottom right). Depth view moved into ⚙ (still `V`).
+- **UI (11-24 redesign, calmer 11-29):** full-window panorama with glass overlays: top bar (Looks, Tour, Export, ⚙) + capture card (top left), expandable mini-map (top right, `M`), activity pill (bottom left) for anything loading or computing, years bar (bottom centre), credits (bottom right). One card at a time in the left column (the capture card steps aside while Looks, Tour or ⚙ is open); less-used settings fold away (Looks → Options; ⚙ → Walking options, Keyboard shortcuts); the column stops above the years bar and activity pill (`ui/layout.ts`); on a phone the years bar is one scrolling row.
 - **Looks (Stage 5):** the Looks card (wand, `L`): 10 presets or a prompt, light (as photographed / sun at capture time / chosen sun), quality (Standard 1536×768 ~65 s, Quick 1024×512 ~26 s). SD 1.5 + ControlNet Depth on the whole equirect with wrap-around convolutions (no seam); sun relighting via a depth-normal shading map in the init image. Photo/Look toggle (`B`, fades). Since 11-29 the viewer draws the look over the photo: **Strength**, **Photo detail** (look tones × photo detail) and **Weather effects** (depth fog, wet ground with reflections, 3D snow/rain) in the Looks card; a new look grows in from the up-facing surfaces. Weather presets (Snow, Rainy night, Autumn) are made with `scope: "regions"` (per-pixel strength from depth: up-facing and sky strong, facades light) plus ControlNet Canny. Looks are cached in `data/panos/<id>/looks/` and found again by their params, also offline and while walking.
 - **Tours (Stage 6):** the Tour card (route icon, `T`): Nominatim place search; routes by **Follow street** or **Record my walk** (≤ 25 stops, saved in `data/routes/`); **Make … for all stops** runs one backend job in walking order (stops usable as they finish; amber on the map); consistency by warp-and-refine (previous stop's look warped through depth + SfM poses, refined by differential img2img) with optional LAB colour lock; Prev/Play/Next. The demo route (`data/routes/demo.json`) has Snow (smooth, 1536×768) precomputed for all 20 stops (mean warp error 12.3), plus Quick test looks for the first 6 stops in all three layers. Walking the route with looks holds 60 fps (one 33 ms frame over 4 steps).
 - **Backend:** FastAPI with a single-worker job queue: `/depth`, `/looks`, `/routes`, `/tours`, `/jobs`; timings in `data/eval/timings.jsonl`, tour warp errors in `data/eval/tours.jsonl`; `scripts/precompute_depth.py` and `scripts/precompute_route.py`. Depth for all 20 demo stops and the demo looks are on the owner's Mac (gitignored; `demo.json` is tracked).
-- **Tests:** 145 Vitest, 45 pytest (fake models).
+- **Tests:** 142 Vitest, 49 pytest (fake models).
 
 ## How to test (Stage 6b: realism pass)
 
@@ -45,14 +45,19 @@ Setup as below (backend + frontend). The first weather look downloads ControlNet
 5. **Camera rig:** look straight down: the cyclist is blurred away. Hold ↑ on the demo street looking ahead and a little down (pitch about −30°): the next pano's rider (hood, helmet, handlebars) no longer appears on the street ahead mid-step. **⚙ → Hide camera rig** off brings it back.
 6. **Smoothness:** walking holds 60 fps (DevTools performance, or `__chronos.viewer` in the console).
 
+**Calmer UI**
+7. **One card at a time:** open Looks, Tour or ⚙: the capture card steps aside; close it and the card comes back.
+8. **Folds:** ⚙ shows Imagery, Walking, Speed, Depth view and the backend line; **Walking options** and **Keyboard shortcuts** unfold. Looks shows presets, the prompt and a status line; **Options** holds light, strength, photo detail, effects and quality. Tour with no route shows only search, Route, Record and Follow.
+9. **No overlap:** at 390 × 800 (DevTools device mode), turn Compare on and open Looks → Options: the column stops above the years bar and scrolls. The years bar is one row; swipe it sideways; the current year is in view.
+
 **Weather looks**
-7. **Weather version:** Looks → **Snow** at a spot with no look: when done, the same buildings, windows and signs, with snow on the ground and roofs; it grows in from the ground over ~2 s.
-8. **Older looks:** on demo stop 1 the stored (older) Snow shows, and the card says it's an older version with **Make the weather version**.
-9. **Sliders:** **Strength** 0% → photo, 100% → look; **Photo detail** 0% → the look exactly as made (an older look shows a different town there), 55% → the real street.
-10. **Effects:** snow falls in front of the buildings, drifts as you look round and walk, and disappears behind them; far buildings fade into fog. **Rainy night**: rain streaks and wet ground reflecting the street. Unticking **Weather effects** removes them and keeps the look.
-11. **Photo / Look** (`B`) fades between the two.
-12. **Tours:** a new **Make Snow for all stops** uses the weather version and still says *smooth* consistency; the demo route's stored Snow still plays.
-13. **Checks:** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `pytest`.
+10. **Weather version:** Looks → **Snow** at a spot with no look: when done, the same buildings, windows and signs, with snow on the ground and roofs; it grows in from the ground over ~2 s.
+11. **Older looks:** on demo stop 1 the stored (older) Snow shows, and the card says it's an older version with **Make the weather version**.
+12. **Sliders** (Looks → Options): **Strength** 0% → photo, 100% → look; **Photo detail** 0% → the look exactly as made (an older look shows a different town there), 55% → the real street.
+13. **Effects:** snow falls in front of the buildings, drifts as you look round and walk, and disappears behind them; far buildings fade into fog. **Rainy night**: rain streaks and wet ground reflecting the street. Unticking **Weather effects** removes them and keeps the look.
+14. **Photo / Look** (`B`) fades between the two.
+15. **Tours:** a new **Make Snow for all stops** uses the weather version and still says *smooth* consistency; the demo route's stored Snow still plays.
+16. **Checks:** `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `pytest`.
 
 ## How to test (Stages 5 and 6)
 
@@ -132,7 +137,7 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 - Snow's sky stays blue at its sky strength (0.55); a stronger sky is a preset tweak (bump `STYLIZE_VERSION` if the prompt changes).
 - Effects follow the depth map: fog and puddles can be off on thin poles and at the sky edge; particles are hidden by the current pano's depth only.
 - Older weather looks (no `scope`) repaint everything; they stand in until remade. The demo route's tour looks are the older kind until `precompute_route` is run again.
-- Not done (stretch): pose refinement by feature matching, free walking, Gaussian splatting.
+- Not done (stretch, now in PLAN Stage 9): pose refinement by feature matching, free walking, Gaussian splatting.
 
 ## Decisions log
 
@@ -182,13 +187,14 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 | 11-28 | Walking is motion, not timed steps: accelerate to 6.5 m/s, hold it through panos while ↑ is held, brake onto a pano on release (`transitions/walkMotion.ts`); the next pano's image and depth load mid-step; same-run links preferred (+25° penalty for other runs); next link area prefetched 6 m from the centre, 24 m ahead | Owner: walking still not seamless. Measured before: every step eased to zero speed, a pause at each pano, 2 s stall at an area edge, almost every step on the proxy (next depth not loaded in time). After: 8 s held walk with 0 still frames, constant speed, depth warp on every step, 60 fps |
 | 11-28 | Activity pill opens a task list (running + queued, Cancel for looks and tours); rows update in place | Owner wanted to see queued looks; rebuilding rows each poll made Cancel clicks miss |
 | 11-28 | Glass panels nearly opaque (0.9), blur without saturate | Owner saw the top bar's colour flicker: the 72% tint followed the moving panorama and Chrome sometimes skips backdrop filters over WebGL |
-| 11-29 | Owner asked for all the improvements in IMPROVEMENTS.md (Stage 6b), which brings back weather effects, now only as part of a look and driven by depth | Weather looks read as a different place; the 11-24 decision removed screen-space overlays, not depth effects tied to a look |
+| 11-29 | Owner asked for all the improvements in IMPROVEMENTS.md (Stage 6b; the file was deleted once built, its unbuilt stretch ideas moved to PLAN Stage 9), which brings back weather effects, now only as part of a look and driven by depth | Weather looks read as a different place; the 11-24 decision removed screen-space overlays, not depth effects tied to a look |
 | 11-29 | Walk at 1.6 m/s by default along Hermite curves; end direction overshoots the chord by half the deviation | 6.5 m/s felt like cycling; straight segments cornered at every pano; ending on the chord made the heading swing back (measured 12° overshoot on a 45° turn) |
 | 11-29 | Looks drawn over the photo with detail transfer (look's low mip × photo / its low mip) | Keeps the real windows, signs and textures and makes strength a live slider; old stored looks benefit too |
 | 11-29 | Weather presets made per region (differential diffusion with a depth strength map) + ControlNet Canny; `scope` param, left out of `to_dict` when unset | Real-model test on demo stop 3: the whole-picture Snow rebuilt the market and facades, the regions version kept them; old cache keys hold |
 | 11-29 | Depth agreement fits only the A/B ratio | Fitting both scales ran to the upper bound (1.7×) on every step: larger depth hides parallax, so the error always shrinks |
 | 11-29 | Body motion removed (owner didn't like it); turning with the street kept as its own ⚙ switch | Owner's request; turning is what keeps the view along a bending street |
 | 11-29 | Rider mask `rig.png` from SegFormer on a view straight down, components touching the nadir; separate file next to depth, not a depth version bump | The depth model flattens the rider onto the ground, so depth can't find it, and comparing neighbouring photos matched plain street as well as the rider; a separate file needs no depth recompute and older depth works without it |
+| 11-29 | Calmer UI: one card at a time (capture card hidden while Looks/Tour/⚙ is open), fold-outs for less-used settings, tour controls only with a route; the left column's height is limited in JS to stop above bottom elements that share its width | Owner: "make the UI less complicated", and the column covered the years bar at phone size; a fixed CSS max-height can't know the years bar's height (it changes with Compare and wrapping) |
 | 11-24 | Dev store sends file contents raw (it JSON-encoded Buffers, which broke `depth.json`/`index.json` reads) | Bug found while testing offline looks |
 
 ## Next steps

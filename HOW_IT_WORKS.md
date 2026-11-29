@@ -24,11 +24,16 @@ The panorama fills the window. Everything else floats over it:
 
 | Where | What |
 |---|---|
-| Top left | The top bar (**Looks**, **Tour**, **Export**, ⚙ settings), then a card with the capture date and weather. **Details** opens the rest. The Looks, Tour and ⚙ cards open in this column too. |
+| Top left | The top bar (**Looks**, **Tour**, **Export**, ⚙ settings), then a card with the capture date and weather. **Details** opens the rest. |
 | Top right | A small map. Its corner button (or `M`) makes it bigger. |
 | Bottom left | A spinner while something loads or computes. Click it to see every task and cancel looks or tours. |
-| Bottom centre | The **Years here** bar. |
+| Bottom centre | The **Years here** bar (on a phone, one row you can scroll sideways). |
 | Bottom right | Credits: photographer, licence and map. Always visible. |
+
+To keep the screen calm:
+- **One card at a time:** Looks, Tour and ⚙ open in the top-left column, and the capture card steps aside while one is open.
+- **Less-used settings are folded away:** under **Options** in Looks, and **Walking options** and **Keyboard shortcuts** in ⚙.
+- **Nothing overlaps:** the column always stops above the years bar and the spinner, and scrolls if a card is taller than the space.
 
 ## Features
 
@@ -39,7 +44,8 @@ The panorama fills the window. Everything else floats over it:
 | Coverage | Green lines show where 360° photos exist. Click one to open the nearest panorama. |
 | View cone | Shows on the map which way you're looking. |
 | Multi-year spots | Violet and pink dots mark places photographed in several years. |
-| Look around | Drag, scroll to zoom, or use the arrow keys. |
+| Look around | Drag, scroll (or `+` `−`) to zoom, or use the arrow keys. |
+| Arrows on the ground | Point to the next photos along the street, and to other captures at crossings ("nearby capture" when you hover). |
 | True orientation | Every panorama is levelled and pointed north using the position and rotation Mapillary worked out for it. |
 | Shareable address | The page address remembers the spot and view, so reloading or sharing a link opens the same place. |
 
@@ -68,16 +74,18 @@ The panorama fills the window. Everything else floats over it:
 | Feature | What it does |
 |---|---|
 | Years here | Lists every year this spot was photographed. Click one to jump there, still facing the same way. |
-| Compare | Shows two years at once, blended with a slider or split by a draggable **wipe**. |
-| Alignment | The two years are lined up automatically. Nudge by hand with `,` and `.`. |
+| Compare | Shows two years at once: **Blend** with a slider, or **Wipe** with a draggable dividing line. Click another year to compare with it; Esc ends Compare. |
+| Alignment | The two years are lined up automatically, and re-projected through depth when that helps. Nudge by hand with `,` and `.`. |
+| One capture only | If a spot has a single year, the bar says so; violet dots on the map show spots with more. |
 
 ### Weather and sun
 
 | Feature | What it does |
 |---|---|
 | Capture card | The weather, temperature, cloud, rain and wind when the photo was taken, plus local time, sunrise, sunset and where the sun was. |
-| Sun ring | A yellow ring marks the sun in the panorama (dashed if it had set). Can be switched off. |
+| Sun ring | A yellow ring marks the sun in the panorama (dashed if it had set). Switch it off with **Details → Show the sun in the view**. |
 | Time check | Some cameras record the time wrongly. The app checks it against the sun visible in the photo and corrects it when it can. Choose by hand under **Details → Capture time**. |
+| Photo details | **Details** also lists the photographer, recording time, heading, size, whether depth is ready, and a link to the photo on Mapillary. |
 | Depth view | `V` (or **⚙ → Depth view**) colours the panorama by distance: red near, blue far, dark sky. |
 
 ### Looks (AI styles)
@@ -91,13 +99,17 @@ Open with the wand button or `L`. A look takes about a minute (30 s at **Quick**
 | Styles | Watercolour, Ukiyo-e, Pixel art, Film noir, Oil painting, Cyberpunk night | The whole picture is repainted, keeping the layout |
 | Your own | Any description you type | Like a style |
 
+The card shows the presets, a box to type your own description, and a status line with the next action (**Make it here**, **Cancel**, or **Make the weather version** for an older look). Everything else is under **Options**:
+
 | Control | What it does |
 |---|---|
 | **Strength** | Blends from the photo (0%) to the look (100%). |
 | **Photo detail** | Keeps the photo's own windows, signs and textures under the look's colours. At 0% you see the look exactly as the AI made it. |
 | **Weather effects** | Fog that thickens with real distance, snow or rain falling in 3D (hidden behind buildings), wet ground with reflecting puddles. They come with Snow, Rainy night, Autumn, Film noir and Cyberpunk night, and with descriptions that mention snow, rain, fog or puddles. |
-| **Light** | As photographed, the **sun at capture time**, or a sun you choose. |
-| **Photo / Look** (`B`) | Fades between the original and the look. |
+| **Light** | As photographed, the **sun at capture time**, or a sun you choose (direction and height). |
+| **Quality** | Standard (about a minute) or Quick (about 30 s, lower resolution). |
+
+**Photo / Look** at the top of the card (or `B`) fades between the original and the look.
 
 Looks are saved, so coming back to a spot shows its look at once, even with the backend off.
 
@@ -107,12 +119,16 @@ Open with the route button or `T`.
 
 | Feature | What it does |
 |---|---|
-| Find a place | Searches OpenStreetMap and flies the map there. |
+| Find a place | Searches OpenStreetMap (press Enter) and flies the map there. |
+| Route | Opens a saved route; it is drawn on the map with its stop count and length. **Clear** removes it. |
 | Record my walk | Adds every panorama you walk to (up to 25). |
 | Follow street | Builds a route along the street in the direction you're facing. |
-| Make … for all stops | Makes the current look for every stop, in order. Finished stops turn amber on the map, and you can walk them while the rest are made. |
+| Look | Picks one of the looks made for this route, with its consistency and warp error. |
+| Make … for all stops | Makes the Looks card's current look for every stop, in order. Finished stops turn amber on the map, and you can walk them while the rest are made. |
 | Prev / Play / Next | Walks the route for you. |
 | Demo route | **Helsinki Market Square** (20 stops) ships with the app, with its looks. |
+
+The look, consistency and playback controls appear once a route is open.
 
 | Consistency | What it does |
 |---|---|
@@ -135,7 +151,8 @@ Open with the route button or `T`.
 | ↑ / `W` | Walk forwards (hold to keep walking) |
 | ↓ / `S` | Walk backwards |
 | Shift + ↑ | Glide fast |
-| ← → | Turn |
+| ← → / `A` `D` | Turn |
+| `+` `−` | Zoom |
 | `[` `]` | Previous / next year |
 | `,` `.` | Nudge the year alignment in Compare |
 | `M` | Bigger / smaller map |
@@ -143,22 +160,26 @@ Open with the route button or `T`.
 | `L` | Looks |
 | `T` | Tour |
 | `B` | Photo / Look |
-| Esc | Close the ⚙ menu |
+| Esc | Close the ⚙ menu, the task list, or Compare |
 
 ## Settings (⚙)
 
-| Setting | Choices | Default |
-|---|---|---|
-| Imagery | Mapillary, Local | Mapillary |
-| Walking | Depth warp, Proxy warp, Crossfade | Depth warp |
-| Speed | Walk 1.6 m/s, Brisk 3 m/s, Glide 6.5 m/s | Walk |
-| Turn with the street | On / off | On |
-| Motion blur | On / off | On |
-| Hide camera rig | On / off | On |
-| Smooth light between captures | On / off | On |
-| Depth view | On / off | Off |
+| Setting | Where | Choices | Default |
+|---|---|---|---|
+| Imagery | ⚙ | Mapillary, Local | Mapillary |
+| Walking | ⚙ | Depth warp, Proxy warp, Crossfade | Depth warp |
+| Speed | ⚙ | Walk 1.6 m/s, Brisk 3 m/s, Glide 6.5 m/s | Walk |
+| Depth view | ⚙ | On / off | Off |
+| Turn with the street | ⚙ → Walking options | On / off | On |
+| Motion blur | ⚙ → Walking options | On / off | On |
+| Hide camera rig | ⚙ → Walking options | On / off | On |
+| Smooth light between captures | ⚙ → Walking options | On / off | On |
+| Show the sun in the view | Capture card → Details | On / off | On |
+| Capture time | Capture card → Details | As recorded, or recorded as local time | Picked by the sun check, else as recorded |
 
-The menu also shows whether the backend is online. All choices are remembered after a reload.
+The menu also shows whether the backend is online (and, when it's offline, what still works). All choices are remembered after a reload.
+
+**First start without a Mapillary token:** the app shows the setup steps instead of a panorama.
 
 ## How it works
 
@@ -259,6 +280,10 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 **Layout**
 - [ ] The panorama fills the window; the small map sits in the top-right corner, and its corner button (or `M`) resizes it.
 - [ ] **Details** opens the weather and photo information; **Less** hides it.
+- [ ] Only one card is open at a time: opening Looks, Tour or ⚙ hides the capture card, and closing it brings the card back.
+- [ ] ⚙ shows Imagery, Walking, Speed, Depth view and the backend status; **Walking options** and **Keyboard shortcuts** unfold.
+- [ ] At 390 × 800 with Compare on, Looks → **Options** open, the column stops above the years bar and scrolls; nothing overlaps.
+- [ ] On a phone the years bar is one row, scrolls sideways, and the current year is in view.
 - [ ] The ⚙ menu opens as a card under the top bar and closes on Esc, the ⚙ button or a click outside.
 - [ ] The top bar fits on one line, also at phone width.
 - [ ] The spinner appears while something loads, lists every task when clicked, and **Cancel** removes one.
@@ -302,7 +327,7 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] `L` opens Looks; **Snow** starts and the spinner shows the steps and time left.
 - [ ] The snow grows in, ground and roofs first; buildings, windows and signs stay real; no seam behind you.
 - [ ] Snow falls in front of buildings and drifts as you walk; far buildings fade into fog.
-- [ ] **Strength**, **Photo detail** and **Weather effects** work as described above.
+- [ ] Under **Options**, **Strength**, **Photo detail** and **Weather effects** work as described above.
 - [ ] **Rainy night** shows rain and wet ground with reflecting puddles.
 - [ ] `B` fades between photo and look; **Light → Choose the sun** lights opposite walls for opposite suns.
 - [ ] Your own description (e.g. "a street on Mars") works.
@@ -310,7 +335,8 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 
 **Tours**
 - [ ] `T` opens Tour; **Find a place** ("Senate Square, Helsinki") flies the map there.
-- [ ] **Route → Helsinki Market Square (demo)** draws the route; stops with a look are amber.
+- [ ] With no route, the card shows only search, Route, **Record my walk** and **Follow street**.
+- [ ] **Route → Helsinki Market Square (demo)** draws the route; stops with a look are amber; the Look and Prev/Play/Next controls appear.
 - [ ] **Next**, **Prev** and **Play** walk the route with each stop's look.
 - [ ] **Follow street** and **Record my walk** build routes.
 - [ ] **Make … for all stops** turns stops amber as they finish; **Cancel** stops it.

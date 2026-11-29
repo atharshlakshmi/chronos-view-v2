@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> **Status:** Stages 0–4 approved (`stage-0`…`stage-4`; 4 ran before 3). Stages 5 and 6 done, awaiting approval. City: Helsinki Market Square ([SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
+> **Status:** Stages 0–4 approved (`stage-0`…`stage-4`; 4 ran before 3). Stages 5, 6 and 6b done, awaiting approval. City: Helsinki Market Square ([SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
 > We build one stage at a time. At the end of each stage we stop, run it, test it by hand, and wait for a go-ahead. Live status and the decisions log are in [HANDOFF.md](HANDOFF.md); stable project context is in [CLAUDE.md](CLAUDE.md).
 
 ## Contents
@@ -116,7 +116,7 @@ Single track (no frontend/backend split), but every stage must be hand-off-able:
 ```
 data/
   panos/<panoId>/
-    equirect.jpg  meta.json  depth.png  depth.json
+    equirect.jpg  meta.json  depth.png  depth.json  rig.png   # rig.png: camera rig mask
     looks/<cacheKey>.jpg        # relit/stylized results
   routes/<routeId>.json         # ordered pano IDs (+ year); demo.json is the Helsinki route
   geometry/<routeId>/           # fused local geometry for a route (Stage 6)
@@ -197,7 +197,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 | 4 | Backend, depth, smooth walking | L | yes | ✅ approved |
 | 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | done, awaiting approval |
 | 6 | Tour mode and consistency | L | yes | done, awaiting approval |
-| 6b | Realism pass: walking feel and weather looks ([IMPROVEMENTS.md](IMPROVEMENTS.md)) | M | yes | done, awaiting approval |
+| 6b | Realism pass: walking feel, weather looks, calmer UI | M | yes | done, awaiting approval |
 | 7 | Change highlighting | M | yes | |
 | 8 | Evaluation and user study | M | yes | |
 | 9 | Extras | M–L each | mixed | |
@@ -357,7 +357,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 
 ### Stage 6b: Realism pass (M)
 
-**Goal:** the owner's two complaints from 11-28: walking should feel like walking in the real world, and weather looks should read as an effect on the real street, not a replaced panorama. Ideas and their order: [IMPROVEMENTS.md](IMPROVEMENTS.md).
+**Goal:** the owner's two complaints from 11-28: walking should feel like walking in the real world, and weather looks should read as an effect on the real street, not a replaced panorama. The ideas came from an 11-28 brainstorm (IMPROVEMENTS.md, deleted on 11-29 once built; its three unbuilt stretch ideas moved to Stage 9).
 
 **Walking**
 - [x] Smooth path: each step is a Hermite curve that starts along the previous step's direction (`transitions/walkPath.ts`); the end direction overshoots the chord by half the deviation, so zig-zagging panos straighten out instead of snaking
@@ -369,9 +369,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 - [x] Camera rig: nadir blurred when standing, down-weighted mid-step so the other pano covers the ground (⚙ → Hide camera rig)
 - [x] Rider mask (11-29, owner's report "the movement shows the helmet"): `rig.png` per pano from SegFormer looking straight down (`pipeline/rig.py`, written by the depth job; `precompute_depth --rig-only --all` for stored depth); the depth blend gives the rider ~0 weight, so the other pano's street replaces the next pano's rider painted on the street ahead
 - [x] Smooth light between captures (done 11-28, before this list)
-- [ ] Pose refinement by feature matching (SuperPoint/LightGlue): *not done* (stretch; needs a new model and plumbing poses through the viewer)
-- [ ] Free walking (WASD anywhere along the street): *not done* (stretch; a new rendering model, not a change to steps)
-- [ ] Gaussian splatting of the demo route: *not done* (research; training on MPS is slow and uncertain)
+- [ ] Pose refinement, free walking and Gaussian splatting: *not done*, moved to Stage 9 (stretch)
 
 **Weather looks**
 - [x] Looks drawn over the photo (`viewer.setLook`, `viewer/lookShader.ts`): **Strength** and **Photo detail** sliders (the look's low frequencies × the photo's detail ratio), photo kept underneath and sharpened to full resolution
@@ -381,7 +379,15 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 - [x] Depth effects with a look (`looks/effects.ts`): fog by distance towards the look's horizon colour, wet ground with puddle reflections and rain ripples, 3D snow or rain particles occluded by depth (switch: **Weather effects** in the Looks card); prompts get effects from their words
 - [x] Older full-repaint looks stand in until the weather version is made ("Make the weather version")
 
+**Calmer UI** (11-29, owner: "make the UI less complicated"; the left column overlapped the years bar)
+- [x] One card at a time: the capture card steps aside while Looks, Tour or ⚙ is open (CSS `:has`)
+- [x] Fold-outs for less-used settings: Looks → **Options** (light, strength, photo detail, effects, quality); ⚙ → **Walking options** and **Keyboard shortcuts**; backend hint only when offline
+- [x] Tour card shows the look, consistency and playback controls only once a route is open; shorter help text
+- [x] The left column stops above the years bar, the activity pill and the credits where they share its width (`ui/layout.ts`), and scrolls inside
+- [x] Phone: the years bar is one sideways-scrolling row with the current year kept in view
+
 **Done when:** holding ↑ on the demo street walks at a walking pace along a smooth path at 60 fps; Snow made in the app keeps the street's buildings and signs, with snow on the ground; fog, snow and rain appear over looks only.
+*UI result (2026-11-29):* at 390×800 with Compare on and Looks → Options open, the column ends at 641 px and the years bar starts at 651 px (before: the cards covered the years bar); at 1440×860 and 1280×640 the column and the bar sit side by side.
 *Result (2026-11-29):* headless Chrome on the M3 Pro (Metal): 8 s held walk on the demo street, depth warp on every step, 919 frames, median and p95 16.7 ms, none over 33 ms; idle with rain effects 16.7 ms p95. Real models, demo stop 3, Snow at 1024×512: the whole-picture look turns the market into a snow hill and rebuilds the facades; the regions look keeps the buildings, lamp post, signs and people with snow on the ground (mean strength 0.55; seam diff 2.87 vs adjacent 3.01). A/B frames of the old and new depth blend on the demo street look about the same (remaining doubles are people who moved between captures); the depth ratio fit makes small corrections there (0.96 / 1.04 on two of four steps, 1 on the rest).
 
 ---
@@ -425,7 +431,9 @@ In priority order:
 1. **Fly-through video (M):** route × year × weather × vibe, rendered offline with depth-warp, FILM interpolation, ffmpeg MP4.
 2. **Ambient audio (S):** CC0 loops crossfaded by weather and time of day.
 3. **Narrated tour (M):** Ollama writes short building notes (cached in `data/routes/notes.json`, labelled "AI-generated, may be inaccurate"); optional browser speech.
-4. **3D Gaussian splatting (L):** 10–20 panos → perspective splits → COLMAP seeded with Mapillary poses (or the Stage 6 geometry) → gsplat/OpenSplat on the Mac; free-walk mode in three.js.
+4. **Pose refinement (M):** match SuperPoint/LightGlue features (open models) between neighbouring panos to refine the relative pose and depth scale, so facades stop drifting a little between steps. Store the result next to `depth.json`. *(From the 11-28 brainstorm.)*
+5. **Free walking (L):** move continuously with WASD along a corridor of the street, rendering from the nearest 2–3 panos instead of stepping pano to pano. Builds on the 6b depth blend. *(From the 11-28 brainstorm.)*
+6. **3D Gaussian splatting (L):** 10–20 panos → perspective splits → COLMAP seeded with Mapillary poses (or the Stage 6 geometry) → gsplat/OpenSplat on the Mac; free-walk mode in three.js.
 
 ---
 
