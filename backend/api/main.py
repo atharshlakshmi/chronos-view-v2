@@ -7,6 +7,7 @@ Routes
                                    202 {status, job} (poll /jobs/{id})
   GET  /depth/{panoId}             cached depth info (404 if none)
   GET  /panos/{panoId}/depth.png   16-bit depth PNG (centimetres); ?optional=1 -> 204 if none
+  GET  /panos/{panoId}/rig.png     camera rig mask (8-bit, 255 = rig); ?optional=1 -> 204 if none
   GET  /looks/presets              preset ids and labels
   POST /looks                      form: panoId, params (JSON), image?, force?
                                    200 {status: "done", look} when cached, else 202 {status, job}
@@ -175,6 +176,15 @@ def create_app(
             if optional:  # a probe: don't make the browser log a failed request
                 return Response(status_code=204)
             raise HTTPException(404, "No depth for this pano yet")
+        return FileResponse(png, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/panos/{pano_id}/rig.png", response_model=None)
+    def rig_png(pano_id: str, optional: bool = False) -> FileResponse | Response:
+        png = depth.rig_path(check_id(pano_id))
+        if not png.exists():
+            if optional:
+                return Response(status_code=204)
+            raise HTTPException(404, "No rig mask for this pano yet")
         return FileResponse(png, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
     @app.get("/looks/presets")

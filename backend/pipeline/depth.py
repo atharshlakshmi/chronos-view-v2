@@ -235,7 +235,7 @@ class HfDepthModel:
 
 
 class HfSkySegmenter:
-    """SegFormer (ADE20K) sky class, thresholded at 0.5."""
+    """SegFormer (ADE20K) sky class, thresholded at 0.5. Also finds the camera rig (rig.py)."""
 
     def __init__(self, model_id: str, device: "torch.device") -> None:  # noqa: F821
         import torch
@@ -247,9 +247,12 @@ class HfSkySegmenter:
         self.model = SegformerForSemanticSegmentation.from_pretrained(model_id).to(device).eval()
         labels = {v.lower(): int(k) for k, v in self.model.config.id2label.items()}
         self.sky_id = labels["sky"]
+        from backend.pipeline.rig import RIG_CLASSES
+
+        self.rig_ids = [labels[n] for n in RIG_CLASSES if n in labels]
         self._torch = torch
 
-    def __call__(self, images: Sequence[np.ndarray]) -> list[np.ndarray]:
+    def _probabilities(self, images: Sequence[np.ndarray]) -> "torch.Tensor":  # noqa: F821
         torch = self._torch
         inputs = self.processor(images=list(images), return_tensors="pt").to(self.device)
         with torch.inference_mode():
@@ -258,5 +261,12 @@ class HfSkySegmenter:
         logits = torch.nn.functional.interpolate(
             logits.float(), size=(h, w), mode="bilinear", align_corners=False
         )
-        prob = logits.softmax(dim=1)[:, self.sky_id]
+        return logits.softmax(dim=1)
+
+    def __call__(self, images: Sequence[np.ndarray]) -> list[np.ndarray]:
+        prob = self._probabilities(images)[:, self.sky_id]
         return [m for m in (prob > 0.5).cpu().numpy()]
+
+    def rig_probability(self, images: Sequence[np.ndarray]) -> list[np.ndarray]:
+        prob = self._probabilities(images)[:, self.rig_ids].sum(dim=1)
+        return [p for p in prob.cpu().numpy()]

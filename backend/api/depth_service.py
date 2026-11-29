@@ -2,6 +2,8 @@
 
 Result: data/panos/<id>/depth.png (see pipeline/depth.py for the format) plus depth.json
 (provenance, cache key, stats). A result is reused while its pipeline/model version matches.
+The same job writes rig.png, the camera rig mask (pipeline/rig.py); `ensure_rig` adds it to
+depth computed before the mask existed.
 The source image is the uploaded one, else data/panos/<id>/equirect.jpg (an Export).
 """
 
@@ -31,6 +33,7 @@ from backend.pipeline.depth import (
     compute_pano_depth,
     save_depth_png,
 )
+from backend.pipeline.rig import RIG_VERSION, RigSegmenter, compute_rig_mask, save_rig_png
 
 MAX_INPUT_WIDTH = 2048  # views are 518 px over 100°: more input resolution adds nothing
 Models = tuple[DepthPredictor, SkySegmenter | None]
@@ -140,6 +143,7 @@ class DepthService:
         ctx.raise_if_cancelled()
         png, meta = self.paths(pano_id)
         save_depth_png(png, result.depth_m)
+        rig = self._save_rig(pano_id, rgb, sky)
         info = {
             "panoId": pano_id,
             "url": f"/panos/{pano_id}/depth.png",
@@ -155,5 +159,41 @@ class DepthService:
             "seconds": round(t.seconds, 3),
             "createdAt": time.time(),
         }
+        if rig:
+            info["rig"] = rig
         write_json_atomic(meta, info)
         return info
+
+    def _save_rig(self, pano_id: str, rgb: np.ndarray, segment: object) -> dict[str, Any] | None:
+        """Camera rig mask next to the depth; None when the segmenter can't find rigs."""
+        if not isinstance(segment, RigSegmenter):
+            return None
+        mask = compute_rig_mask(rgb, segment)
+        save_rig_png(pano_dir(self.data_dir, pano_id) / "rig.png", mask)
+        return {"url": f"/panos/{pano_id}/rig.png", "version": RIG_VERSION, "fraction": round(float((mask > 0.5).mean()), 4)}
+
+    def rig_path(self, pano_id: str) -> Path:
+        return pano_dir(self.data_dir, pano_id) / "rig.png"
+
+    def ensure_rig(self, pano_id: str, image: bytes | None) -> dict[str, Any] | None:
+        """Add the rig mask to existing depth (synchronous; scripts). None if there is no depth."""
+        info = self.info(pano_id)
+        if info is None:
+            return None
+        if (info.get("rig") or {}).get("version") == RIG_VERSION and self.rig_path(pano_id).exists():
+            return info
+        if image is None:
+            image = (pano_dir(self.data_dir, pano_id) / "equirect.jpg").read_bytes()
+        _, sky = self._models_ready(_NoJob())
+        rig = self._save_rig(pano_id, decode_equirect(image), sky)
+        if rig:
+            info["rig"] = rig
+            write_json_atomic(self.paths(pano_id)[1], info)
+        return info
+
+
+class _NoJob:
+    """Stands in for a job context when a script calls the service directly."""
+
+    def progress(self, fraction: float, message: str = "") -> None:
+        pass
