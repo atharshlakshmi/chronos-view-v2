@@ -8,9 +8,13 @@
  * facade cylinder), giving ground parallax as the camera moves. With real depth the viewer
  * uses the displaced meshes in depthShader.ts instead.
  *
+ * Looks (11-29) are drawn over the photo by lookShader.ts, with fog and wet ground from depth.
+ *
  * three.js compiles ShaderMaterial as GLSL ES 3.00, so textureGrad is available. We pass
  * gradients from a seam-free copy of u to avoid the 1-px mip-level seam where u wraps.
  */
+import { lookGlsl } from './lookShader';
+
 export const panoVertexShader = /* glsl */ `
 varying vec3 vDir;
 void main() {
@@ -64,6 +68,7 @@ vec3 depthColor(float d) {
 export const panoFragmentShader = /* glsl */ `
 ${equirectGlsl}
 ${equirectSampleGlsl}
+${lookGlsl}
 uniform sampler2D uPanoA;
 uniform sampler2D uPanoB;
 uniform mat3 uRotA; // viewer world -> camera (x right, y down, z forward)
@@ -76,7 +81,7 @@ uniform vec3 uPosB;
 uniform vec3 uProxy;  // (cameraHeight, radius, capHeight)
 uniform float uSplit; // wipe: A left of this screen fraction, B right; < 0 = off (blend by uMix)
 uniform vec2 uResolution;
-uniform sampler2D uDepthA;  // Stage 4 depth of pano A (debug view only here)
+uniform sampler2D uDepthA;  // Stage 4 depth of pano A (debug view, effects, compare)
 uniform float uHasDepthA;
 uniform sampler2D uDepthB;
 uniform float uHasDepthB;
@@ -87,6 +92,13 @@ uniform vec3 uGainA;  // colour grade per pano, linear light (viewer/colourMatch
 uniform vec3 uOffA;
 uniform vec3 uGainB;
 uniform vec3 uOffB;
+uniform sampler2D uLookA;  // look shown over each pano (lookShader.ts); uHasLook* = 1 if any
+uniform sampler2D uLookB;
+uniform float uHasLookA;
+uniform float uHasLookB;
+uniform float uLookKA;     // the look's weight (strength slider x fade in/out)
+uniform float uLookKB;
+uniform float uRevealA;    // < 1 while a new look grows in, up-facing surfaces first
 varying vec3 vDir;
 
 const float INF = 1e9;
@@ -111,9 +123,28 @@ vec3 proxyDir(vec3 ro, vec3 rd, vec3 p) {
   return t >= INF ? rd : o + t * rd;
 }
 
-vec4 samplePano(sampler2D tex, mat3 rot, vec3 pos, vec3 dir) {
+/**
+ * One pano as seen along dir from the camera: photo, look over it, reveal and weather.
+ * All flags are uniforms, so every sampler call stays in uniform control flow.
+ */
+vec3 shadePano(sampler2D tex, sampler2D look, float hasLook, float k, float reveal, mat3 rot,
+               vec3 pos, sampler2D depth, float hasDepth, vec3 dir) {
   vec3 d = uWarp > 0.5 ? proxyDir(uCam, dir, pos) : dir;
-  return sampleEquirect(tex, equirectUv(rot, d));
+  vec3 dn = normalize(d);
+  vec2 uv = equirectUv(rot, dn);
+  float depthM = hasDepth > 0.5 ? texture(depth, uv).r : 50.0;
+  vec3 p = dn * max(depthM, 0.05);
+  vec3 n = cross(dFdx(p), dFdy(p));
+  n = length(n) > 1e-12 ? normalize(n) : -dn;
+  if (dot(n, dn) > 0.0) n = -n;  // facing the camera
+  float kk = k;
+  if (reveal < 1.0) {
+    float order = hasDepth > 0.5 ? 1.0 - clamp(n.y, 0.0, 1.0) : 0.5;
+    kk = k * smoothstep(0.0, 1.0, clamp(reveal * 1.5 - 0.5 * order, 0.0, 1.0));
+  }
+  vec3 c = panoColour(tex, look, hasLook, kk, uv);
+  float dist = length(p + pos - uCam);
+  return weatherFx(c, tex, look, hasLook, kk, rot, dn, p, pos, dist, dir, n, hasDepth);
 }
 
 /**
@@ -140,28 +171,31 @@ vec4 sampleCompareB(vec3 dir) {
 
 void main() {
   vec3 dir = normalize(vDir);
-  vec4 a = samplePano(uPanoA, uRotA, uPosA, dir);
-  a.rgb = max(a.rgb * uGainA + uOffA, 0.0);
-  vec4 color = a;
+  vec3 a = shadePano(uPanoA, uLookA, uHasLookA, uLookKA, uRevealA, uRotA, uPosA, uDepthA,
+                     uHasDepthA, dir);
+  a = max(a * uGainA + uOffA, 0.0);
+  vec3 color = a;
   // All branches are uniform, so the derivatives inside the samplers stay well defined.
   if (uSplit >= 0.0) {
-    vec4 b = uReproject > 0.5 ? sampleCompareB(dir) : samplePano(uPanoB, uRotB, uPosB, dir);
-    b.rgb = max(b.rgb * uGainB + uOffB, 0.0);
+    vec3 b = uReproject > 0.5 ? sampleCompareB(dir).rgb
+      : shadePano(uPanoB, uLookB, 0.0, 0.0, 1.0, uRotB, uPosB, uDepthB, 0.0, dir);
+    b = max(b * uGainB + uOffB, 0.0);
     color = gl_FragCoord.x / uResolution.x < uSplit ? a : b;
   } else if (uReproject > 0.5) {
-    vec4 b = sampleCompareB(dir);
-    b.rgb = max(b.rgb * uGainB + uOffB, 0.0);
+    vec3 b = sampleCompareB(dir).rgb;
+    b = max(b * uGainB + uOffB, 0.0);
     color = mix(a, b, uMix);
   } else if (uMix > 0.0) {
-    vec4 b = samplePano(uPanoB, uRotB, uPosB, dir);
-    b.rgb = max(b.rgb * uGainB + uOffB, 0.0);
+    vec3 b = shadePano(uPanoB, uLookB, uHasLookB, uLookKB, 1.0, uRotB, uPosB, uDepthB,
+                       uHasDepthB, dir);
+    b = max(b * uGainB + uOffB, 0.0);
     color = mix(a, b, uMix);
   }
   if (uDebugDepth > 0.5) {
     float d = texture(uDepthA, equirectUv(uRotA, dir)).r;
-    color = vec4(uHasDepthA > 0.5 ? mix(depthColor(d), color.rgb, 0.15) : color.rgb * 0.3, 1.0);
+    color = uHasDepthA > 0.5 ? mix(depthColor(d), color, 0.15) : color * 0.3;
   }
-  gl_FragColor = color;
+  gl_FragColor = vec4(color, 1.0);
   #include <colorspace_fragment>
 }
 `;

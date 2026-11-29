@@ -5,6 +5,7 @@ import {
   DataTexture,
   DoubleSide,
   FloatType,
+  GLSL3,
   HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -25,6 +26,7 @@ import {
   UnsignedByteType,
   Vector2,
   Vector3,
+  Vector4,
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
@@ -52,7 +54,18 @@ import {
   type ColourStats,
   type Grade,
 } from './colourMatch';
-import { advanceWalk, type WalkState } from '../transitions/walkMotion';
+import {
+  advanceWalk,
+  WALK_SPEEDS,
+  type WalkSpeed,
+  type WalkState,
+} from '../transitions/walkMotion';
+import { walkPath, yawOfDir, type WalkPath } from '../transitions/walkPath';
+import { NO_EFFECTS, type LookEffects } from '../looks/effects';
+import { advanceBody, bodyOffset, BODY_REST, type BodyState } from './bodyMotion';
+import { agreeingDepthScales, type DepthScales } from './depthAgree';
+import { WeatherParticles } from './particles';
+import { blurFor, postFragmentShader, postVertexShader } from './postShader';
 import {
   DEFAULT_PROXY,
   FOV_MAX,
@@ -61,6 +74,7 @@ import {
   clamp,
   correctedPanoRotation,
   horizontalFov,
+  type Mat3,
   type Vec3,
 } from './viewMath';
 
@@ -75,6 +89,11 @@ const UPLOAD_BYTES_PER_FRAME = 4 * 1024 * 1024;
 const DEPTH_MESH_SEGMENTS: [number, number] = [512, 256];
 /** Far plane for the depth pass: sky sits at 650 m. */
 const DEPTH_FAR = 2000;
+/** A new look grows in over this long (up-facing surfaces first); hiding one fades it. */
+const REVEAL_MS = 2400;
+const LOOK_FADE_MS = 450;
+/** While walking, the view turns with the path if it looks within this of the way ahead. */
+const TURN_WITH_PATH_DEG = 65;
 
 type Slot = 'A' | 'B';
 /** Orientation of a pano; yawOffsetDeg is the Stage 2 year-alignment correction. */
@@ -90,6 +109,17 @@ export interface TransitionOptions {
   depth?: DepthMap;
   /** Grade the new pano to match the light on screen, then ease to its own (walk steps). */
   matchColour?: boolean;
+  /** A stored look to show over the new pano (the viewer takes ownership). */
+  look?: ImageBitmap;
+}
+
+/** A look shown over a pano's photo: its texture and how visible it is. */
+interface LookLayer {
+  tex: Texture;
+  /** Visibility fade (0..1) from `from` to `to`, starting at `at`. */
+  fade: { from: number; to: number; at: number };
+  /** Start of the reveal (up-facing surfaces first), or null when fully grown. */
+  revealAt: number | null;
 }
 
 /** A large texture being filled strip by strip while the current image stays on screen. */
@@ -109,8 +139,8 @@ interface Animation {
   /** Re-projection actually used (the transition's wish, downgraded if depth is missing). */
   mode: WarpMode;
   resolve: () => void;
-  /** Walks move at a walking speed (walkMotion.ts) instead of on the timed curve. */
-  walk: (WalkState & { dist: number; last: number }) | null;
+  /** Walks move at a walking speed (walkMotion.ts) along a curve (walkPath.ts). */
+  walk: (WalkState & { dist: number; last: number; path: WalkPath }) | null;
 }
 
 /** A walk that arrived at speed hands it to the next step if that starts this soon. */
@@ -120,10 +150,19 @@ const CARRY_SPEED_MS = 300;
 interface DepthPass {
   scene: Scene;
   meshes: Record<Slot, Mesh<SphereGeometry, ShaderMaterial>>;
+  /** Two attachments each: colour + weight, and (distance from camera, angle weight). */
   targets: Record<Slot, WebGLRenderTarget>;
   composite: Mesh<PlaneGeometry, ShaderMaterial>;
   compositeScene: Scene;
   compositeCamera: OrthographicCamera;
+}
+
+/** Full-screen pass for motion blur, created on first use. */
+interface PostPass {
+  target: WebGLRenderTarget;
+  quad: Mesh<PlaneGeometry, ShaderMaterial>;
+  scene: Scene;
+  camera: OrthographicCamera;
 }
 
 /** three.js 360° viewer: equirect on an inverted sphere, drag to look, scroll to zoom. */
@@ -168,9 +207,49 @@ export class PanoViewer {
   };
   /** Off: steps show every capture in its own colours straight away. */
   matchColours = true;
-  /** Speed at the end of the last walk step, for a seamless next step. */
-  private carry: { v: number; at: number } | null = null;
+  /** Speed and direction at the end of the last walk step, for a seamless next step. */
+  private carry: { v: number; at: number; dir: Vec3 } | null = null;
   private readonly cleanup: (() => void)[] = [];
+
+  // ---- walking feel (11-29) ----
+  /** Cruising speed preset; Shift held while walking glides. */
+  walkSpeed: WalkSpeed = 'walk';
+  /** Head bob, sway, roll and turning with the street. */
+  bodyMotion = true;
+  /** Blur along the motion while walking. */
+  motionBlur = true;
+  private boost = false;
+  private body: BodyState = BODY_REST;
+  private bodyLast = 0;
+  /** Walking direction of the last frame (for the body sway and turning with the path). */
+  private moveDir: Vec3 = [0, 0, -1];
+  private pathYaw: number | null = null;
+  private speedNow = 0;
+  private roll = 0;
+  /** Debug switches for the 11-29 depth blending (compare against the old blend). */
+  depthTuning = { softZ: true, agree: true };
+  /** Depth scales chosen for the running step (debugging and status). */
+  lastDepthScales: DepthScales | null = null;
+  /** World position of pano A (sums the walk offsets; keeps puddles in place). */
+  private readonly origin = new Vector3();
+  private post: PostPass | null = null;
+  private readonly particles = new WeatherParticles();
+
+  // ---- looks over the photo (11-29) ----
+  private readonly slotLook: Record<Slot, LookLayer | null> = { A: null, B: null };
+  /** Photo statistics, kept for when a look is hidden again. */
+  private readonly slotPhotoStats: Record<Slot, ColourStats | null> = { A: null, B: null };
+  private lookAmount = 1;
+  private effects: LookEffects = NO_EFFECTS;
+  effectsOn = true;
+  /** Uniforms shared by the sphere and depth-mesh shaders (lookShader.ts). */
+  private readonly shared = {
+    uDetail: { value: 0.55 },
+    uFx: { value: new Vector4() },
+    uFogTint: { value: new Vector3(1, 1, 1) },
+    uNadir: { value: 1 },
+    uOrigin: { value: new Vector3() },
+  };
 
   constructor(private readonly container: HTMLElement) {
     this.renderer = new WebGLRenderer({ antialias: false });
@@ -209,6 +288,14 @@ export class PanoViewer {
         uOffA: { value: new Vector3() },
         uGainB: { value: new Vector3(1, 1, 1) },
         uOffB: { value: new Vector3() },
+        uLookA: { value: blank },
+        uLookB: { value: blank },
+        uHasLookA: { value: 0 },
+        uHasLookB: { value: 0 },
+        uLookKA: { value: 0 },
+        uLookKB: { value: 0 },
+        uRevealA: { value: 1 },
+        ...this.shared,
         uProxy: {
           value: new Vector3(
             DEFAULT_PROXY.cameraHeight,
@@ -240,15 +327,27 @@ export class PanoViewer {
     return this.anim !== null;
   }
 
-  /** Show a pano immediately (first load). The viewer takes ownership of the bitmap. */
-  showPano(panoId: string, bitmap: ImageBitmap, meta: PanoPose, depth?: DepthMap): void {
+  /**
+   * Show a pano immediately (first load), with a stored look over it if given. The viewer
+   * takes ownership of the bitmaps.
+   */
+  showPano(
+    panoId: string,
+    bitmap: ImageBitmap,
+    meta: PanoPose,
+    depth?: DepthMap,
+    look?: ImageBitmap,
+  ): void {
     this.clearCompare();
     this.finishTransition();
     this.setSlot('A', panoId, bitmap, meta);
-    this.measureSlot('A', panoId, bitmap);
+    this.measureSlot('A', panoId, bitmap, look);
+    if (look) this.putLook('A', look, performance.now(), false, false);
     if (depth) this.setDepth(panoId, depth);
     this.clearSlot('B');
     this.resetMotion();
+    this.origin.set(0, 0, 0);
+    this.shared.uOrigin.value.set(0, 0, 0);
     this.requestRender();
   }
 
@@ -265,14 +364,15 @@ export class PanoViewer {
     this.clearCompare();
     this.finishTransition();
     if (!this.slotIds.A) {
-      this.showPano(panoId, bitmap, meta, opts.depth);
+      this.showPano(panoId, bitmap, meta, opts.depth, opts.look);
       return Promise.resolve();
     }
     const now = performance.now();
     this.setSlot('B', panoId, bitmap, meta);
+    if (opts.look) this.putLook('B', opts.look, now, false, false);
     if (opts.depth) this.setDepth(panoId, opts.depth);
-    if (opts.matchColour && this.matchColours) this.matchSlotB(panoId, bitmap, now);
-    else this.measureSlot('B', panoId, bitmap);
+    if (opts.matchColour && this.matchColours) this.matchSlotB(panoId, bitmap, now, opts.look);
+    else this.measureSlot('B', panoId, bitmap, opts.look);
     const u = this.material.uniforms;
     (u.uPosA!.value as Vector3).set(0, 0, 0);
     (u.uPosB!.value as Vector3).set(...opts.offset);
@@ -285,8 +385,11 @@ export class PanoViewer {
     if (mode === 'depth' && !(this.slotDepth.A && this.slotDepth.B)) mode = 'proxy';
     this.lastWarp = mode;
     if (mode === 'depth') this.prepareDepthPass(opts.offset);
-    const carried = this.carry && now - this.carry.at < CARRY_SPEED_MS ? this.carry.v : 0;
+    const carry = this.carry && now - this.carry.at < CARRY_SPEED_MS ? this.carry : null;
     this.carry = null;
+    const walking = !!opts.transition.mixAt && dist > 0.3;
+    // A continued walk curves out of the previous step's direction (no corner at the pano).
+    const path = walking ? walkPath(opts.offset, carry?.dir ?? null) : null;
     return new Promise((resolve) => {
       this.anim = {
         start: now,
@@ -294,7 +397,7 @@ export class PanoViewer {
         opts,
         mode,
         resolve,
-        walk: opts.transition.mixAt && dist > 0.3 ? { dist, s: 0, v: carried, last: now } : null,
+        walk: path ? { dist: path.length, s: 0, v: carry?.v ?? 0, last: now, path } : null,
       };
       this.requestRender();
     });
@@ -310,12 +413,11 @@ export class PanoViewer {
       return;
     }
     this.cancelUpload();
-    // Small images may be a different picture (a look): re-measure. Wide ones are the
+    // Small images may be another copy of the photo (re-measure it); wide ones are the
     // full-resolution copy of the same photo, so its statistics still hold.
     if (bitmap.width <= DIRECT_UPLOAD_MAX_WIDTH) {
       const slot = this.slotOf(panoId)!;
-      this.slotStats[slot] = null;
-      this.measureSlot(slot, panoId, bitmap);
+      this.measurePhoto(slot, panoId, bitmap);
       this.replaceSlotTexture(panoId, this.makeTexture(bitmap));
       return;
     }
@@ -415,10 +517,12 @@ export class PanoViewer {
    * its own grade, which may still be relaxing from the previous step). The statistics
    * arrive a frame or two later; the match counts from the start of the step.
    */
-  private matchSlotB(panoId: string, bitmap: ImageBitmap, start: number): void {
+  private matchSlotB(panoId: string, bitmap: ImageBitmap, start: number, look?: ImageBitmap): void {
     const statsA = this.slotStats.A;
-    void imageStats(bitmap).then((statsB) => {
-      if (this.slotIds.B !== panoId || !statsB) return;
+    void Promise.all([imageStats(bitmap), look ? imageStats(look) : null]).then(([photo, lk]) => {
+      if (this.slotIds.B !== panoId || !photo) return;
+      this.slotPhotoStats.B = photo;
+      const statsB = lk ?? photo;
       this.slotStats.B = statsB;
       if (!statsA || this.slotStats.A !== statsA) return;
       const shown = applyGrade(statsA, this.gradeAt('A', performance.now()));
@@ -427,11 +531,167 @@ export class PanoViewer {
     });
   }
 
-  /** Measure the pano now in a slot (for the next step's match). */
-  private measureSlot(slot: Slot, panoId: string, bitmap: ImageBitmap): void {
-    void imageStats(bitmap).then((stats) => {
-      if (this.slotIds[slot] === panoId && stats) this.slotStats[slot] = stats;
+  /** Measure the pano now in a slot, and its look if any (for the next step's match). */
+  private measureSlot(slot: Slot, panoId: string, bitmap: ImageBitmap, look?: ImageBitmap): void {
+    void Promise.all([imageStats(bitmap), look ? imageStats(look) : null]).then(([photo, lk]) => {
+      if (this.slotIds[slot] !== panoId || !photo) return;
+      this.slotPhotoStats[slot] = photo;
+      this.slotStats[slot] = lk ?? photo;
     });
+  }
+
+  private measurePhoto(slot: Slot, panoId: string, bitmap: ImageBitmap): void {
+    void imageStats(bitmap).then((photo) => {
+      if (this.slotIds[slot] !== panoId || !photo) return;
+      this.slotPhotoStats[slot] = photo;
+      if (!this.slotLook[slot]) this.slotStats[slot] = photo;
+    });
+  }
+
+  // ---------- looks over the photo (11-29) ----------
+
+  /**
+   * Show a look over a pano on screen (null: fade back to the photo). `reveal` grows it in
+   * from the up-facing surfaces (a newly made or newly chosen look); otherwise it fades in.
+   * The viewer takes ownership of the bitmap; ignored if the pano isn't on screen.
+   */
+  setLook(panoId: string, bitmap: ImageBitmap | null, opts: { reveal?: boolean } = {}): void {
+    const slot = this.slotOf(panoId);
+    if (!slot) {
+      bitmap?.close();
+      return;
+    }
+    const now = performance.now();
+    if (bitmap) {
+      this.putLook(slot, bitmap, now, true, !!opts.reveal);
+      void imageStats(bitmap).then((st) => {
+        if (st && this.slotIds[slot] === panoId && this.slotLook[slot]) this.slotStats[slot] = st;
+      });
+    } else {
+      const layer = this.slotLook[slot];
+      if (layer) layer.fade = { from: this.fadeOf(layer, now), to: 0, at: now };
+      this.slotStats[slot] = this.slotPhotoStats[slot];
+    }
+    this.requestRender();
+  }
+
+  /** True when a look is (becoming) visible over this pano. */
+  hasLook(panoId: string): boolean {
+    const slot = this.slotOf(panoId);
+    return !!slot && !!this.slotLook[slot] && this.slotLook[slot].fade.to > 0;
+  }
+
+  /** How strongly looks show (0 = photo, 1 = the look) and how much photo detail they keep. */
+  setLookStyle(o: { amount?: number; detail?: number }): void {
+    if (o.amount !== undefined) this.lookAmount = clamp(o.amount, 0, 1);
+    if (o.detail !== undefined) this.shared.uDetail.value = clamp(o.detail, 0, 1);
+    this.requestRender();
+  }
+
+  /** The current look's depth effects (fog, wet ground, snow or rain). */
+  setEffects(fx: LookEffects): void {
+    this.effects = fx;
+    this.applyEffects();
+  }
+
+  setEffectsOn(on: boolean): void {
+    this.effectsOn = on;
+    this.applyEffects();
+  }
+
+  /** Blur the camera rig (car, cyclist) in the nadir, and let the other pano cover it mid-step. */
+  setHideRig(on: boolean): void {
+    this.shared.uNadir.value = on ? 1 : 0;
+    this.requestRender();
+  }
+
+  private applyEffects(): void {
+    const fx = this.effectsOn ? this.effects : NO_EFFECTS;
+    const v = this.shared.uFx.value;
+    v.x = fx.fog;
+    v.y = fx.wet;
+    v.w = fx.particles === 'rain' ? 1 : 0;
+    this.shared.uFogTint.value.set(...fx.fogTint);
+    this.particles.set(fx.particles);
+    this.requestRender();
+  }
+
+  private putLook(slot: Slot, bitmap: ImageBitmap, now: number, fadeIn: boolean, reveal: boolean): void {
+    const old = this.slotLook[slot];
+    const shownBefore = old ? this.fadeOf(old, now) : 0;
+    if (old) this.disposeTexture(old.tex);
+    this.slotLook[slot] = {
+      tex: this.makeTexture(bitmap),
+      // Swapping one look for another doesn't flash the photo; a reveal starts from it.
+      fade: { from: reveal || !fadeIn ? 1 : shownBefore, to: 1, at: now },
+      revealAt: reveal ? now : null,
+    };
+    const u = this.material.uniforms;
+    u[`uLook${slot}`]!.value = this.slotLook[slot].tex;
+    u[`uHasLook${slot}`]!.value = 1;
+  }
+
+  private fadeOf(layer: LookLayer, now: number): number {
+    const t = clamp((now - layer.fade.at) / LOOK_FADE_MS, 0, 1);
+    const e = t * t * (3 - 2 * t);
+    return layer.fade.from + (layer.fade.to - layer.fade.from) * e;
+  }
+
+  private dropLook(slot: Slot): void {
+    const layer = this.slotLook[slot];
+    if (!layer) return;
+    this.slotLook[slot] = null;
+    this.disposeTexture(layer.tex);
+    const u = this.material.uniforms;
+    u[`uLook${slot}`]!.value = this.blank;
+    u[`uHasLook${slot}`]!.value = 0;
+    u[`uLookK${slot}`]!.value = 0;
+    if (slot === 'A') u.uRevealA!.value = 1;
+  }
+
+  /** Push look weights to the shaders; returns true while a fade or reveal is running. */
+  private applyLooks(now: number): boolean {
+    const u = this.material.uniforms;
+    let busy = false;
+    for (const slot of ['A', 'B'] as const) {
+      const layer = this.slotLook[slot];
+      let k = 0;
+      let reveal = 1;
+      if (layer) {
+        const f = this.fadeOf(layer, now);
+        if (now - layer.fade.at < LOOK_FADE_MS) busy = true;
+        else if (layer.fade.to === 0) {
+          this.dropLook(slot);
+          continue;
+        }
+        if (layer.revealAt !== null) {
+          reveal = clamp((now - layer.revealAt) / REVEAL_MS, 0, 1);
+          if (reveal >= 1) layer.revealAt = null;
+          else busy = true;
+        }
+        k = f * this.lookAmount;
+      }
+      u[`uLookK${slot}`]!.value = k;
+      if (slot === 'A') u.uRevealA!.value = reveal;
+      const mesh = this.depthPass?.meshes[slot].material.uniforms;
+      if (mesh) {
+        mesh.uLook!.value = layer?.tex ?? this.blank;
+        mesh.uHasLook!.value = layer ? 1 : 0;
+        // Mid-step a reveal still running is shown as a plain fade.
+        mesh.uLookK!.value = k * reveal;
+      }
+    }
+    return busy;
+  }
+
+  /** The look weight on screen (for particles): the visible pano's, blended through a step. */
+  private lookWeightShown(): number {
+    const u = this.material.uniforms;
+    const mix = this.anim ? (u.uMix!.value as number) : 0;
+    const ka = (u.uHasLookA!.value as number) > 0 ? (u.uLookKA!.value as number) : 0;
+    const kb = (u.uHasLookB!.value as number) > 0 ? (u.uLookKB!.value as number) : 0;
+    const reveal = u.uRevealA!.value as number;
+    return ka * reveal * (1 - mix) + kb * mix;
   }
 
   private gradeAt(slot: Slot, now: number): Grade {
@@ -463,7 +723,9 @@ export class PanoViewer {
 
   private setSlot(slot: Slot, panoId: string, bitmap: ImageBitmap, meta: PanoPose): void {
     this.slotStats[slot] = null;
+    this.slotPhotoStats[slot] = null;
     this.slotGrade[slot] = null;
+    this.dropLook(slot);
     const u = this.material.uniforms;
     this.disposeTexture(u[`uPano${slot}`]!.value as Texture);
     u[`uPano${slot}`]!.value = this.makeTexture(bitmap);
@@ -567,17 +829,25 @@ export class PanoViewer {
       const mesh = new Mesh(
         geometry,
         new ShaderMaterial({
+          glslVersion: GLSL3, // two outputs (colour, geometry)
           vertexShader: depthMeshVertexShader,
           fragmentShader: depthMeshFragmentShader,
           uniforms: {
             uPano: { value: this.blank },
+            uLook: { value: this.blank },
+            uHasLook: { value: 0 },
+            uLookK: { value: 0 },
             uDepth: { value: this.blank },
             uRot: { value: new Matrix3() },
             uPos: { value: new Vector3() },
+            uCamPos: { value: new Vector3() },
+            uHasGeo: { value: 1 },
+            uScale: { value: 1 },
             uTexel: { value: new Vector2(1 / 1024, 1 / 512) },
             uEdge: { value: new Vector2(...DEPTH_EDGE) },
             uGain: { value: new Vector3(1, 1, 1) },
             uOff: { value: new Vector3() },
+            ...this.shared,
           },
           side: DoubleSide,
         }),
@@ -588,13 +858,20 @@ export class PanoViewer {
       return mesh;
     };
     const makeTarget = (): WebGLRenderTarget =>
-      new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: true });
+      new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: true, count: 2 });
     const composite = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({
         vertexShader: compositeVertexShader,
         fragmentShader: compositeFragmentShader,
-        uniforms: { uA: { value: null }, uB: { value: null }, uMix: { value: 0 } },
+        uniforms: {
+          uA: { value: null },
+          uB: { value: null },
+          uGeoA: { value: null },
+          uGeoB: { value: null },
+          uMix: { value: 0 },
+          uSoftZ: { value: 1 },
+        },
         depthTest: false,
         depthWrite: false,
       }),
@@ -631,10 +908,15 @@ export class PanoViewer {
       .finally(() => pass.scene.remove(pass.meshes.A));
   }
 
-  /** Point both depth meshes at the current slots; B sits at `offset`. */
+  /**
+   * Point both depth meshes at the current slots; B sits at `offset`. Each mesh gets the
+   * depth scale that makes the two panos agree (depthAgree.ts; ~1 ms, once per step).
+   */
   private prepareDepthPass(offset: Vec3): void {
     const pass = this.ensureDepthPass();
     const u = this.material.uniforms;
+    const scales = this.depthTuning.agree ? this.depthScalesFor(offset) : null;
+    this.lastDepthScales = scales;
     for (const slot of ['A', 'B'] as const) {
       const mu = pass.meshes[slot].material.uniforms;
       const depth = this.slotDepth[slot]!;
@@ -643,11 +925,35 @@ export class PanoViewer {
       (mu.uTexel!.value as Vector2).set(1 / depth.image.width, 1 / depth.image.height);
       (mu.uRot!.value as Matrix3).copy(u[`uRot${slot}`]!.value as Matrix3);
       (mu.uPos!.value as Vector3).set(...(slot === 'A' ? ([0, 0, 0] as Vec3) : offset));
+      mu.uScale!.value = scales ? (slot === 'A' ? scales.a : scales.b) : 1;
     }
   }
 
-  /** Render both depth meshes from the camera position into targets, then blend to screen. */
-  private renderDepthPass(mix: number, cam: Vector3): void {
+  private depthScalesFor(offset: Vec3): DepthScales | null {
+    const grid = (slot: Slot): { data: Float32Array; width: number; height: number } | null => {
+      const img = this.slotDepth[slot]?.image as
+        | { data: Float32Array; width: number; height: number }
+        | undefined;
+      return img?.data instanceof Float32Array ? img : null;
+    };
+    const a = grid('A');
+    const b = grid('B');
+    const rot = (slot: Slot): Mat3 | null => {
+      const p = this.slotPoses[slot];
+      return p ? correctedPanoRotation(p.heading, p.pose?.rotation, p.yawOffsetDeg) : null;
+    };
+    const ra = rot('A');
+    const rb = rot('B');
+    if (!a || !b || !ra || !rb) return null;
+    try {
+      return agreeingDepthScales(a, ra, b, rb, offset);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Render both depth meshes from the camera position into targets, then blend into `out`. */
+  private renderDepthPass(mix: number, cam: Vector3, out: WebGLRenderTarget | null): void {
     const pass = this.ensureDepthPass();
     const size = this.renderer.getDrawingBufferSize(new Vector2());
     const u = this.material.uniforms;
@@ -655,7 +961,9 @@ export class PanoViewer {
       const t = pass.targets[slot];
       if (t.width !== size.x || t.height !== size.y) t.setSize(size.x, size.y);
       // The full-resolution texture may have been swapped in since prepareDepthPass.
-      pass.meshes[slot].material.uniforms.uPano!.value = u[`uPano${slot}`]!.value;
+      const mu = pass.meshes[slot].material.uniforms;
+      mu.uPano!.value = u[`uPano${slot}`]!.value;
+      (mu.uCamPos!.value as Vector3).copy(cam);
     }
     const { position, far } = this.camera;
     const saved = position.clone();
@@ -671,15 +979,18 @@ export class PanoViewer {
       this.renderer.render(pass.scene, this.camera);
       pass.scene.remove(pass.meshes[slot]);
     }
-    this.renderer.setRenderTarget(null);
+    this.renderer.setRenderTarget(out);
     position.copy(saved);
     this.camera.far = far;
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
     const cu = pass.composite.material.uniforms;
-    cu.uA!.value = pass.targets.A.texture;
-    cu.uB!.value = pass.targets.B.texture;
+    cu.uA!.value = pass.targets.A.textures[0];
+    cu.uB!.value = pass.targets.B.textures[0];
+    cu.uGeoA!.value = pass.targets.A.textures[1];
+    cu.uGeoB!.value = pass.targets.B.textures[1];
     cu.uMix!.value = mix;
+    cu.uSoftZ!.value = this.depthTuning.softZ ? 1 : 0;
     this.renderer.render(pass.compositeScene, pass.compositeCamera);
   }
 
@@ -761,7 +1072,9 @@ export class PanoViewer {
     this.slotIds[slot] = null;
     this.slotPoses[slot] = null;
     this.slotStats[slot] = null;
+    this.slotPhotoStats[slot] = null;
     this.slotGrade[slot] = null;
+    this.dropLook(slot);
     this.setSlotDepth(slot, null);
   }
 
@@ -779,9 +1092,17 @@ export class PanoViewer {
     const anim = this.anim;
     if (!anim) return;
     this.anim = null;
-    if (anim.walk && this.heldWalk !== null) this.carry = { v: anim.walk.v, at: performance.now() };
+    if (anim.walk && this.heldWalk !== null) {
+      this.carry = { v: anim.walk.v, at: performance.now(), dir: anim.walk.path.endDir };
+    }
+    if (!anim.walk) this.speedNow = 0;
+    this.pathYaw = null;
     anim.opts.onProgress?.(anim.opts.transition.frame(1).travel);
     const u = this.material.uniforms;
+    if (anim.opts.offset.some((x) => x !== 0)) {
+      this.origin.add(new Vector3(...anim.opts.offset));
+      this.shared.uOrigin.value.copy(this.origin);
+    }
     this.disposeTexture(u.uPanoA!.value as Texture);
     u.uPanoA!.value = u.uPanoB!.value;
     (u.uRotA!.value as Matrix3).copy(u.uRotB!.value as Matrix3);
@@ -791,9 +1112,21 @@ export class PanoViewer {
     this.slotPoses.A = this.slotPoses.B;
     this.slotPoses.B = null;
     this.slotStats.A = this.slotStats.B;
+    this.slotPhotoStats.A = this.slotPhotoStats.B;
     this.slotGrade.A = this.slotGrade.B;
     this.slotStats.B = null;
+    this.slotPhotoStats.B = null;
     this.slotGrade.B = null;
+    this.dropLook('A');
+    const lookB = this.slotLook.B;
+    this.slotLook.B = null;
+    u.uLookB!.value = this.blank;
+    u.uHasLookB!.value = 0;
+    if (lookB) {
+      this.slotLook.A = lookB;
+      u.uLookA!.value = lookB.tex;
+      u.uHasLookA!.value = 1;
+    }
     const depthB = this.slotDepth.B;
     this.slotDepth.B = null; // moved to A, not disposed
     u.uDepthB!.value = this.blank;
@@ -809,17 +1142,23 @@ export class PanoViewer {
     const anim = this.anim;
     if (!anim) return false;
     let f;
+    let cam: Vec3 | null = null;
     if (anim.walk) {
       const w = anim.walk;
       const dt = Math.min(0.05, Math.max(0, (now - w.last) / 1000));
       w.last = now;
-      Object.assign(w, advanceWalk(w, w.dist, dt, this.heldWalk !== null));
+      const speed = WALK_SPEEDS[this.boost ? 'glide' : this.walkSpeed];
+      Object.assign(w, advanceWalk(w, w.dist, dt, this.heldWalk !== null, speed));
+      this.speedNow = w.v;
       if (w.s >= w.dist - 1e-3) {
         this.finishTransition();
         return false;
       }
       const travel = w.s / w.dist;
       f = { travel, mix: anim.opts.transition.mixAt!(travel), warp: anim.mode };
+      cam = w.path.at(w.s);
+      this.moveDir = w.path.dirAt(w.s);
+      this.turnWithPath(this.moveDir);
     } else {
       const t = Math.min(1, (now - anim.start) / anim.duration);
       if (t >= 1) {
@@ -832,9 +1171,38 @@ export class PanoViewer {
     u.uMix!.value = f.mix;
     u.uWarp!.value = anim.mode === 'none' ? 0 : 1; // depth frames don't use the sphere
     const [x, y, z] = anim.opts.offset;
-    (u.uCam!.value as Vector3).set(x * f.travel, y * f.travel, z * f.travel);
+    const c = cam ?? [x * f.travel, y * f.travel, z * f.travel];
+    const b = this.bodyMotion ? bodyOffset(this.body, this.moveDir).offset : [0, 0, 0];
+    (u.uCam!.value as Vector3).set(c[0] + b[0]!, c[1] + b[1]!, c[2] + b[2]!);
     anim.opts.onProgress?.(f.travel);
     return true;
+  }
+
+  /**
+   * The view turns as the path bends (a walker's head follows the street), but only if it
+   * looks roughly along the way: looking sideways or back, it stays put.
+   */
+  private turnWithPath(dir: Vec3): void {
+    const yaw = yawOfDir(dir);
+    const prev = this.pathYaw;
+    this.pathYaw = yaw;
+    if (!this.bodyMotion || prev === null) return;
+    const delta = wrapDeg(yaw - prev);
+    if (Math.abs(delta) < 1e-4 || Math.abs(delta) > 20) return;
+    const ahead = this.heldWalk === true ? yaw + 180 : yaw;
+    if (Math.abs(wrapDeg(this.view.yaw - ahead)) > TURN_WITH_PATH_DEG) return;
+    this.setView({ yaw: this.view.yaw + delta });
+  }
+
+  /** Body motion state, advanced every frame from the walking speed. */
+  private stepBody(now: number): boolean {
+    const dt = this.bodyLast ? Math.min(0.05, (now - this.bodyLast) / 1000) : 0;
+    this.bodyLast = now;
+    const v = this.anim?.walk ? this.speedNow : 0;
+    this.body = advanceBody(this.body, this.bodyMotion ? v : 0, dt);
+    this.roll = this.bodyMotion ? bodyOffset(this.body, this.moveDir).roll : 0;
+    if (!this.anim) this.speedNow = 0;
+    return this.body.envelope > 0;
   }
 
   /** Mark the sun's direction (viewer frame), or null to hide the marker. */
@@ -894,23 +1262,128 @@ export class PanoViewer {
 
   private render(): void {
     const now = performance.now();
+    const moving = this.stepBody(now);
     const animating = this.stepAnimation(now);
     const uploading = this.stepUpload();
     const relaxing = this.applyGrades(now);
-    if (animating || uploading || relaxing) this.requestRender();
+    const looking = this.applyLooks(now);
+    const weight = this.lookWeightShown();
+    // Falling particles and rain ripples move by themselves.
+    const fxMoving =
+      weight > 0.01 && (this.particles.active || this.shared.uFx.value.w > 0);
+    this.shared.uFx.value.z = (now / 1000) % 3600;
+    if (animating || uploading || relaxing || looking || moving || fxMoving) this.requestRender();
     this.camera.fov = this.view.fov;
-    this.camera.rotation.set(this.view.pitch * DEG, -this.view.yaw * DEG, 0);
+    this.camera.rotation.set(this.view.pitch * DEG, -this.view.yaw * DEG, this.roll * DEG);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
     const u = this.material.uniforms;
+    const cam = u.uCam!.value as Vector3;
+    const blur = this.motionBlur && !!this.anim?.walk && this.speedNow > 0.05 && !this.debugDepth;
+    const out = blur ? this.ensurePost().target : null;
     if (this.anim?.mode === 'depth' && !this.debugDepth) {
-      this.renderDepthPass(u.uMix!.value as number, u.uCam!.value as Vector3);
+      this.renderDepthPass(u.uMix!.value as number, cam, out);
     } else {
+      this.renderer.setRenderTarget(out);
       this.renderer.render(this.scene, this.camera);
     }
+    if (this.particles.active && weight > 0.01 && !this.debugDepth) {
+      this.particles.update({
+        camPos: cam,
+        screenHeight: this.renderer.getDrawingBufferSize(new Vector2()).y,
+        depth: this.slotDepth.A,
+        rot: u.uRotA!.value as Matrix3,
+        weight,
+      });
+      this.withCameraAt(cam, DEPTH_FAR, () => {
+        this.renderer.autoClear = false;
+        this.renderer.render(this.particles.scene, this.camera);
+        this.renderer.autoClear = true;
+      });
+    }
+    if (blur) this.renderPost(cam);
+    this.renderer.setRenderTarget(null);
     const { clientWidth: w, clientHeight: h } = this.container;
     this.arrows.update(this.camera, w, h, this.view.pitch);
     this.sun.update(this.camera, w, h);
+  }
+
+  /** Run `fn` with the camera moved to `pos` (and a far plane), then put it back. */
+  private withCameraAt(pos: Vector3, far: number, fn: () => void): void {
+    const saved = this.camera.position.clone();
+    const savedFar = this.camera.far;
+    this.camera.position.copy(pos);
+    this.camera.far = far;
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+    fn();
+    this.camera.position.copy(saved);
+    this.camera.far = savedFar;
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+  }
+
+  private ensurePost(): PostPass {
+    const size = this.renderer.getDrawingBufferSize(new Vector2());
+    if (!this.post) {
+      const quad = new Mesh(
+        new PlaneGeometry(2, 2),
+        new ShaderMaterial({
+          vertexShader: postVertexShader,
+          fragmentShader: postFragmentShader,
+          uniforms: {
+            uScene: { value: null },
+            uRes: { value: new Vector2(1, 1) },
+            uFoe: { value: new Vector2() },
+            uAmount: { value: 0 },
+            uMaxLen: { value: 0 },
+          },
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      const scene = new Scene();
+      scene.add(quad);
+      this.post = {
+        target: new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, depthBuffer: false }),
+        quad,
+        scene,
+        camera: new OrthographicCamera(-1, 1, 1, -1, 0, 1),
+      };
+    }
+    const t = this.post.target;
+    if (t.width !== size.x || t.height !== size.y) t.setSize(size.x, size.y);
+    return this.post;
+  }
+
+  /** Blur the frame in the post target onto the screen, away from where the camera heads. */
+  private renderPost(cam: Vector3): void {
+    const post = this.post!;
+    const size = this.renderer.getDrawingBufferSize(new Vector2());
+    const forward = new Vector3();
+    this.camera.getWorldDirection(forward);
+    const dir = new Vector3(...this.moveDir);
+    // Moving away from the view: the blur centres on the point we move away from.
+    if (dir.dot(forward) < 0) dir.negate();
+    let foe = new Vector2(size.x / 2, size.y / 2);
+    this.withCameraAt(cam, DEPTH_FAR, () => {
+      const p = cam.clone().addScaledVector(dir, 100).project(this.camera);
+      if (Number.isFinite(p.x) && Number.isFinite(p.y)) {
+        foe = new Vector2(
+          clamp(((p.x + 1) / 2) * size.x, -1e5, 1e5),
+          clamp(((p.y + 1) / 2) * size.y, -1e5, 1e5),
+        );
+      }
+    });
+    const [amount, maxCss] = blurFor(this.speedNow);
+    const pu = post.quad.material.uniforms;
+    pu.uScene!.value = post.target.texture;
+    (pu.uRes!.value as Vector2).copy(size);
+    (pu.uFoe!.value as Vector2).copy(foe);
+    pu.uAmount!.value = amount;
+    pu.uMaxLen!.value = maxCss * this.renderer.getPixelRatio();
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(post.scene, post.camera);
   }
 
   private resize(): void {
@@ -968,12 +1441,17 @@ export class PanoViewer {
       { passive: false },
     );
     on('keyup', (e) => {
+      if (e.key === 'Shift') this.boost = false;
       if (PanoViewer.STEP_KEYS.has(e.key)) {
         this.heldWalk = null;
+        this.boost = false;
         this.stepRelease?.();
       }
     });
-    on('blur', () => (this.heldWalk = null));
+    on('blur', () => {
+      this.heldWalk = null;
+      this.boost = false;
+    });
     on('keydown', (e) => {
       const step = e.shiftKey ? 15 : 5;
       switch (e.key) {
@@ -990,6 +1468,7 @@ export class PanoViewer {
         case 'ArrowDown':
         case 's':
           this.heldWalk = e.key === 'ArrowDown' || e.key === 's';
+          this.boost = e.shiftKey; // Shift + ↑ glides
           this.stepHandler?.(this.heldWalk, e.repeat);
           break;
         case '+':
@@ -1012,8 +1491,17 @@ export class PanoViewer {
     cancelAnimationFrame(this.frame);
     this.cancelUpload();
     for (const fn of this.cleanup) fn();
-    for (const slot of ['A', 'B'] as const) this.slotDepth[slot]?.dispose();
+    for (const slot of ['A', 'B'] as const) {
+      this.slotDepth[slot]?.dispose();
+      this.dropLook(slot);
+    }
     for (const t of this.depthPreload.values()) t.dispose();
+    this.particles.dispose();
+    if (this.post) {
+      this.post.target.dispose();
+      this.post.quad.geometry.dispose();
+      this.post.quad.material.dispose();
+    }
     if (this.depthPass) {
       const p = this.depthPass;
       p.meshes.A.geometry.dispose();

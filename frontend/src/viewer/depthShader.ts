@@ -8,7 +8,15 @@
  * Depth edges (a lamp post in front of a facade) become long "rubber sheet" triangles. The
  * vertex shader measures the log-depth jump to neighbouring texels; such fragments get a low
  * weight, so the other pano (which usually sees behind the object) fills in there.
+ *
+ * Blending (11-29): each target also stores the surface's distance from the camera and an
+ * angle weight (how close the pano's ray to the surface is to the camera's ray, as in
+ * unstructured lumigraph rendering). The composite gives a soft depth test (a surface hidden
+ * behind the other pano's solid surface drops out) and favours the pano that saw a point
+ * most nearly from where the camera is, so near objects stop doubling mid-step. The camera
+ * rig in each pano's nadir gets almost no weight, so the other pano covers the ground there.
  */
+import { lookGlsl } from './lookShader';
 import { equirectGlsl, equirectSampleGlsl } from './panoShader';
 
 export const depthMeshVertexShader = /* glsl */ `
@@ -17,6 +25,7 @@ uniform sampler2D uDepth;   // metres, R32F, same layout as the equirect
 uniform mat3 uRot;          // viewer world -> pano camera frame
 uniform vec3 uPos;          // pano centre (viewer world, metres)
 uniform vec2 uTexel;        // 1 / depth size
+uniform float uScale;       // depth scale that makes the two panos agree (depthAgree.ts)
 varying vec3 vWorld;
 varying float vEdge;
 
@@ -32,32 +41,57 @@ void main() {
     max(abs(log(depthAt(uv + vec2(o.x, 0.0))) - ld), abs(log(depthAt(uv - vec2(o.x, 0.0))) - ld)),
     max(abs(log(depthAt(uv + vec2(0.0, o.y))) - ld), abs(log(depthAt(uv - vec2(0.0, o.y))) - ld))
   );
+  if (d < 600.0) d *= uScale;  // sky stays put
   vWorld = uPos + dir * d;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }
 `;
 
+/** GLSL 3 (two outputs): colour + weight, and (distance from camera, angle weight). */
 export const depthMeshFragmentShader = /* glsl */ `
 ${equirectGlsl}
 ${equirectSampleGlsl}
+${lookGlsl}
 uniform sampler2D uPano;
+uniform sampler2D uLook;
+uniform float uHasLook;
+uniform float uLookK;
 uniform mat3 uRot;
 uniform vec3 uPos;
+uniform vec3 uCamPos;  // camera position (viewer world)
+uniform float uHasGeo;
 uniform vec2 uEdge;  // log-depth jump where the weight starts / finishes dropping
 uniform vec3 uGain;  // colour grade, linear light (viewer/colourMatch.ts)
 uniform vec3 uOff;
-varying vec3 vWorld;
-varying float vEdge;
+in vec3 vWorld;
+in float vEdge;
+layout(location = 0) out highp vec4 outColour;
+layout(location = 1) out highp vec4 outGeo;
+
+// Angle (radians) at which a pano's weight has halved.
+const float ANGLE_HALF = 0.12;
 
 void main() {
   // Direction from the pano centre to this surface point: exact view ray when the camera
   // sits at the centre, whatever the triangle's shape.
-  vec3 dir = normalize(vWorld - uPos);
-  vec4 c = sampleEquirect(uPano, equirectUv(uRot, dir));
-  c.rgb = max(c.rgb * uGain + uOff, 0.0);
+  vec3 rel = vWorld - uPos;
+  vec3 dir = normalize(rel);
+  vec2 uv = equirectUv(uRot, dir);
+  vec3 view = normalize(vWorld - uCamPos);
+  vec3 n = cross(dFdx(vWorld), dFdy(vWorld));
+  n = length(n) > 1e-12 ? normalize(n) : -view;
+  if (dot(n, view) > 0.0) n = -n;
+  vec3 c = panoColour(uPano, uLook, uHasLook, uLookK, uv);
+  c = weatherFx(c, uPano, uLook, uHasLook, uLookK, uRot, dir, rel, uPos,
+                length(vWorld - uCamPos), view, n, uHasGeo);
+  c = max(c * uGain + uOff, 0.0);
   float valid = 1.0 - smoothstep(uEdge.x, uEdge.y, vEdge);
+  valid *= 1.0 - 0.95 * nadirWeight(uv);  // the rig: let the other pano show the ground
+  float angle = acos(clamp(dot(view, dir), -1.0, 1.0));
+  float angleW = 1.0 / (1.0 + (angle / ANGLE_HALF) * (angle / ANGLE_HALF));
   // Alpha = blend weight; never 0, so covered pixels stay distinguishable from empty ones.
-  gl_FragColor = vec4(c.rgb, 0.002 + 0.998 * valid);
+  outColour = vec4(c, 0.002 + 0.998 * valid);
+  outGeo = vec4(length(vWorld - uCamPos), 0.05 + 0.95 * angleW, 0.0, 1.0);
 }
 `;
 
@@ -73,7 +107,10 @@ void main() {
 export const compositeFragmentShader = /* glsl */ `
 uniform sampler2D uA;
 uniform sampler2D uB;
+uniform sampler2D uGeoA;
+uniform sampler2D uGeoB;
 uniform float uMix;
+uniform float uSoftZ;  // 1 = soft depth test + angle weights, 0 = the plain blend
 varying vec2 vUv;
 
 void main() {
@@ -81,6 +118,17 @@ void main() {
   vec4 b = texture2D(uB, vUv);
   float wa = (1.0 - uMix) * a.a;
   float wb = uMix * b.a;
+  if (uSoftZ > 0.5) {
+    vec2 ga = texture2D(uGeoA, vUv).xy;
+    vec2 gb = texture2D(uGeoB, vUv).xy;
+    wa *= ga.y;
+    wb *= gb.y;
+    // A surface well behind the other pano's solid (non-edge) surface is hidden by it.
+    float hideB = smoothstep(1.06, 1.25, gb.x / max(ga.x, 1e-3)) * smoothstep(0.3, 0.8, a.a);
+    float hideA = smoothstep(1.06, 1.25, ga.x / max(gb.x, 1e-3)) * smoothstep(0.3, 0.8, b.a);
+    wa *= 1.0 - 0.97 * hideA;
+    wb *= 1.0 - 0.97 * hideB;
+  }
   float s = wa + wb;
   vec3 c = s > 1e-6 ? (wa * a.rgb + wb * b.rgb) / s : (a.a >= b.a ? a.rgb : b.rgb);
   gl_FragColor = vec4(c, 1.0);

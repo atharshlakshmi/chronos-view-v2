@@ -17,6 +17,13 @@ export const LOOK_PRESETS: readonly { id: string; label: string }[] = [
   { id: 'cyberpunk', label: 'Cyberpunk night' },
 ];
 
+/** Weather presets change regions (same rule as stylize.default_scope). */
+const WEATHER_PRESETS = new Set(['snow', 'rainy-night', 'autumn']);
+
+export function lookScope(v: Pick<Vibe, 'preset' | 'prompt'>): 'regions' | null {
+  return v.preset && WEATHER_PRESETS.has(v.preset) && !v.prompt.trim() ? 'regions' : null;
+}
+
 export type LightMode = 'photo' | 'capture' | 'custom';
 
 /** What the user picked; turned into per-pano LookParams (the sun depends on the pano). */
@@ -73,6 +80,7 @@ export function lookParams(v: Vibe, worldSun: SunPosition | null, rotation: Mat3
     sun: worldSun ? sunInImage(worldSun, rotation) : null,
     steps: 25,
     size: v.size,
+    scope: lookScope(v),
   };
 }
 
@@ -85,6 +93,7 @@ export function sameParams(a: LookParams, b: LookParams): boolean {
     (a.strength ?? null) === (b.strength ?? null) &&
     a.steps === b.steps &&
     a.size === b.size &&
+    (a.scope ?? null) === (b.scope ?? null) &&
     (a.sun === null || b.sun === null
       ? a.sun === b.sun
       : a.sun.azimuth === b.sun.azimuth && a.sun.elevation === b.sun.elevation)
@@ -93,4 +102,19 @@ export function sameParams(a: LookParams, b: LookParams): boolean {
 
 export function findLook(looks: readonly LookInfo[], params: LookParams): LookInfo | null {
   return looks.find((l) => sameParams(l.params, params)) ?? null;
+}
+
+/**
+ * Like findLook, but a weather look made before scopes existed (a full repaint) stands in
+ * when the weather version hasn't been made yet; `legacy` says so.
+ */
+export function findLookOrLegacy(
+  looks: readonly LookInfo[],
+  params: LookParams,
+): { info: LookInfo; legacy: boolean } | null {
+  const hit = findLook(looks, params);
+  if (hit) return { info: hit, legacy: false };
+  if (!params.scope) return null;
+  const old = findLook(looks, { ...params, scope: null });
+  return old ? { info: old, legacy: true } : null;
 }

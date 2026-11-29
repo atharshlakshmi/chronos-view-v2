@@ -19,7 +19,8 @@ import { CapturePanel } from './ui/capturePanel';
 import { MiniMap } from './ui/miniMap';
 import { showSetupBanner } from './ui/setupBanner';
 import { toast } from './ui/toasts';
-import { Toolbar } from './ui/toolbar';
+import { Toolbar, type WalkFeel } from './ui/toolbar';
+import { isWalkSpeed } from './transitions/walkMotion';
 import { crossfadeTransition } from './transitions/crossfade';
 import { walkOption, WALK_OPTIONS } from './transitions/registry';
 import { yearSwitchTransition } from './transitions/yearSwitch';
@@ -55,6 +56,22 @@ interface HashState {
 const HEALTH_POLL_MS = 15_000;
 const WALK_PREF_KEY = 'chronos.walk';
 const MATCH_PREF_KEY = 'chronos.matchColours';
+const FEEL_PREF_KEY = 'chronos.walkFeel';
+const DEFAULT_FEEL: WalkFeel = { speed: 'walk', body: true, blur: true, hideRig: true };
+
+function readFeel(): WalkFeel {
+  try {
+    const raw = JSON.parse(readPref(FEEL_PREF_KEY) ?? '{}') as Partial<WalkFeel>;
+    return {
+      speed: isWalkSpeed(raw.speed) ? raw.speed : DEFAULT_FEEL.speed,
+      body: typeof raw.body === 'boolean' ? raw.body : DEFAULT_FEEL.body,
+      blur: typeof raw.blur === 'boolean' ? raw.blur : DEFAULT_FEEL.blur,
+      hideRig: typeof raw.hideRig === 'boolean' ? raw.hideRig : DEFAULT_FEEL.hideRig,
+    };
+  } catch {
+    return DEFAULT_FEEL;
+  }
+}
 /** Neighbours further apart than this are a teleport (crossfade), not a walk. */
 const MAX_WALK_M = 35;
 /** Pause on a pano before fetching its full-resolution image. */
@@ -182,6 +199,11 @@ export async function startApp(): Promise<void> {
         viewer.matchColours = on;
         writePref(MATCH_PREF_KEY, on ? '1' : '0');
       },
+      onWalkFeel: (f) => {
+        feel = { ...feel, ...f };
+        writePref(FEEL_PREF_KEY, JSON.stringify(feel));
+        applyFeel();
+      },
       onLooks: (open) => looksPanel.setOpen(open),
       onTour: (open) => tourPanel.setOpen(open),
       onMenuOpen: () => {
@@ -194,6 +216,15 @@ export async function startApp(): Promise<void> {
   toolbar.setWalk(walkChoice.id);
   viewer.matchColours = readPref(MATCH_PREF_KEY) !== '0';
   toolbar.setMatchColours(viewer.matchColours);
+  let feel = readFeel();
+  function applyFeel(): void {
+    viewer.walkSpeed = feel.speed;
+    viewer.bodyMotion = feel.body;
+    viewer.motionBlur = feel.blur;
+    viewer.setHideRig(feel.hideRig);
+    toolbar.setWalkFeel(feel);
+  }
+  applyFeel();
   let debugDepthOn = false;
   function setDepthView(on: boolean): void {
     debugDepthOn = on;
@@ -360,6 +391,7 @@ export async function startApp(): Promise<void> {
       tour.vibeChanged();
     },
     onShowLook: (on) => looks.setShowLook(on),
+    onBlend: (b) => looks.setBlend(b),
     onGenerate: () => void looks.generate(),
     onCancel: () => looks.cancel(),
   });
@@ -376,12 +408,11 @@ export async function startApp(): Promise<void> {
       rotation: (meta) =>
         correctedPanoRotation(meta.heading, meta.pose?.rotation, timeTravel.yawOffsetFor(meta)),
       captureSun: (meta) => weather.sunFor(meta),
-      display: (panoId, bitmap) => viewer.updateTexture(panoId, bitmap),
-      original: (meta) =>
-        sources[meta.source].getEquirect(meta.panoId, {
-          size: 'full',
-          maxWidth: viewer.maxTextureWidth,
-        }),
+      display: (panoId, bitmap, reveal) => viewer.setLook(panoId, bitmap, { reveal }),
+      onBlend: (b, fx) => {
+        viewer.setLookStyle({ amount: b.amount, detail: b.detail });
+        viewer.setEffects(fx);
+      },
       current: () => store.get().current,
       activity,
       onError: (err) => handleError(err),
@@ -389,6 +420,8 @@ export async function startApp(): Promise<void> {
     looksPanel,
   );
   looks.render();
+  viewer.setLookStyle({ amount: looks.blend.amount, detail: looks.blend.detail });
+  viewer.setEffects(looks.effects);
 
   // ---------- tours (Stage 6): place search, routes, a look for every stop ----------
   const places = new PlaceSearch();
@@ -574,11 +607,8 @@ export async function startApp(): Promise<void> {
         look?.bitmap.close();
         return photo.close();
       }
-      let preview = photo;
-      if (look) {
-        photo.close();
-        preview = look.bitmap;
-      }
+      // The look is drawn over the photo (detail, strength and effects need both).
+      const preview = photo;
       // Colours are only matched photo→photo or look→look; a style change is meant to show.
       const sameKind = !!prev && looks.isShowingLook(prev.panoId) === !!look;
       looks.noteShown(panoId, look?.key ?? null);
@@ -589,7 +619,7 @@ export async function startApp(): Promise<void> {
       const pose = { ...meta, yawOffsetDeg: timeTravel.yawOffsetFor(meta) };
       let arrived: Promise<void>;
       if (!prev) {
-        viewer.showPano(panoId, preview, pose, depth.get(panoId));
+        viewer.showPano(panoId, preview, pose, depth.get(panoId), look?.bitmap);
         map.setPosition(meta);
         arrived = Promise.resolve();
       } else {
@@ -605,6 +635,7 @@ export async function startApp(): Promise<void> {
               : walkChoice.transition,
           offset: walking ? [e.x, 0, -e.y] : [0, 0, 0],
           depth: depth.get(panoId),
+          look: look?.bitmap,
           matchColour: walking && opts.kind === 'walk' && sameKind,
           onProgress: walking ? (f) => map.setMarker(lerpLatLng(prev, meta, f)) : undefined,
         });
@@ -669,9 +700,10 @@ export async function startApp(): Promise<void> {
       updateExport();
       writeHash();
 
-      if (source.hasPreview && !look) {
+      if (source.hasPreview) {
         // Sharpen only once we stand still: uploading an 8K texture mid-step would stutter,
         // and while walking continuously the next step aborts this before it downloads.
+        // With a look it sharpens too: the look takes its fine detail from the photo.
         await arrived;
         await sleep(FULL_RES_DELAY_MS, signal);
         const full = await activity.track(
@@ -679,8 +711,7 @@ export async function startApp(): Promise<void> {
           'Loading full resolution',
           source.getEquirect(panoId, { size: 'full', signal, maxWidth: viewer.maxTextureWidth }),
         );
-        // A look may have been put on screen meanwhile: keep it.
-        if (signal.aborted || looks.isShowingLook(panoId)) return full.close();
+        if (signal.aborted) return full.close();
         viewer.updateTexture(panoId, full);
       }
     } catch (err) {

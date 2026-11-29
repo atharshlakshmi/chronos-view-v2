@@ -3,7 +3,14 @@ import type { BackendClient, LookInfo, LookParams } from '../backend/client';
 import type { PanoMetadata } from '../core/types';
 import { panoRotation } from '../viewer/viewMath';
 import { LooksController, type LooksView } from './LooksController';
-import { DEFAULT_VIBE, findLook, lookParams, sameParams, sunInImage } from './params';
+import {
+  DEFAULT_VIBE,
+  findLook,
+  findLookOrLegacy,
+  lookParams,
+  sameParams,
+  sunInImage,
+} from './params';
 
 describe('sunInImage', () => {
   it('puts the sun where the equirect shows that compass direction', () => {
@@ -87,7 +94,6 @@ function setup(stored: LookInfo[] = []) {
       rotation: () => panoRotation(0),
       captureSun: () => ({ bearing: 180, altitude: 40 }),
       display,
-      original: async () => ({ close: vi.fn() }) as unknown as ImageBitmap,
       current: () => META,
       fetchImpl,
       store: null,
@@ -123,9 +129,47 @@ describe('LooksController', () => {
     expect(withLook.looks.isShowingLook('p1')).toBe(true);
     withLook.looks.setShowLook(false);
     await vi.waitFor(() => expect(withLook.display).toHaveBeenCalledTimes(2));
+    // Before/after fades the look out over the photo (the photo is never replaced).
+    expect(withLook.display.mock.calls[0]![2]).toBe(true);
+    expect(withLook.display.mock.calls[1]![1]).toBeNull();
     expect(withLook.looks.isShowingLook('p1')).toBe(false);
     expect(display).not.toHaveBeenCalled();
     expect(requestLook).not.toHaveBeenCalled();
     expect(looks.active).toBe(false);
+  });
+});
+
+describe('look scope', () => {
+  it('weather presets ask for regions, styles and prompts for the whole picture', () => {
+    const rot = panoRotation(0);
+    expect(lookParams({ ...DEFAULT_VIBE, preset: 'snow' }, null, rot).scope).toBe('regions');
+    expect(lookParams({ ...DEFAULT_VIBE, preset: 'watercolour' }, null, rot).scope).toBeNull();
+    expect(lookParams({ ...DEFAULT_VIBE, preset: 'snow', prompt: 'x' }, null, rot).scope).toBeNull();
+  });
+
+  it('a look made before scopes existed is not taken for a weather look', () => {
+    const rot = panoRotation(0);
+    const now = lookParams({ ...DEFAULT_VIBE, preset: 'snow' }, null, rot);
+    const old = { ...now };
+    delete old.scope;
+    expect(sameParams(now, old)).toBe(false);
+    const style = lookParams({ ...DEFAULT_VIBE, preset: 'watercolour' }, null, rot);
+    const oldStyle = { ...style };
+    delete oldStyle.scope;
+    expect(sameParams(style, oldStyle)).toBe(true);
+  });
+});
+
+describe('older weather looks', () => {
+  it('stand in until the weather version is made', () => {
+    const rot = panoRotation(0);
+    const params = lookParams({ ...DEFAULT_VIBE, preset: 'snow' }, null, rot);
+    const oldParams = { ...params, scope: null };
+    const old = { key: 'old', params: oldParams } as unknown as LookInfo;
+    const fresh = { key: 'new', params } as unknown as LookInfo;
+    expect(findLookOrLegacy([old], params)).toEqual({ info: old, legacy: true });
+    expect(findLookOrLegacy([old, fresh], params)).toEqual({ info: fresh, legacy: false });
+    const style = lookParams({ ...DEFAULT_VIBE, preset: 'watercolour' }, null, rot);
+    expect(findLookOrLegacy([old], style)).toBeNull();
   });
 });

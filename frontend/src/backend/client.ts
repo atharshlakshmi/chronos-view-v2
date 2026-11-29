@@ -47,6 +47,8 @@ export interface LookParams {
   sun: LookSun | null;
   steps: number;
   size: 'preview' | 'standard';
+  /** "regions": a weather look that changes ground, roofs and sky more than facades. */
+  scope?: 'regions' | null;
 }
 
 export interface LookInfo {

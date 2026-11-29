@@ -1,9 +1,10 @@
-import type { LooksView } from '../looks/LooksController';
+import type { LookBlend, LooksView } from '../looks/LooksController';
 import { LOOK_PRESETS, type LightMode, type Vibe } from '../looks/params';
 
 export interface LooksPanelHandlers {
   onVibe: (v: Partial<Vibe>, generate?: boolean) => void;
   onShowLook: (on: boolean) => void;
+  onBlend: (b: Partial<LookBlend>) => void;
   onGenerate: () => void;
   onCancel: () => void;
 }
@@ -23,6 +24,9 @@ export class LooksPanel implements LooksView {
   private readonly altitude: HTMLInputElement;
   private readonly sunText: HTMLElement;
   private readonly size: HTMLSelectElement;
+  private readonly amount: HTMLInputElement;
+  private readonly detail: HTMLInputElement;
+  private readonly effects: HTMLInputElement;
   private readonly status: HTMLElement;
   private readonly bar: HTMLElement;
   private readonly action: HTMLButtonElement;
@@ -62,6 +66,15 @@ export class LooksPanel implements LooksView {
           <input type="range" class="looks__altitude" min="5" max="70" step="5" />
         </label>
       </div>
+      <label class="field field--stack" title="How strongly the look shows over the photo"><span>Strength <b class="looks__amount-val"></b></span>
+        <input type="range" class="looks__amount" min="0" max="100" step="5" />
+      </label>
+      <label class="field field--stack" title="Keep the photo's own windows, signs and textures under the look's colours and light"><span>Photo detail <b class="looks__detail-val"></b></span>
+        <input type="range" class="looks__detail" min="0" max="100" step="5" />
+      </label>
+      <label class="check" title="Fog by real distance, wet ground with reflections, falling snow or rain (from depth)">
+        <input type="checkbox" class="looks__effects" /> Weather effects
+      </label>
       <label class="field"><span>Quality</span>
         <select class="looks__size">
           <option value="standard">Standard · ~1 min</option>
@@ -82,6 +95,21 @@ export class LooksPanel implements LooksView {
     this.altitude = this.el.querySelector('.looks__altitude')!;
     this.sunText = this.el.querySelector('.looks__sun')!;
     this.size = this.el.querySelector('.looks__size')!;
+    this.amount = this.el.querySelector('.looks__amount')!;
+    this.detail = this.el.querySelector('.looks__detail')!;
+    this.effects = this.el.querySelector('.looks__effects')!;
+    const pct = (el: HTMLInputElement, cls: string): void => {
+      this.el.querySelector(cls)!.textContent = `${el.value}%`;
+    };
+    this.amount.addEventListener('input', () => {
+      pct(this.amount, '.looks__amount-val');
+      h.onBlend({ amount: Number(this.amount.value) / 100 });
+    });
+    this.detail.addEventListener('input', () => {
+      pct(this.detail, '.looks__detail-val');
+      h.onBlend({ detail: Number(this.detail.value) / 100 });
+    });
+    this.effects.addEventListener('change', () => h.onBlend({ effects: this.effects.checked }));
     this.status = this.el.querySelector('.looks__status')!;
     this.bar = this.el.querySelector('.looks__bar i')!;
     this.action = this.el.querySelector('.looks__action')!;
@@ -144,7 +172,16 @@ export class LooksPanel implements LooksView {
 
   render(state: Parameters<LooksView['render']>[0]): void {
     this.last = state;
-    const { vibe, status, online, showLook } = state;
+    const { vibe, status, online, showLook, blend } = state;
+    if (document.activeElement !== this.amount) {
+      this.amount.value = String(Math.round(blend.amount * 100));
+    }
+    if (document.activeElement !== this.detail) {
+      this.detail.value = String(Math.round(blend.detail * 100));
+    }
+    this.el.querySelector('.looks__amount-val')!.textContent = `${this.amount.value}%`;
+    this.el.querySelector('.looks__detail-val')!.textContent = `${this.detail.value}%`;
+    this.effects.checked = blend.effects;
     for (const b of this.chips.querySelectorAll<HTMLButtonElement>('.chip')) {
       const on = (b.dataset.preset || null) === vibe.preset && (!!vibe.preset || !vibe.prompt);
       b.classList.toggle('is-on', on);
@@ -177,6 +214,10 @@ export class LooksPanel implements LooksView {
           status.showing || !showLook
             ? `${status.label}: ready here.`
             : `${status.label}: loading…`;
+        if (status.legacy) {
+          text = `${status.label}: showing an older version that repaints everything.`;
+          if (status.canGenerate) action = 'Make the weather version';
+        }
         break;
       case 'missing':
         text = status.canGenerate

@@ -1,5 +1,6 @@
 import type { SourceName } from '../core/types';
 import type { WalkOption } from '../transitions/registry';
+import type { WalkSpeed } from '../transitions/walkMotion';
 import { icons } from './icons';
 
 export interface ToolbarHandlers {
@@ -8,10 +9,19 @@ export interface ToolbarHandlers {
   onWalkChange: (id: string) => void;
   onDepthView: (on: boolean) => void;
   onMatchColours: (on: boolean) => void;
+  onWalkFeel: (f: Partial<WalkFeel>) => void;
   onLooks: (open: boolean) => void;
   onTour: (open: boolean) => void;
   /** The settings menu opened (other cards in the column close). */
   onMenuOpen?: () => void;
+}
+
+/** How walking feels (⚙ menu). */
+export interface WalkFeel {
+  speed: WalkSpeed;
+  body: boolean;
+  blur: boolean;
+  hideRig: boolean;
 }
 
 /**
@@ -27,6 +37,10 @@ export class Toolbar {
   private readonly walk: HTMLSelectElement;
   private readonly depthBox: HTMLInputElement;
   private readonly matchBox: HTMLInputElement;
+  private readonly speed: HTMLSelectElement;
+  private readonly bodyBox: HTMLInputElement;
+  private readonly blurBox: HTMLInputElement;
+  private readonly rigBox: HTMLInputElement;
   private readonly menuBtn: HTMLButtonElement;
   private readonly menu: HTMLElement;
   private readonly looksBtn: HTMLButtonElement;
@@ -53,6 +67,22 @@ export class Toolbar {
           <label class="field"><span>Walking</span>
             <select class="toolbar__walk"></select>
           </label>
+          <label class="field" title="Cruising speed while ↑ is held. Shift + ↑ glides"><span>Speed</span>
+            <select class="toolbar__speed">
+              <option value="walk">Walk · 1.6 m/s</option>
+              <option value="brisk">Brisk · 3 m/s</option>
+              <option value="glide">Glide · 6.5 m/s</option>
+            </select>
+          </label>
+          <label class="check" title="Head bob, sway and turning with the street while walking">
+            <input type="checkbox" class="toolbar__body" /> Body motion
+          </label>
+          <label class="check" title="Blur along the motion while walking">
+            <input type="checkbox" class="toolbar__blur" /> Motion blur
+          </label>
+          <label class="check" title="Blur the car or cyclist under the camera, and let the next panorama show the ground there mid-step">
+            <input type="checkbox" class="toolbar__rig" /> Hide camera rig
+          </label>
           <label class="check" title="When a step crosses to another capture, start in the light on screen and ease into its own over two seconds">
             <input type="checkbox" class="toolbar__match" checked /> Smooth light between captures
           </label>
@@ -66,6 +96,7 @@ export class Toolbar {
           <p class="menu__hint"></p>
           <div class="menu__keys">
             <span><kbd>↑</kbd><kbd>↓</kbd> walk</span>
+            <span><kbd>⇧</kbd><kbd>↑</kbd> glide</span>
             <span><kbd>←</kbd><kbd>→</kbd> turn</span>
             <span><kbd>[</kbd><kbd>]</kbd> years</span>
             <span><kbd>M</kbd> map</span>
@@ -88,6 +119,16 @@ export class Toolbar {
     this.depthBox.addEventListener('change', () => handlers.onDepthView(this.depthBox.checked));
     this.matchBox = el.querySelector('.toolbar__match')!;
     this.matchBox.addEventListener('change', () => handlers.onMatchColours(this.matchBox.checked));
+    this.speed = el.querySelector('.toolbar__speed')!;
+    this.speed.addEventListener('change', () =>
+      handlers.onWalkFeel({ speed: this.speed.value as WalkSpeed }),
+    );
+    this.bodyBox = el.querySelector('.toolbar__body')!;
+    this.bodyBox.addEventListener('change', () => handlers.onWalkFeel({ body: this.bodyBox.checked }));
+    this.blurBox = el.querySelector('.toolbar__blur')!;
+    this.blurBox.addEventListener('change', () => handlers.onWalkFeel({ blur: this.blurBox.checked }));
+    this.rigBox = el.querySelector('.toolbar__rig')!;
+    this.rigBox.addEventListener('change', () => handlers.onWalkFeel({ hideRig: this.rigBox.checked }));
     this.looksBtn = el.querySelector('.toolbar__looks')!;
     this.looksBtn.addEventListener('click', () => {
       const open = this.looksBtn.getAttribute('aria-expanded') !== 'true';
@@ -136,6 +177,13 @@ export class Toolbar {
 
   setMatchColours(on: boolean): void {
     this.matchBox.checked = on;
+  }
+
+  setWalkFeel(f: WalkFeel): void {
+    this.speed.value = f.speed;
+    this.bodyBox.checked = f.body;
+    this.blurBox.checked = f.blur;
+    this.rigBox.checked = f.hideRig;
   }
 
   setLooksOpen(open: boolean): void {

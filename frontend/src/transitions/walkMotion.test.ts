@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceWalk, WALK_MOTION, type WalkState } from './walkMotion';
+import { advanceWalk, WALK_MOTION, WALK_SPEEDS, type WalkState } from './walkMotion';
 
 const DT = 1 / 60;
 
@@ -52,5 +52,26 @@ describe('advanceWalk', () => {
     }
     expect(st.v).toBeLessThan(1.5);
     expect(maxDv).toBeLessThanOrEqual(WALK_MOTION.brake * DT + 1e-9);
+  });
+
+  it('walking pace cruises at about 1.6 m/s and still lands on the pano', () => {
+    const p = WALK_SPEEDS.walk;
+    let st: WalkState = { s: 0, v: 0 };
+    let frames = 0;
+    while (st.s < 20 - 1e-3 && frames < 4000) {
+      st = advanceWalk(st, 20, DT, true, p);
+      frames++;
+    }
+    expect(st.v).toBeCloseTo(p.cruise, 6);
+    let tap: WalkState = { s: 0, v: 0 };
+    frames = 0;
+    while (tap.s < 5 - 1e-3 && frames < 4000) {
+      tap = advanceWalk(tap, 5, DT, false, p);
+      frames++;
+    }
+    expect(tap.v).toBeLessThanOrEqual(p.minSpeed + 1e-9);
+    // A 5 m tap at a walking pace takes a few seconds, like walking it.
+    expect(frames * DT).toBeGreaterThan(3);
+    expect(frames * DT).toBeLessThan(6);
   });
 });

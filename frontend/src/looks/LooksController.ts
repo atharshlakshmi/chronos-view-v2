@@ -4,22 +4,51 @@ import { Lru } from '../core/lru';
 import type { PanoMetadata } from '../core/types';
 import type { SunPosition } from '../weather/sun';
 import type { Mat3 } from '../viewer/viewMath';
-import { DEFAULT_VIBE, findLook, hasLook, lookParams, vibeLabel, type Vibe } from './params';
+import { effectsFor, NO_EFFECTS, type LookEffects } from './effects';
+import {
+  DEFAULT_VIBE,
+  findLook,
+  findLookOrLegacy,
+  hasLook,
+  lookParams,
+  vibeLabel,
+  type Vibe,
+} from './params';
 
 /** Served read-only by the Vite dev plugin: stored looks work with the backend offline. */
 const LOCAL_ROUTE = '/__chronos/panos';
 /** A pano's list of looks is re-read after this long (a tour may be adding to it). */
 const LIST_TTL_MS = 4000;
 const PREF_KEY = 'chronos.vibe';
+const BLEND_KEY = 'chronos.lookBlend';
+
+/** How a look is shown over the photo (viewer only; not part of the look's params). */
+export interface LookBlend {
+  /** 0 = photo, 1 = the look. */
+  amount: number;
+  /** 0 = the look as generated, 1 = the photo's fine detail on the look's tones. */
+  detail: number;
+  /** Fog, wet ground and falling snow or rain. */
+  effects: boolean;
+}
+
+export const DEFAULT_BLEND: LookBlend = { amount: 1, detail: 0.55, effects: true };
 
 export type LookStatus =
   | { kind: 'none' }
-  | { kind: 'ready'; label: string; showing: boolean }
+  /** legacy: an older full-repaint look stands in for the weather version. */
+  | { kind: 'ready'; label: string; showing: boolean; legacy?: boolean; canGenerate?: boolean }
   | { kind: 'missing'; label: string; canGenerate: boolean; reason?: string }
   | { kind: 'working'; label: string; progress: number; message: string };
 
 export interface LooksView {
-  render(state: { vibe: Vibe; status: LookStatus; online: boolean; showLook: boolean }): void;
+  render(state: {
+    vibe: Vibe;
+    status: LookStatus;
+    online: boolean;
+    showLook: boolean;
+    blend: LookBlend;
+  }): void;
 }
 
 export interface LooksDeps {
@@ -30,10 +59,13 @@ export interface LooksDeps {
   preferStored: (meta: PanoMetadata) => boolean;
   rotation: (meta: PanoMetadata) => Mat3;
   captureSun: (meta: PanoMetadata) => SunPosition;
-  /** Put an image on screen for a pano that is showing (viewer.updateTexture). */
-  display: (panoId: string, bitmap: ImageBitmap) => void;
-  /** The original full image, for "before". */
-  original: (meta: PanoMetadata) => Promise<ImageBitmap>;
+  /**
+   * Show a look over a pano that is on screen, or null to fade back to the photo
+   * (viewer.setLook). `reveal`: grow it in (a new or newly chosen look).
+   */
+  display: (panoId: string, bitmap: ImageBitmap | null, reveal: boolean) => void;
+  /** The blend settings changed (viewer.setLookStyle / setEffects). */
+  onBlend?: (blend: LookBlend, effects: LookEffects) => void;
   current: () => PanoMetadata | null;
   activity?: {
     set(id: string, label: string, progress?: number, cancel?: () => void): void;
@@ -69,6 +101,7 @@ interface Listing {
 export class LooksController {
   vibe: Vibe;
   showLook = true;
+  blend: LookBlend;
   private online = false;
   private readonly lists = new Map<string, Listing>();
   private readonly blobs = new Lru<string, Blob>(24);
@@ -85,7 +118,20 @@ export class LooksController {
     private readonly view: LooksView,
   ) {
     this.fetchImpl = d.fetchImpl ?? ((...a) => fetch(...a));
-    this.vibe = { ...DEFAULT_VIBE, ...this.readPref() };
+    this.vibe = { ...DEFAULT_VIBE, ...this.readPref(PREF_KEY) };
+    this.blend = { ...DEFAULT_BLEND, ...this.readPref(BLEND_KEY) };
+  }
+
+  /** The current vibe's depth effects (none for the photo or with effects off). */
+  get effects(): LookEffects {
+    return this.active && this.blend.effects ? effectsFor(this.vibe) : NO_EFFECTS;
+  }
+
+  setBlend(b: Partial<LookBlend>): void {
+    this.blend = { ...this.blend, ...b };
+    this.writePref(BLEND_KEY, this.blend);
+    this.d.onBlend?.(this.blend, this.effects);
+    this.render();
   }
 
   get active(): boolean {
@@ -98,7 +144,7 @@ export class LooksController {
 
   /** Something changed outside (e.g. a tour finished a stop): re-show the current pano. */
   update(): void {
-    void this.refresh(false);
+    void this.refresh(false, true);
   }
 
   setOnline(online: boolean): void {
@@ -124,13 +170,13 @@ export class LooksController {
     if (fromTour) return fromTour;
     const params = this.paramsFor(meta);
     const listing = await this.listing(meta.panoId, signal);
-    let hit = listing ? findLook(listing.looks, params) : null;
-    if (!hit && listing && Date.now() - listing.at > LIST_TTL_MS) {
+    let hit = listing ? findLookOrLegacy(listing.looks, params) : null;
+    if ((!hit || hit.legacy) && listing && Date.now() - listing.at > LIST_TTL_MS) {
       this.lists.delete(meta.panoId);
       const fresh = await this.listing(meta.panoId, signal);
-      hit = fresh ? findLook(fresh.looks, params) : null;
+      hit = (fresh ? findLookOrLegacy(fresh.looks, params) : null) ?? hit;
     }
-    return hit;
+    return hit?.info ?? null;
   }
 
   /** The current vibe's look as a bitmap, if stored (walking shows it instead of the photo). */
@@ -165,47 +211,50 @@ export class LooksController {
     if (!this.active) return;
     const info = await this.lookFor(meta).catch(() => null);
     if (this.d.current()?.panoId !== meta.panoId) return;
-    if (info && this.showLook && this.shown?.key !== info.key) await this.showOn(meta, info);
+    if (info && this.showLook && this.shown?.key !== info.key) await this.showOn(meta, info, true);
     this.render();
   }
 
   setVibe(v: Partial<Vibe>, generate = true): void {
     this.vibe = { ...this.vibe, ...v };
-    this.writePref();
+    this.writePref(PREF_KEY, this.vibe);
     this.showLook = true;
-    void this.refresh(generate);
+    this.d.onBlend?.(this.blend, this.effects);
+    void this.refresh(generate, true);
   }
 
   setShowLook(on: boolean): void {
     this.showLook = on;
-    void this.refresh(false);
+    void this.refresh(false, false);
   }
 
-  /** Re-show the current pano for the current vibe; optionally start a missing look. */
-  private async refresh(generate: boolean): Promise<void> {
+  /**
+   * Re-show the current pano for the current vibe; optionally start a missing look.
+   * `reveal`: a look that appears grows in (a new choice), else it fades (Photo/Look).
+   */
+  private async refresh(generate: boolean, reveal: boolean): Promise<void> {
     this.render();
     const meta = this.d.current();
     if (!meta) return;
     const info = this.active ? await this.lookFor(meta).catch(() => null) : null;
     if (this.d.current()?.panoId !== meta.panoId) return;
-    if (info && this.showLook) await this.showOn(meta, info);
-    else await this.showOriginal(meta);
+    if (info && this.showLook) await this.showOn(meta, info, reveal);
+    else this.showOriginal(meta);
     if (!info && generate && this.active && this.online) void this.generate();
     this.render();
   }
 
-  private async showOn(meta: PanoMetadata, info: LookInfo): Promise<void> {
+  private async showOn(meta: PanoMetadata, info: LookInfo, reveal: boolean): Promise<void> {
+    if (this.shown?.panoId === meta.panoId && this.shown.key === info.key) return;
     const blob = await this.blob(info).catch(() => null);
     if (!blob || this.d.current()?.panoId !== meta.panoId) return;
-    this.d.display(meta.panoId, await createImageBitmap(blob));
+    this.d.display(meta.panoId, await createImageBitmap(blob), reveal);
     this.shown = { panoId: meta.panoId, key: info.key };
   }
 
-  private async showOriginal(meta: PanoMetadata): Promise<void> {
+  private showOriginal(meta: PanoMetadata): void {
     if (!this.isShowingLook(meta.panoId)) return;
-    const bmp = await this.d.original(meta);
-    if (this.d.current()?.panoId !== meta.panoId) return bmp.close();
-    this.d.display(meta.panoId, bmp);
+    this.d.display(meta.panoId, null, false);
     this.shown = { panoId: meta.panoId, key: null };
   }
 
@@ -260,7 +309,7 @@ export class LooksController {
       this.remember(meta.panoId, info);
       const cur = this.d.current();
       if (cur?.panoId === meta.panoId && this.showLook && findLook([info], this.paramsFor(cur)))
-        await this.showOn(cur, info);
+        await this.showOn(cur, info, true);
     } catch (err) {
       if (!isAbortError(err)) this.d.onError?.(err);
     } finally {
@@ -389,8 +438,15 @@ export class LooksController {
       }
     }
     const listing = this.lists.get(meta.panoId);
-    if (this.resolver?.(meta) || (listing && findLook(listing.looks, params))) {
-      return { kind: 'ready', label, showing: this.isShowingLook(meta.panoId) };
+    const found = listing ? findLookOrLegacy(listing.looks, params) : null;
+    if (this.resolver?.(meta) || found) {
+      return {
+        kind: 'ready',
+        label,
+        showing: this.isShowingLook(meta.panoId),
+        legacy: !this.resolver?.(meta) && !!found?.legacy,
+        canGenerate: this.online,
+      };
     }
     return {
       kind: 'missing',
@@ -406,23 +462,24 @@ export class LooksController {
       status: this.status(),
       online: this.online,
       showLook: this.showLook,
+      blend: this.blend,
     });
   }
 
-  private readPref(): Partial<Vibe> {
+  private readPref<T>(key: string): Partial<T> {
     try {
-      const raw = (this.d.store === undefined ? localStorage : this.d.store)?.getItem(PREF_KEY);
-      return raw ? (JSON.parse(raw) as Partial<Vibe>) : {};
+      const raw = (this.d.store === undefined ? localStorage : this.d.store)?.getItem(key);
+      return raw ? (JSON.parse(raw) as Partial<T>) : {};
     } catch {
       return {};
     }
   }
 
-  private writePref(): void {
+  private writePref(key: string, value: unknown): void {
     try {
       (this.d.store === undefined ? localStorage : this.d.store)?.setItem(
-        PREF_KEY,
-        JSON.stringify(this.vibe),
+        key,
+        JSON.stringify(value),
       );
     } catch {
       // private mode: not remembered
