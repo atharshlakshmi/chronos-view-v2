@@ -6,7 +6,7 @@ Read this first, then [HANDOFF.md](HANDOFF.md) (status) and [PLAN.md](PLAN.md) (
 
 ## Hard rules
 
-- **Free only:** Mapillary (CC-BY-SA 4.0), MapLibre + OpenFreeMap, Open-Meteo, Nominatim (≤ 1 req/s, never search-as-you-type), open models from Hugging Face. No paid APIs, no card-gated services, no Google Maps.
+- **Free only:** Mapillary (CC-BY-SA 4.0), MapLibre + OpenFreeMap, Open-Meteo, Nominatim (≤ 1 req/s, never search-as-you-type), open models from Hugging Face, Cloudflare Workers AI free tier for looks (Stage 5b; backend only, stay inside the daily quota). No paid APIs, no card-gated services, no Google Maps.
 - **Always show attribution** (Mapillary creator + licence, OSM/OpenFreeMap), and keep it in each pano's `meta.json`.
 - **Secrets only in `.env`** (gitignored); keep `.env.example` in sync.
 - **The frontend never blocks on the backend:** backend features fail soft with an explanation.

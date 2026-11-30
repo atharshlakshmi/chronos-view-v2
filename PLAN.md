@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> **Status:** Stages 0–4 approved (`stage-0`…`stage-4`; 4 ran before 3). Stages 5, 6 and 6b done, awaiting approval. City: Helsinki Market Square ([SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
+> **Status:** Stages 0–4 approved (`stage-0`…`stage-4`; 4 ran before 3). Stages 5, 6 and 6b done, awaiting approval. **Stage 5b (hosted looks, three presets) is next** (owner, 11-29: local generation is too slow); Stage 6c (one shared street) follows. City: Helsinki Market Square ([SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
 > We build one stage at a time. At the end of each stage we stop, run it, test it by hand, and wait for a go-ahead. Live status and the decisions log are in [HANDOFF.md](HANDOFF.md); stable project context is in [CLAUDE.md](CLAUDE.md).
 
 ## Contents
@@ -17,6 +17,8 @@
    - [Stage 5: Vibes (ML relighting and stylization)](#stage-5-vibes-ml-relighting-and-stylization-l)
    - [Stage 6: Tour mode and consistency](#stage-6-tour-mode-and-consistency-l)
    - [Stage 6b: Realism pass](#stage-6b-realism-pass-m)
+   - [Stage 5b: Hosted looks, three presets](#stage-5b-hosted-looks-three-presets-m)
+   - [Stage 6c: One shared street](#stage-6c-one-shared-street-xl)
    - [Stage 7: Change highlighting](#stage-7-change-highlighting-m)
    - [Stage 8: Evaluation and user study](#stage-8-evaluation-and-user-study-m)
    - [Stage 9: Extras](#stage-9-extras)
@@ -32,7 +34,7 @@ A web app with a **2D map beside our own three.js 360° viewer**. Users can go a
 - **walk** between panoramas with smooth, depth-warped transitions;
 - **time-travel** between capture years at the same spot (switch, blend, wipe) and see **what changed**;
 - see the **real weather and sun** at the capture time;
-- **reimagine** a place with a preset or free-text "vibe" (snowy, rainy night, watercolour…), preview it on one pano, compare before/after, then **generate a whole short tour** and walk it with stable looks.
+- **reimagine** a place with one of three looks (**Snow, Rainy night, Cyberpunk night**), preview it on one pano, compare before/after, then **generate a whole short tour** and walk it with stable looks.
 
 Everything still works without the backend except the ML features, which are disabled with an explanation.
 
@@ -41,7 +43,7 @@ Everything still works without the backend except the ML features, which are dis
 | VibeWalk feature | Stage |
 |---|---|
 | Worldwide exploration with place search | 1 (click anywhere) + 6 (search) |
-| Custom vibes: presets + prompts | 5 (ML) |
+| Custom vibes: presets + prompts | 5 (ML); cut to 3 presets, no free-text prompts, in 5b |
 | Preview mode (one pano) | 5 |
 | Tour mode (user-picked route, generated and cached up front) | 6 |
 | Interactive navigation + intermediate views | 4 (depth-warp), 6 (multi-view geometry), 9 (splats) |
@@ -64,7 +66,8 @@ Everything still works without the backend except the ML features, which are dis
 | Place search | **Nominatim** (OSM) | No key; ≤1 req/s, debounce, generic User-Agent |
 | Historical weather | **Open-Meteo archive** | Non-commercial, no key |
 | Sun position | `suncalc` | Local maths |
-| ML models | Depth Anything V2, SegFormer, SD 1.5, ControlNet, IC-Light, IP-Adapter, Mask2Former, OpenCLIP, FILM | Open weights |
+| ML models | Depth Anything V2, SegFormer, Mask2Former, OpenCLIP, FILM (local); SD 1.5 + ControlNet kept only as the offline looks fallback | Open weights |
+| Looks generation | **Cloudflare Workers AI** free tier (FLUX.2 [klein] image editing; SD 1.5 img2img as a backup model) | Free daily quota (10,000 Neurons/day), no card. Called only from the backend; token in `.env`. Chosen 11-29 (Stage 5b) |
 | Compute | **Apple Silicon via PyTorch MPS** (M3 Pro 36 GB, teammate's M5) | Colab/Kaggle free GPUs optional for big batches |
 | Extras | Ollama (local LLM), CC0 audio, GitHub Pages (study) | |
 
@@ -119,7 +122,8 @@ data/
     equirect.jpg  meta.json  depth.png  depth.json  rig.png   # rig.png: camera rig mask
     looks/<cacheKey>.jpg        # relit/stylized results
   routes/<routeId>.json         # ordered pano IDs (+ year); demo.json is the Helsinki route
-  geometry/<routeId>/           # fused local geometry for a route (Stage 6)
+  geometry/<segmentId>/         # fused street mesh for 8–12 consecutive panos: mesh.glb, segment.json (Stage 6c)
+    looks/<lookKey>/            # appearance map: keyframe looks, owners.bin, sky dome, manifest
   eval/                         # results.csv, results.md, timings.jsonl
   study/                        # pairs and ratings
 ```
@@ -198,6 +202,8 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 | 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | done, awaiting approval |
 | 6 | Tour mode and consistency | L | yes | done, awaiting approval |
 | 6b | Realism pass: walking feel, weather looks, calmer UI | M | yes | done, awaiting approval |
+| 5b | Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | M | yes | planned (**next**) |
+| 6c | One shared street: shared geometry and looks that see each other | XL | yes | planned (after 5b) |
 | 7 | Change highlighting | M | yes | |
 | 8 | Evaluation and user study | M | yes | |
 | 9 | Extras | M–L each | mixed | |
@@ -207,7 +213,8 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 - Stages 1–3 are frontend-only, giving an early demo.
 - **Stage 4 ran before Stage 3** (decided 2026-11-22): they are independent and Stage 5 needs both.
 - Evaluation is threaded: timing from Stage 4, warp error in Stage 6, final tables and study in Stage 8.
-- Generation takes minutes per pano on the M3 Pro, so tours are **generated ahead of walking** and live prompts run in the background.
+- Local generation took 26–65 s per pano on the M3 Pro, too slow for the owner, so **Stage 5b moves looks to a hosted model** and cuts them to three presets before Stage 6c builds on them. Tours are still generated ahead of walking.
+- **Stage 5b runs before 6c** (decided 11-29): 6c's shared looks are planned on top of the 5b pipeline, not the local SD loop.
 
 ---
 
@@ -307,7 +314,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Goal:** **Preview mode:** turn one pano plus a vibe (preset or free-text prompt, optional sun direction) into a reimagined pano that keeps the real architecture, in the background with progress.
 
 - [x] **Equirect strategy:** diffusion directly on the equirect (1536×768; 1024×512 "Quick") with horizontal circular padding in UNet, ControlNet and VAE convs (seamless wrap; measured edge difference ≈ neighbouring-column difference). *Not done:* the low-strength pole pass (poles are fine at these strengths; revisit if they smear)
-- [x] **Stylization:** SD 1.5 img2img + ControlNet Depth, fixed seed, own denoising loop (`pipeline/stylize.py`). Presets: sunlight, snow, rainy night, autumn, watercolour, ukiyo-e, pixel art, film noir, oil painting, cyberpunk night. SDXL not evaluated
+- [x] **Stylization:** SD 1.5 img2img + ControlNet Depth, fixed seed, own denoising loop (`pipeline/stylize.py`). Presets: sunlight, snow, rainy night, autumn, watercolour, ukiyo-e, pixel art, film noir, oil painting, cyberpunk night. SDXL not evaluated. *Superseded by Stage 5b: three presets on a hosted model; this loop stays only as the offline fallback*
 - [x] **Sun-aware relighting:** shading map `max(0, n·s)` from depth normals + sun direction, composited into the init image (warm/bright lit faces, cool/dark others, a sky glow at the sun) then diffusion: the plan's fallback, chosen up front because IC-Light needs a different base model and is tuned for portraits. Sky gets no shading. *Not done:* ray-marched shadows
 - [x] Op params: prompt, preset, seed, strength, steps, size, sun `{azimuth, elevation}` in the pano's image frame (the frontend converts from the world)
 - [x] Backend: `POST /looks`, `GET /looks/{panoId}`, `GET /panos/{id}/looks/{key}.jpg`, `GET /looks/presets`; looks cached in `data/panos/<id>/looks/` with `index.json` (also served by the Vite store, so stored looks work offline)
@@ -331,7 +338,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Generate**
 - [x] **Tour job:** `POST /tours` with route + vibe runs fetch (stored equirect, else Mapillary 2048 px with the `.env` token) → depth (`DepthService`) → look per stop, in walking order; finished stops are published while it runs (stop colours on the route line); resumable; cancellable
 - [x] Walking is allowed as soon as the first panos are ready; unfinished stops show the photo (the card says "N/M stops ready" instead of a per-pano badge)
-- [ ] **Local geometry:** *not done* (the plan's fallback: per-pano depth with SfM positions)
+- [ ] **Local geometry:** *not done* (the plan's fallback: per-pano depth with SfM positions); planned in Stage 6c A
 
 **Consistency layers** (each measured)
 1. [x] Fixed seed + same prompt + depth ControlNet (baseline)
@@ -340,7 +347,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 4. [x] Colour lock: LAB statistics matched to the first stop (optional; measured no gain on top of 3)
 
 **Walk**
-- [ ] Depth-warp transitions use the route geometry: *not done* (needs local geometry); walking uses Stage 4's per-pano depth warp
+- [ ] Depth-warp transitions use the route geometry: *not done* (needs local geometry); walking uses Stage 4's per-pano depth warp. Planned in Stage 6c A5
 - [x] Tour playback: Prev/Next, Play (autoplay), Photo/Look toggle on every stop
 
 **Demo and tooling**
@@ -369,7 +376,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 - [x] Camera rig: nadir blurred when standing, down-weighted mid-step so the other pano covers the ground (⚙ → Hide camera rig)
 - [x] Rider mask (11-29, owner's report "the movement shows the helmet"): `rig.png` per pano from SegFormer looking straight down (`pipeline/rig.py`, written by the depth job; `precompute_depth --rig-only --all` for stored depth); the depth blend gives the rider ~0 weight, so the other pano's street replaces the next pano's rider painted on the street ahead
 - [x] Smooth light between captures (done 11-28, before this list)
-- [ ] Pose refinement, free walking and Gaussian splatting: *not done*, moved to Stage 9 (stretch)
+- [ ] Pose refinement, free walking and Gaussian splatting: *not done*, moved to Stage 9 (stretch); pose refinement and splatting moved again into Stage 6c on 11-29
 
 **Weather looks**
 - [x] Looks drawn over the photo (`viewer.setLook`, `viewer/lookShader.ts`): **Strength** and **Photo detail** sliders (the look's low frequencies × the photo's detail ratio), photo kept underneath and sharpened to full resolution
@@ -389,6 +396,119 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Done when:** holding ↑ on the demo street walks at a walking pace along a smooth path at 60 fps; Snow made in the app keeps the street's buildings and signs, with snow on the ground; fog, snow and rain appear over looks only.
 *UI result (2026-11-29):* at 390×800 with Compare on and Looks → Options open, the column ends at 641 px and the bar starts at 651 px (before: the cards covered the years bar). After moving the years into the card, the bottom of the screen is empty except the credits until Compare is on; all 7 years at Market Square fit in the card on two lines at 1440 px and three at 390 px.
 *Result (2026-11-29):* headless Chrome on the M3 Pro (Metal): 8 s held walk on the demo street, depth warp on every step, 919 frames, median and p95 16.7 ms, none over 33 ms; idle with rain effects 16.7 ms p95. Real models, demo stop 3, Snow at 1024×512: the whole-picture look turns the market into a snow hill and rebuilds the facades; the regions look keeps the buildings, lamp post, signs and people with snow on the ground (mean strength 0.55; seam diff 2.87 vs adjacent 3.01). A/B frames of the old and new depth blend on the demo street look about the same (remaining doubles are people who moved between captures); the depth ratio fit makes small corrections there (0.96 / 1.04 on two of four steps, 1 on the rest).
+
+---
+
+### Stage 5b: Hosted looks, three presets (M)
+
+**Goal:** the owner's request from 11-29: looks take too long to make locally, and there are too many to get any of them right. So looks are made by a **hosted model through a free API**, and only **three presets** are kept: **Snow, Rainy night, Cyberpunk night**. Each should look clearly right on the demo street before we move on. The viewer side (look drawn over the photo, Strength, Photo detail, weather effects, reveal, Photo/Look) stays as it is.
+
+**Why this provider:** Cloudflare Workers AI has a free daily quota (10,000 Neurons/day) with no card and an official REST API. It hosts **FLUX.2 [klein]**, which edits an input image from an instruction and takes up to 4 reference images (`input_image_0…3`). Those reference images are what tours need for consistency. It also hosts SD 1.5 img2img as a backup model. Other options were checked and rejected as the default: Hugging Face ZeroGPU Spaces give only a few minutes (≈3 calls) a day, HF Inference credits are tiny, and Gemini's image model has no dependable free API tier. A free Colab GPU running our own loop stays the fallback if the spike fails.
+
+**Cut** (removed from the UI and the plan; code removed, cached files left on disk and ignored)
+- [ ] Presets: sunlight, autumn, watercolour, ukiyo-e, pixel art, film noir, oil painting. Kept: snow, rainy night, cyberpunk night (`PRESETS`, `GET /looks/presets`, Looks card, `precompute_route --presets all`)
+- [ ] The free-text prompt box. It can come back once the three presets are good
+- [ ] **Light** (sun relighting via the shading map) and **Quality** (Standard/Quick): two of the three looks are night scenes, and the API runs at one size. `LookParams` keeps the fields optional so old cache keys still parse
+- [ ] Tour consistency choices: one method only (the best one from the spike below); the layer picker goes
+
+**1. Spike first** (go/no-go written up here before building)
+- [ ] `backend/scripts/spike_hosted_looks.py`: demo stops 3, 8 and 14 × 3 presets × models `flux-2-klein-4b` (Apache 2.0), `flux-2-klein-9b` and `sd-v1-5-img2img`. Record time per call, Neurons used, input/output size limits (klein takes inputs under 512×512), and side-by-side images next to the current local looks
+- [ ] Check: buildings, signs and the lamp post kept; no seam behind the camera; the poles are not smeared; the night looks get lit windows and street lights, not a dark photo
+- [ ] Pick the model and write a prompt per preset (instruction style, e.g. "make it a snowy winter day, snow on the ground and roofs, keep every building and sign"). Prompt changes bump `STYLIZE_VERSION`
+
+**2. Backend**
+- [ ] `pipeline/hosted.py`: a `LooksProvider` interface with `CloudflareProvider` (default) and `LocalProvider` (the current SD + ControlNet loop, offline only). Picked by `CHRONOS_LOOKS_PROVIDER`; `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env` and `.env.example`. Tests use a fake provider (`create_app(load_models=…)`)
+- [ ] **Equirect handling:** send the pano at the largest size the model takes (2:1 inside its limit); fix the seam with a second call on the pano rolled by 180° and a cosine blend in a band around the seam (skip it if the spike shows no seam). The low-resolution look is fine: the viewer uses the look's tones and the photo's detail (**Photo detail**)
+- [ ] **Regions for Snow and Rainy night:** keep `region_strengths` (depth normals + sky) but apply it after the API call as a per-pixel blend between the photo and the result, so facades stay close to the photo. Cyberpunk is whole-picture
+- [ ] Cache key: `sha1(image bytes, op, params, provider + model + STYLIZE_VERSION)`; every look `.json` keeps the source pano, attribution and the provider/model used
+- [ ] Jobs: the call runs in the job worker with `ctx.progress()` (upload → generate → seam → save) and `ctx.cancelled()`; retries with backoff on 429/5xx
+- [ ] **Quota:** a daily Neuron counter in `data/eval/quota.json`; a typed `QuotaExceededError` → "Daily free limit reached, try again tomorrow; stored looks still work". Timings go to `data/eval/timings.jsonl` as before
+
+**3. Tours with the hosted model**
+- [ ] Consistency: warp the previous stop's look into the next stop through both depth maps (`consistency.warp_to`, unchanged) and send it as a second reference image; then composite: covered pixels lean on the warped look, new areas on the fresh result, feathered edges. Colour lock to the first stop
+- [ ] Measure `warp_error` on the 20 demo stops for each preset; target below the local result (Snow 12.3)
+- [ ] Precompute all three presets for the demo route (60 looks, ~120 calls with the seam pass, spread over a few days of free quota; `precompute_route` is resumable) and ship them in the dev store so the demo works offline
+
+**4. Frontend**
+- [ ] Looks card: three preset buttons with thumbnails from the current pano once made, the status line and **Options** (Strength, Photo detail, Weather effects). Prompt, Light and Quality controls removed
+- [ ] Activity pill shows the hosted job (uploading / generating / finishing) with Cancel; the quota message when the limit is hit; offline or no token → the card explains and stored looks still show
+- [ ] Per preset, tune the viewer side: default Strength and Photo detail, and the effects (`looks/effects.ts`): snow particles + fog for Snow, rain + wet ground for Rainy night, wet ground + neon-tinted fog for Cyberpunk
+
+**Done when:**
+- On the demo street, each of the three presets is made in **≤ 20 s** per pano (vs 26–65 s locally), with no visible seam, and keeps the buildings, signs and lamp post.
+- The owner looks at all three on stops 3, 8 and 14 and approves each one. This is the "perfected" check, so tweaks loop here until they pass.
+- A 10-stop tour in one preset generates in ≤ 5 min with warp error ≤ 12.3.
+- No token, no network or an empty quota each fail soft with a clear message, and stored looks still work offline.
+- Attribution (Mapillary creator + CC-BY-SA, plus the model used) is on screen and in every look `.json`.
+
+**Fallbacks:** if FLUX.2 [klein] changes the buildings too much, use SD 1.5 img2img on Workers AI at low strength with the regions blend. If no hosted model keeps the architecture, run our own SD + ControlNet loop on a free Colab/Kaggle GPU behind the same `LooksProvider` (the Stage 4 notebook item). If the free quota is too small for the demo, precompute over several days and cache.
+
+**Risks:**
+- Cloudflare can change models, limits or the free tier; the provider interface and cache keep stored looks working whatever happens.
+- Pano images leave the machine. They are public CC-BY-SA Mapillary images with faces and plates already blurred, and only the backend sends them.
+- The small input size of the edit models: if the look is too soft even with Photo detail, edit 4 perspective crops (front, right, back, left) and stitch them back with the depth-normal blend.
+
+---
+
+### Stage 6c: One shared street (XL)
+
+**Goal:** the owner's report from 11-29: neighbouring panos look unrelated once a look is on (each Snow is made on its own), and walking shows objects fading in and popping instead of moving like the real world. Both have one cause: **every pano is its own little world.** It has its own monocular depth and its own diffusion run, so the same lamp post sits in two places and gets two different coats of snow. The fix is to give neighbouring panos shared things: **one geometry for a stretch of street, and looks that see each other.** The big pieces come first (A shared geometry, B shared looks, C splats if needed); the quick wins (D) come last because they don't fix the cause.
+
+**Measure first** (so every part is judged by numbers, not by eye alone)
+- [ ] `backend/eval/walk_consistency.py`: for each step of the demo route, render the midpoint view from A and from B separately, then take the masked L1 + LPIPS where both see (**midpoint disagreement**: the ghosting the user sees) and the share of pixels that disagree by more than a threshold (**pop area**). Uses the same projection as the viewer (`pipeline/geo.py`, `consistency.warp_to`)
+- [ ] Baseline for photos (current depth) and for Snow: independent vs warp-and-refine (`warp_error`, already logged). Results go to `data/eval/consistency.jsonl` and a table here
+- [ ] Six A/B frame pairs at fixed midpoints on the demo street, saved for side-by-side checks
+
+**A. Shared geometry** (fixes the popping; the base for B; the appearance map needs a good mesh)
+1. [ ] **Spike: Mapillary's own reconstruction.** Image fields `sfm_cluster` (an OpenSfM reconstruction with 3D points) and `mesh` (per image) for the 20 demo stops: download, decode, check point counts and how well the points land on the photos through `computed_rotation`. Go/no-go written up here. *Fallback:* triangulate our own points from SuperPoint/LightGlue matches between neighbours (Stage 9's pose refinement, moved here)
+2. [ ] **SfM-calibrated depth** (`pipeline/calibrate.py`): project the shared 3D points into each pano and fit a smooth log-scale correction field to the monocular depth (robust loss, sky and rig excluded, ground-height prior kept). Neighbours then agree by construction instead of through the per-step ratio in `depthAgree.ts`. Stored as a new depth version (`depth.json` gets `calibration: {source, points, residual}`); `precompute_depth --calibrate`
+3. [ ] **Pose refinement:** where the points show a pano's pose is off, refine its position and rotation (feature matches + the SfM points) and store it next to `depth.json`; the frontend prefers the refined pose
+4. [ ] **Fused street geometry** (`pipeline/fuse.py`, Open3D TSDF; plain NumPy voxels if Open3D gives trouble on MPS Macs): fuse the calibrated depth of about 8–12 consecutive panos into one mesh per **segment** (overlapping by 2 panos), in ENU, decimated for the browser (target ≤ 300k triangles per segment). Saved as `data/geometry/<segmentId>/{mesh.glb, segment.json}`. The segment manifest holds pano IDs, depth versions, origin and attribution; the cache key covers all of them. `/geometry` job + `precompute_geometry --demo-route`
+5. [ ] **Render on the shared surface:** a new warp mode `geometry` (falls back to `depth`, then `proxy`, like today). During a step both panos are projected onto the **same** mesh (projective texturing from each pano's pose, visibility from each pano's own depth). The blend only changes colour, not position, so nothing slides or doubles. A still pano is still shown from its centre, unchanged. Geometry loads in the background like depth (`geometry/` provider: dev store first, then backend) and must be ready before arrival
+6. [ ] **Leftover errors:** blend each pixel by agreement (where A and B agree, switch early; where they don't, keep the nearer pano and switch late and quickly instead of a long 50/50 fade), plus an optional precomputed flow correction per pair (RAFT between the two midpoint renders, stored as a small texture) for what the mesh misses
+
+**B. Shared looks: one appearance map per street** (fixes unrelated snow between neighbours; rewritten 11-29 twice: for the hosted model from Stage 5b, then around the appearance map at the owner's request)
+
+The idea: a look is given to the **street's surfaces once**, then projected back into every pano. The same building wears the same snow whichever pano you stand at, because it is literally the same pixels. Only keyframes cost API calls; the other stops are renders.
+
+1. [ ] **Appearance map** (`pipeline/appearance.py`), built per segment on A's fused mesh:
+   - **Keyframes:** about every 4th stop of the segment, plus extra stops where the mesh has surfaces no keyframe sees well.
+   - **Paint in order, never average:** the first keyframe owns every surface it sees. Each later keyframe owns only surfaces nobody owns yet, or surfaces it sees much better. "Better" means closer and more head-on (score = cos(angle) / distance), with a margin so owners don't flip. Averaging two different coats of snow would blur both.
+   - **No UV atlas:** the looks stay as keyframe images. The map is an **owner keyframe per mesh vertex** (`owners.bin`, smoothed so owner borders follow edges, not single triangles). A surface point's look is its owner's pixel, projected through that keyframe's pose. Saved in `data/geometry/<segmentId>/looks/<lookKey>/` with the keyframe looks, owners and a manifest; the cache key covers the mesh, the keyframe look keys and `APPEARANCE_VERSION`.
+   - **Sky:** one shared sky dome per segment, taken from the first keyframe's sky (sky mask from depth), so the sky doesn't change from stop to stop either.
+2. [ ] **Keyframes agree with each other:** keyframe *k* is made with the appearance map so far rendered into its view as a reference image (`input_image_1`) and as the start of its composite. It repaints only what no earlier keyframe owns; everything owned is kept. This replaces the per-stop neighbour references of the first draft.
+3. [ ] **Bake each stop's look** (`bake_stop`): render the appearance map into the stop's equirect (mesh surfaces from their owners, sky from the dome). What the mesh doesn't hold is filled from the stop's **own** call composited in:
+   - **Things that move or aren't in the mesh** (people, cars, the rider: the SegFormer and `rig.png` masks): use the stop's own fresh call, or the photo for Snow, where people can just stay as they are.
+   - **Small holes** (surfaces no keyframe saw): a low-strength fill from the stop's own call, feathered.
+   - The result is saved as a **normal look file** for that stop (`.json` with source pano, attribution, and `appearance: {segmentId, keyframes}`), so the viewer, the Strength and Photo detail sliders, the cache lookups and the tour manifest work unchanged. Stops without geometry fall back to the 5b warp-and-composite.
+4. [ ] **Bake only what doesn't depend on the viewpoint:** snow, wet darkening, lit windows, signs and colour. Reflections on wet ground and neon glare move with the viewer, so they stay in the shader effects (`looks/effects.ts`). Prompts for keyframes ask for diffuse looks only (no strong reflections); a prompt change bumps `STYLIZE_VERSION`.
+5. [ ] **Tours and the Looks card:** a tour job makes keyframes first, then bakes all stops (stops become usable as their segment's keyframes finish). Making a look on one pano from the Looks card builds the appearance map of its segment if geometry exists, so walking on shows the same look at once. The quota counter counts keyframes, not stops.
+6. [ ] **Walking with the map:** in the `geometry` warp mode (A5), a step between two baked stops shows the same surface look from both sides, so the look can't pop. Optional: the viewer reads the appearance map directly (owners + keyframe looks as textures) for views between stops; built only if baked stops still show a seam mid-step.
+
+**C. Gaussian splatting** (only if A still leaves visible ghosting; moved from Stage 9)
+- [ ] One segment as a test: perspective splits of the panos → gsplat/OpenSplat on the Mac, seeded with A's refined poses and SfM points instead of a fresh COLMAP run; a three.js splat renderer as another warp mode. Splats would replace the mesh in walking; the appearance map's owners carry over by assigning each splat to the keyframe that sees it best
+
+**D. Quick wins** (cheap; done after A and B, where they still help)
+- [ ] **Chain looks while walking:** a look made from the Looks card anchors itself to a neighbour's look with the same params, if there is one; looks for the next 2–3 panos in the walking direction are prefetched in the background (after `depth.setWalking(false)`)
+- [ ] **Procedural snow cover** in `lookShader.ts`: snow on up-facing surfaces from depth normals with a world-space noise texture (the same at every pano by construction); the hosted look gets less weight on the ground for Snow
+- [ ] **One palette per route:** colour lock every keyframe to the route's first keyframe, so segments match where they meet
+
+**Done when:**
+- The measurements show **midpoint disagreement and pop area at least 40% below the baseline** on the demo route.
+- Holding ↑ on the demo street shows facades and the lamp post moving with parallax, with no visible doubling. A still pano looks exactly as before.
+- **Snow on the 20 demo stops has a mean warp error ≤ 9** (now 12.3 with warp-and-refine, 18.3 independent). **On mesh surfaces** it is within 1.5 of the photo-only floor (the warp error of the plain photos, which measures geometry error alone). Two neighbouring stops look like the same snowy street side by side.
+- The 20 demo stops need about 6 keyframe calls per preset instead of 20 (plus the seam pass).
+- Walking still holds 60 fps (p95 ≤ 17 ms), and every part fails soft to today's per-pano depth warp when geometry or calibration is missing.
+
+**Fallbacks:** if `sfm_cluster` is missing or too sparse, use our own LightGlue triangulation (A1). If TSDF meshes are too noisy, keep calibrated per-pano depth (A2), which alone should remove most of the scale drift. If the mesh is too rough for the appearance map (looks land on the wrong surface, roof snow in the sky), bake from calibrated per-pano depth instead, with each stop owned by its nearest keyframe; failing that, keep the 5b warp-and-composite.
+
+**Risks:**
+- Mapillary reconstructions may cover only part of a sequence.
+- Fused meshes smear things that move (people, cars, the rider), so the rig and SegFormer "person/vehicle" masks are excluded from fusion.
+- Mesh size in the browser.
+- Reference images count against the free quota (more Neurons per call); keyframes keep the count low.
+- Owner borders on the mesh can show as seams where two keyframes' looks meet; smoothing the owners, the colour lock and the photo's detail on top should hide them, and the eval frames check it.
+- Keyframe looks are low resolution (FLUX.2 klein works below 512 px), and projecting them stretches them on surfaces seen at a slant; the viewer's Photo detail keeps the sharp detail from the photo.
 
 ---
 
@@ -431,19 +551,19 @@ In priority order:
 1. **Fly-through video (M):** route × year × weather × vibe, rendered offline with depth-warp, FILM interpolation, ffmpeg MP4.
 2. **Ambient audio (S):** CC0 loops crossfaded by weather and time of day.
 3. **Narrated tour (M):** Ollama writes short building notes (cached in `data/routes/notes.json`, labelled "AI-generated, may be inaccurate"); optional browser speech.
-4. **Pose refinement (M):** match SuperPoint/LightGlue features (open models) between neighbouring panos to refine the relative pose and depth scale, so facades stop drifting a little between steps. Store the result next to `depth.json`. *(From the 11-28 brainstorm.)*
-5. **Free walking (L):** move continuously with WASD along a corridor of the street, rendering from the nearest 2–3 panos instead of stepping pano to pano. Builds on the 6b depth blend. *(From the 11-28 brainstorm.)*
-6. **3D Gaussian splatting (L):** 10–20 panos → perspective splits → COLMAP seeded with Mapillary poses (or the Stage 6 geometry) → gsplat/OpenSplat on the Mac; free-walk mode in three.js.
+4. **Free walking (L):** move continuously with WASD along a corridor of the street, rendering from the nearest 2–3 panos instead of stepping pano to pano. Builds on the 6b depth blend and, once built, the Stage 6c street geometry. *(From the 11-28 brainstorm.)*
+
+*Pose refinement and 3D Gaussian splatting moved into Stage 6c (A3 and C) on 11-29.*
 
 ---
 
 ## 5. Minimum viable demo
 
-**Essential:** Stages 0–4 (map, viewer, walking, time travel, weather, depth-warp); Stage 5 presets with preview and before/after (SDEdit relighting is acceptable); Stage 6 reduced (place search, route picker + tour job, seed lock, IP-Adapter, colour lock, precomputed Helsinki route); Stage 8 eval tables.
+**Essential:** Stages 0–4 (map, viewer, walking, time travel, weather, depth-warp); Stage 5b's three hosted presets with preview and before/after; Stage 6 reduced (place search, route picker + tour job, seed lock, warp-and-composite, colour lock, precomputed Helsinki route in all three presets); Stage 8 eval tables.
 
-**Stretch, in order:** IC-Light relighting → warp-and-refine → route geometry fusion → change highlighting → user study → fly-through → audio → narrated tour → Gaussian splatting.
+**Stretch, in order:** route geometry fusion and shared looks (Stage 6c) → change highlighting → user study → fly-through → audio → narrated tour → Gaussian splatting.
 
-**No-backend fallback:** Stages 0–4 with precomputed depth on disk, plus the precomputed Helsinki tour, still give a time-travelling, weather-aware explorer with depth-warped walking and preset vibes.
+**No-backend fallback:** Stages 0–4 with precomputed depth on disk, plus the precomputed Helsinki tour, still give a time-travelling, weather-aware explorer with depth-warped walking and the three looks.
 
 ---
 
@@ -456,10 +576,12 @@ Stage-specific fallbacks are listed with each stage. Cross-cutting risks:
 | Sparse multi-year 360° coverage | City chosen by measurement; separate multi-year spots if needed |
 | Sparse coverage in user-searched places | Show coverage after search; route picker only snaps to existing panos; clear "no imagery" state |
 | MPS gaps (unsupported ops, fp16 VAE) | `PYTORCH_ENABLE_MPS_FALLBACK=1`, fp32 VAE, Colab fallback |
-| Diffusion speed on Mac | Tours generated up front and walkable progressively; route cap; precompute + sharding for the demo; low-res previews |
+| Look generation speed / free quota | Hosted model (Stage 5b) instead of the Mac; tours generated up front and walkable progressively; route cap; demo precomputed and cached; local loop as offline fallback |
+| Hosted API changes or goes away | `LooksProvider` interface; cached looks keep working; Colab fallback |
 | Nominatim usage policy | Debounce, cache, ≤1 req/s, generic User-Agent |
 | CC-BY-SA share-alike | Attribution in UI, `meta.json`, report; derived looks inherit the licence |
 
 **Open questions** (non-blocking)
 1. **Deadline** for demo and report: sets how far down the stretch list we go.
-2. **Route cap** for user tours (~10 vs ~25 panos), to be set once Stage 5 timings are known.
+2. **Route cap** for user tours (~10 vs ~25 panos), to be set once Stage 5b's per-call time and Neuron cost are known (the daily quota may set it).
+3. **Free-text prompts:** bring them back after 5b, or keep the app to the three presets?

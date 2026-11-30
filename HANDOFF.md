@@ -14,6 +14,8 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 5 Looks (ML relighting and styles) | **done, awaiting approval** | – |
 | 6 Tours and consistency | **done, awaiting approval** | – |
 | 6b Realism pass (walking feel, weather looks, calmer UI) | **done, awaiting approval** | – |
+| 5b Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | planned (**next**), not started | – |
+| 6c One shared street (shared geometry, looks that see each other) | planned (after 5b), not started | – |
 | 7–9 | not started | – |
 
 Tags are local only (not pushed). City: **Helsinki Market Square**; start location in `.env.example`.
@@ -197,10 +199,14 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 | 11-29 | Rider mask `rig.png` from SegFormer on a view straight down, components touching the nadir; separate file next to depth, not a depth version bump | The depth model flattens the rider onto the ground, so depth can't find it, and comparing neighbouring photos matched plain street as well as the rider; a separate file needs no depth recompute and older depth works without it |
 | 11-29 | Calmer UI: one card at a time (capture card hidden while Looks/Tour/⚙ is open), fold-outs for less-used settings, tour controls only with a route; the left column's height is limited in JS to stop above bottom elements that share its width | Owner: "make the UI less complicated", and the column covered the years bar at phone size; a fixed CSS max-height can't know the years bar's height (it changes with Compare and wrapping) |
 | 11-29 | Years moved from a permanent bottom bar into the capture card (chips + Compare, hidden with one capture); the bottom bar is only the compare controls, shown while comparing, with × to close | Owner: the years bar made the screen cluttered; the card already shows the date, so the years belong next to it |
+| 11-29 | Stage 6c planned: shared street geometry (SfM-calibrated depth, fused segment meshes) and shared looks (cross-frame attention, keyframes) before quick wins; pose refinement and splatting moved in from Stage 9 | Owner: looks on neighbouring panos look unrelated and walking pops; both come from each pano having its own depth and its own diffusion run, so quick fixes alone would only hide it |
+| 11-29 | Stage 5b planned before 6c: looks move to Cloudflare Workers AI (FLUX.2 [klein] image editing, free daily quota, no card), cut to Snow, Rainy night and Cyberpunk night; prompt box, Light and Quality removed; the local SD loop stays only as the offline fallback; 6c's shared looks rewritten to use neighbour reference images instead of cross-frame attention | Owner: local looks take too long; keep three presets and get them right. Rejected: HF ZeroGPU (~3 calls/day), HF Inference credits (tiny), Gemini image (no dependable free API tier); Colab kept as fallback |
+| 11-29 | Stage 6c Part B rebuilt around a shared appearance map: keyframe looks painted in order onto the fused street mesh (one owner keyframe per vertex, no averaging, no UV atlas), shared sky, then baked into a normal look file per stop | Owner's idea: the same building should wear the same look at every pano; it is consistent by construction, needs API calls only for keyframes (the free quota), and baking keeps the viewer and cache unchanged |
 | 11-24 | Dev store sends file contents raw (it JSON-encoded Buffers, which broke `depth.json`/`index.json` reads) | Bug found while testing offline looks |
 
 ## Next steps
 
 1. Owner tests and approves Stages 5, 6 and 6b, then tag `stage-5`, `stage-6` and `stage-6b`. Push `main` and the tags when wanted.
-2. Optional precompute for the demo: `python -m backend.scripts.precompute_route demo --presets all --shard 1/2` on one Mac and `--shard 2/2` on the other (~20 min per preset), then copy `data/panos/*/looks/` and `data/routes/demo.json` across (merge the `looks` lists).
-3. Stage 7 (change highlighting) can reuse `pipeline/consistency.py`'s warp to compare years.
+2. **Stage 5b (hosted looks, three presets), next:** make a free Cloudflare account and an API token, then run the spike (3 demo stops × 3 presets × 3 models) and write the go/no-go in [PLAN.md](PLAN.md#stage-5b-hosted-looks-three-presets-m) before building. The old all-presets precompute is no longer needed.
+3. **Stage 6c (one shared street), after 5b:** start with the measurements (midpoint disagreement, pop area, Snow warp error baseline), then the A1 spike on Mapillary's `sfm_cluster` for the demo route, which decides between Mapillary's points and our own LightGlue triangulation. Plan in [PLAN.md](PLAN.md#stage-6c-one-shared-street-xl).
+4. Stage 7 (change highlighting) can reuse `pipeline/consistency.py`'s warp to compare years.
