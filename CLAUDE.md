@@ -81,8 +81,9 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Rig: the depth mesh gives rig pixels (`rig.png`, else the bottom of the pano) ~0 weight so the other pano shows the street; otherwise the next pano's rider is painted on the street ahead.
   - Depth blend: mesh targets have two attachments (colour + weight, distance + angle weight; GLSL3); the composite does a soft depth test and angle weighting. Per step, `viewer/depthAgree.ts` fits only the depth *ratio* between the two panos (sA·sB = 1; fitting both drifts large). `viewer.depthTuning` switches both off for A/B checks.
   - Keep depth work off the walking path: PNGs decode in a worker (`depth/decodeAsync.ts`), textures preload via `viewer.preloadDepth`, and backend jobs wait for `depth.setWalking(false)` + 1.2 s (they share the GPU).
-- **Looks (Stage 5):**
-  - `pipeline/stylize.py`: SD 1.5 + ControlNet Depth, own denoising loop; `wrap_horizontally` makes every Conv2d wrap left/right (no seam). Keep it on any new model.
+- **Looks (Stage 5, hosted since 5b):**
+  - The app asks for `LookParams.engine = "hosted"`: `pipeline/hosted.py` (FLUX.2 [klein] on Cloudflare Workers AI; the pano goes in under 512 px, a second call rolled by half fixes the seam). Three presets only (snow, rainy-night, cyberpunk); their instruction prompts are `hosted.PROMPTS`: change one → bump `HOSTED_VERSION`. Stay inside the free daily quota (`QuotaLedger`, `data/eval/quota.json`).
+  - `pipeline/stylize.py` (local fallback, params without `engine`): SD 1.5 + ControlNet Depth, own denoising loop; `wrap_horizontally` makes every Conv2d wrap left/right (no seam). Keep it on any new model.
   - `LookParams` is the cache key and the lookup key: the sun is in the pano's **image frame** (`looks/params.ts` `sunInImage`, Python `consistency.sun_in_image`), whole degrees. Change the prompt/preset text → bump `STYLIZE_VERSION`.
   - Looks live in `data/panos/<id>/looks/` with `index.json`; the frontend finds them by params (dev store first, then backend). Every look `.json` keeps the source pano and attribution.
   - The viewer draws a look **over** the photo (`viewer.setLook`, `transitionTo({ look })`, `lookShader.ts`); never put a look in the photo texture. Strength, photo detail and effects are viewer state (`LookBlend`), not `LookParams`.

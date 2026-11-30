@@ -24,7 +24,7 @@ cp .env.example .env
 
 `.env` is gitignored. The frontend reads only `VITE_*` variables, and the backend reads the rest.
 
-**Hosted looks (Stage 5b, optional for now):** make a free Cloudflare account (no card), open **AI → Workers AI → Use REST API**, copy the **Account ID** and create a **Workers AI API token**, and set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env`. The free tier gives 10,000 Neurons a day (a look is about 125). Only the backend sends requests; the token never reaches the browser.
+**Looks (Stage 5b):** make a free Cloudflare account (no card), open **AI → Workers AI → Use REST API**, copy the **Account ID** and create a **Workers AI API token**, and set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env`. The free tier gives 10,000 Neurons a day (a look is about 125). Only the backend sends requests; the token never reaches the browser.
 
 ## 3. Backend (FastAPI)
 
@@ -51,7 +51,7 @@ python -m backend.scripts.spike_hosted_looks --models klein-4b klein-9b --stops 
 
 The first depth request downloads two models from Hugging Face (about 500 MB: Depth Anything V2 Metric-Outdoor Base and SegFormer-B2), then each pano takes about 3–4 s on an M3 Pro. Results are cached in `data/panos/<id>/depth.png` (16-bit, centimetres) with `depth.json` next to it; timings go to `data/eval/timings.jsonl`.
 
-The first **look** downloads Stable Diffusion 1.5 (fp16) and ControlNet Depth (about 2.6 GB). A look then takes about 65 s at 1536×768 (26 s at 1024×512) on an M3 Pro and is cached in `data/panos/<id>/looks/` (`<key>.jpg`, `<key>.json`, `index.json`). Tours write their route and the look for each stop to `data/routes/<id>.json`; warp errors per run go to `data/eval/tours.jsonl`. Tour stops not exported locally are fetched from Mapillary by the backend (2048 px, using the token in `.env`).
+Looks are made by the hosted model (about 10 s, no download) and cached in `data/panos/<id>/looks/` (`<key>.jpg`, `<key>.json`, `index.json`). Tours write their route and the look for each stop to `data/routes/<id>.json`; warp errors per run go to `data/eval/tours.jsonl`. Tour stops not exported locally are fetched from Mapillary by the backend (2048 px, using the token in `.env`).
 
 **MPS notes:** `PYTORCH_ENABLE_MPS_FALLBACK=1` (set by the backend) lets ops MPS lacks run on the CPU. Set `CHRONOS_DEVICE=cpu` to rule MPS out when debugging. `CHRONOS_DEPTH_MODEL` switches to the Large model (sharper, about 3× slower).
 
@@ -77,7 +77,7 @@ npm run build      # typecheck + production build
 - **⚙ → Imagery → Local:** browse exported panos offline (amber dots on the map).
 - **Time travel:** the capture card lists every capture year at your spot as chips. Click a year to jump (the view direction stays). **Compare** opens a bar at the bottom that blends two years with a slider or a draggable **Wipe** split (× or `Esc` closes it). Keys: `[` `]` change year, `,` `.` nudge the alignment, `Esc` leaves compare. On the map, violet and pink dots mark spots with several capture years.
 - **Capture card:** the real weather and sun at the capture hour (Open-Meteo), in local time, with a yellow sun marker in the viewer. The capture time is checked against the sun in the photo and can be overridden. Works without the backend.
-- **Looks** (wand, `L`): pick a preset or type a prompt; the backend makes it with Stable Diffusion + ControlNet Depth, keeping the buildings. Weather presets (Snow, Rainy night, Autumn) change the ground, roofs and sky more than the walls, with ControlNet Canny holding the outlines (an extra ~0.7 GB download on the first one). The viewer draws the look over the photo: **Strength**, **Photo detail** and **Weather effects** (depth fog, falling snow or rain, wet ground with reflections) are live sliders. **Light** relights it for the sun at capture time or a sun you choose. **Photo / Look** (`B`) fades back. Looks are cached and show again instantly, offline too.
+- **Looks** (wand, `L`): **Snow**, **Rainy night** or **Cyberpunk night**. The backend sends the panorama to FLUX.2 [klein] on Cloudflare Workers AI (needs the Cloudflare keys in `.env`; about 10 s and 115 of the free 10,000 daily Neurons a look). The viewer draws the look over the photo: **Strength**, **Photo detail** and **Weather effects** (depth fog, falling snow or rain, wet ground with reflections) are live sliders. **Photo / Look** (`B`) fades back. Looks are cached and show again instantly, offline too.
 - **Tour** (route icon, `T`): **Find a place** (OpenStreetMap Nominatim, on Enter), build a route with **Follow street** or **Record my walk**, open the **Helsinki demo** route, then **Make … for all stops** (the current look, stop by stop; *Smooth* consistency warps each stop's look into the next to reduce flicker). **Prev / Play / Next** walk the route.
 - The URL keeps the current pano and view, so a reload or a shared link reopens the same spot.
 - **Backend status:** shown in the ⚙ menu (green dot when the FastAPI backend is reachable). With it, depth is computed for each pano you visit and its neighbours. Without it, depth already on disk is still used (via the dev server) and everything else works.

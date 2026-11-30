@@ -6,7 +6,7 @@ A plain-language guide to what the app does and how. For setup see [README.md](R
 
 ## The idea
 
-Chronos View lets you walk down real streets in 360° and go back in time to see how the same spot looked in earlier years. For each photo it shows the real weather and sun at the moment it was taken, and it can reimagine the street with AI (snow, a rainy night, a watercolour…) while keeping its buildings.
+Chronos View lets you walk down real streets in 360° and go back in time to see how the same spot looked in earlier years. For each photo it shows the real weather and sun at the moment it was taken, and it can reimagine the street with AI (snow, a rainy night, a cyberpunk city) while keeping its buildings.
 
 It uses only free services:
 
@@ -16,7 +16,8 @@ It uses only free services:
 | **OpenFreeMap** / OpenStreetMap | The map |
 | **Open-Meteo** | Historical weather (CC BY 4.0) |
 | **Nominatim** (OpenStreetMap) | Place search |
-| Open AI models from **Hugging Face** | Depth maps, sky and rider detection, looks |
+| Open AI models from **Hugging Face** | Depth maps, sky and rider detection |
+| **Cloudflare Workers AI** (free tier) | Making looks (FLUX.2 [klein]) |
 
 ## The screen
 
@@ -91,24 +92,21 @@ To keep the screen calm:
 
 ### Looks (AI styles)
 
-Open with the wand button or `L`. A look takes about a minute (30 s at **Quick** quality). You can keep looking around meanwhile, and the new look grows in over two seconds, ground and roofs first.
+Open with the wand button or `L`. A new look takes about **10 seconds**. You can keep looking around meanwhile, and the new look grows in over two seconds, ground and roofs first.
 
-| Kind | Presets | What changes |
-|---|---|---|
-| Light | Sunlight | Light only: lit walls warmer and brighter, others in shade |
-| Weather | Snow, Rainy night, Autumn | The ground, roofs and sky a lot, the walls only a little; outlines stay put |
-| Styles | Watercolour, Ukiyo-e, Pixel art, Film noir, Oil painting, Cyberpunk night | The whole picture is repainted, keeping the layout |
-| Your own | Any description you type | Like a style |
+| Preset | What you see |
+|---|---|
+| **Snow** | An overcast winter day: a grey sky, soft light with no shadows, thick snow on the ground, roofs, cars and ledges, with tyre tracks and footprints. |
+| **Rainy night** | Night with glowing street lamps and lit windows, wet cobbles reflecting the lights, and people with umbrellas. |
+| **Cyberpunk night** | A different city: neon signs and shop boards on the buildings, billboards, cables overhead, steam, and a smoggy night sky. |
 
-The card shows the presets, a box to type your own description, and a status line with the next action (**Make it here**, **Cancel**, or **Make the weather version** for an older look). Everything else is under **Options**:
+The card shows the three presets and a status line with the next action (**Make it here** or **Cancel**). Everything else is under **Options**:
 
 | Control | What it does |
 |---|---|
 | **Strength** | Blends from the photo (0%) to the look (100%). |
-| **Photo detail** | Keeps the photo's own windows, signs and textures under the look's colours. At 0% you see the look exactly as the AI made it. |
-| **Weather effects** | Fog that thickens with real distance, snow or rain falling in 3D (hidden behind buildings), wet ground with reflecting puddles. They come with Snow, Rainy night, Autumn, Film noir and Cyberpunk night, and with descriptions that mention snow, rain, fog or puddles. |
-| **Light** | As photographed, the **sun at capture time**, or a sun you choose (direction and height). |
-| **Quality** | Standard (about a minute) or Quick (about 30 s, lower resolution). |
+| **Photo detail** | Lays the photo's own fine detail over the look. Each preset starts at its own setting: Snow and Rainy night a little, Cyberpunk none (its signs only exist in the look). At 0% you see the look exactly as the AI made it. |
+| **Weather effects** | Fog that thickens with real distance, snow or rain falling in 3D (hidden behind buildings), wet ground with reflecting puddles. |
 
 **Photo / Look** at the top of the card (or `B`) fades between the original and the look.
 
@@ -133,7 +131,7 @@ The look, consistency and playback controls appear once a route is open.
 
 | Consistency | What it does |
 |---|---|
-| *Smooth* (default) | Starts each stop from the previous stop's look, moved to the new viewpoint, so stops flicker much less. |
+| *Smooth* (default) | Starts each stop from the previous stop's look, moved to the new viewpoint, so stops flicker much less. *Not yet with the new 10-second looks (see Limits).* |
 | *Smooth + colour lock* | The same, and also matches colours to the first stop. |
 | *Independent* | Makes each stop on its own. |
 
@@ -228,12 +226,11 @@ Both are saved next to the panorama, so they are only ever made once.
 
 | Part | How |
 |---|---|
-| The AI | **Stable Diffusion 1.5** repaints the photo from a prompt; **ControlNet Depth** keeps walls, roofs and the street in place. |
-| Weather looks | From the depth map the app finds surfaces facing up (ground, roofs, ledges) and the sky, and changes those a lot and the walls only a little. **ControlNet Canny** holds the photo's outlines. |
-| Over the photo | The viewer keeps the photo underneath: the look's broad colours and light, the photo's fine detail. Fog, wet ground and falling snow or rain are drawn live in 3D, not saved in the image. |
-| No seam | The panorama is treated as a loop, so its left and right edges join without a seam. |
-| Sun | Surfaces facing the chosen sun are brightened and warmed before the AI repaints, which it turns into believable light. |
-| Saved once | Each look is saved with everything that made it (preset, prompt, sun, seed), so the same request is never made twice. |
+| The AI | **FLUX.2 [klein]**, an image-editing model, runs on **Cloudflare Workers AI** (free: about 85 looks a day). The backend sends the photo with a written instruction ("turn this into an overcast winter day… keep every building and sign"), and the model returns the edited panorama. |
+| No seam | The model doesn't know the panorama wraps around, so the backend asks twice: once as it is, once turned halfway round. Near the join it uses the second answer, so there's no seam behind you. |
+| Over the photo | The viewer keeps the photo underneath. Fog, wet ground and falling snow or rain are drawn live in 3D, not saved in the image. |
+| Saved once | Each look is saved with what made it (preset, model, seed), so the same request is never made twice. |
+| Offline | Without the Cloudflare keys or the backend, stored looks still show; new ones can't be made. The older Stable Diffusion looks made on the Mac (before 29 November) are kept on disk but no longer shown. |
 
 ### Tours
 
@@ -265,12 +262,12 @@ Both are saved next to the panorama, so they are only ever made once.
 |---|---|---|
 | Depth maps and rider masks | `data/panos/<id>/` | Until the depth model changes |
 | Exported panoramas | `data/panos/<id>/` | Permanently |
-| Looks | `data/panos/<id>/looks/` | Until the style model changes |
+| Looks | `data/panos/<id>/looks/` | Until the look model or its instructions change |
 | Routes and each stop's look | `data/routes/<id>.json` | Permanently (the demo route is part of the project) |
 | Weather for each place and day | Browser storage | Until the browser clears it |
 | Capture-time choices | Browser storage (and `meta.json` on Export) | Permanently |
 | Look settings, walking settings, chosen look, place searches | Browser storage | Until the browser clears it |
-| AI models (about 3.5 GB) | Hugging Face cache in your home folder | Downloaded once |
+| AI models (about 1 GB for depth; looks run on Cloudflare) | Hugging Face cache in your home folder | Downloaded once |
 | Nearby panoramas, decoded depth maps, year alignments | Browser memory | Until you close the tab |
 | Panorama images | Fetched from Mapillary each time | Not saved |
 
@@ -325,13 +322,13 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 - [ ] With Open-Meteo blocked, the card says weather is unavailable but the sun still works.
 
 **Looks**
-- [ ] `L` opens Looks; **Snow** starts and the spinner shows the steps and time left.
+- [ ] `L` opens Looks with three presets; **Snow** starts and is ready in about 10 seconds.
 - [ ] The snow grows in, ground and roofs first; buildings, windows and signs stay real; no seam behind you.
 - [ ] Snow falls in front of buildings and drifts as you walk; far buildings fade into fog.
 - [ ] Under **Options**, **Strength**, **Photo detail** and **Weather effects** work as described above.
 - [ ] **Rainy night** shows rain and wet ground with reflecting puddles.
-- [ ] `B` fades between photo and look; **Light → Choose the sun** lights opposite walls for opposite suns.
-- [ ] Your own description (e.g. "a street on Mars") works.
+- [ ] **Cyberpunk night** shows neon signs on the buildings, not just pink light; **Photo detail** jumps to 0%.
+- [ ] `B` fades between photo and look.
 - [ ] A styled spot shows its look at once on return, even with the backend stopped.
 
 **Tours**
@@ -355,7 +352,7 @@ Tick these off when testing by hand. Start the backend and the frontend first (s
 | Weather | Historical weather covers a ~25 km area, so it can disagree with the photo. The time check needs a visible sun. |
 | Compare | Things in only one year (cars, people) show as ghosts. |
 | Loading | Walking can pause briefly if Mapillary is slow. |
-| Looks | About a minute per panorama on an M3 Pro; a 20-stop tour takes about 20 minutes. Small things (signs, cars) can change between stops. Looks made before 29 November repaint the whole picture; the card offers **Make the weather version**. |
+| Looks | About 10 s per panorama, up to about 85 a day on the free tier. The model sees the panorama at low resolution, so looks are soft up close. Small things (signs, cars) can change between stops, and Snow can still reshape open areas. Tours make each stop on its own for now (the consistency choice has no effect yet), and the demo route's older looks no longer show until it is made again. |
 | Tours | Use each panorama's own depth map; there's no combined 3D model of the street yet. |
 
 **Coming next:** highlighting what changed between years. See [PLAN.md](PLAN.md) for the full roadmap.
