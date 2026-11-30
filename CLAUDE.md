@@ -82,7 +82,9 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Keep depth work off the walking path: PNGs decode in a worker (`depth/decodeAsync.ts`), textures preload via `viewer.preloadDepth`, and backend jobs wait for `depth.setWalking(false)` + 1.2 s (they share the GPU).
 - **Looks (Stage 5):**
   - `pipeline/stylize.py`: SD 1.5 + ControlNet Depth, own denoising loop; `wrap_horizontally` makes every Conv2d wrap left/right (no seam). Keep it on any new model.
-  - `LookParams` is the cache key and the lookup key: the sun is in the pano's **image frame** (`looks/params.ts` `sunInImage`, Python `consistency.sun_in_image`), whole degrees. Change the prompt/preset text → bump `STYLIZE_VERSION`.
+  - Weather is shown in two layers: an instant shader grade on the photo (`LookEffects` sat/bright/tint/sky/snow/fog/wet in `looks/effects.ts`, uniforms `uAtmo*`/`uSnow` in `viewer/lookShader.ts`, eased by `PanoViewer.stepAtmosphere`), then the ML look over it. The grade covers `(1 − k)` of what the look doesn't (no pop); with a look on screen only fog and wet ground use `k`. Wet ground and snow judge the ground by direction (depth normals are noisy); sky replacement and snow cover need depth.
+  - Painterly looks (`looks/params.ts` `isArtistic`: watercolour, ukiyo-e, pixel art, oil painting, or style words in a prompt) get no photo detail (`effectiveDetail`) and switch to `standard` size in `LooksController.setVibe`. Presets may carry their own `negative` prompt. Default size is `preview`.
+  - `LookParams` is the cache key and the lookup key: the sun is in the pano's **image frame** (`looks/params.ts` `sunInImage`, Python `consistency.sun_in_image`), whole degrees. Change the prompt/preset text or strengths → bump `STYLIZE_VERSION` (now `looks-v2`).
   - Looks live in `data/panos/<id>/looks/` with `index.json`; the frontend finds them by params (dev store first, then backend). Every look `.json` keeps the source pano and attribution.
   - The viewer draws a look **over** the photo (`viewer.setLook`, `transitionTo({ look })`, `lookShader.ts`); never put a look in the photo texture. Strength, photo detail and effects are viewer state (`LookBlend`), not `LookParams`.
   - Weather presets use `scope: 'regions'` (per-pixel strength from depth normals and sky + ControlNet Canny); `looks/params.ts` `lookScope` mirrors `stylize.default_scope`. `scope` is left out of `to_dict` when unset so older cache keys hold.
@@ -110,7 +112,8 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Colours and sizes come from the CSS variables in `style.css` (amber `--accent` = the sun and active state, violet `--compare` = the compared year, green only for map coverage). Icons are inline SVGs in `ui/icons.ts`.
   - Credits stay visible at every size (CC-BY-SA). Check new UI at 1440×860 and 390×800, and that walking still holds 60 fps.
 - **Errors:** use the typed errors in `core/errors.ts`; the UI maps them to messages.
-- **Smoothness:** never upload a large texture in one frame (`updateTexture` streams in strips). Measure frame times after viewer or loading changes.
+- **Smoothness:** never upload a large texture in one frame (`updateTexture` streams in strips). Measure frame times after viewer or loading changes. The viewer lowers its pixel ratio while animating if frames exceed 24 ms (`adaptResolution`, floor 0.75) and restores it after 90 fast frames; `viewer.frameMs` is the smoothed frame time.
+- **Checking visuals:** headless system Chrome works (`playwright-core` installed in a scratch folder, `--use-angle=metal`; open `#src=mapillary&pano=<id>`, click the Looks button, then a chip). Read screenshots rather than guessing at shaders.
 - **Cache keys:** `sha1(image bytes, op, params, model version)`. Looks go in `data/panos/<id>/looks/`.
 - **Style:** small modules; comments only for maths, API quirks and licensing; TS strict; Python type hints.
 

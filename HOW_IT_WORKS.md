@@ -91,13 +91,14 @@ To keep the screen calm:
 
 ### Looks (AI styles)
 
-Open with the wand button or `L`. A look takes about a minute (30 s at **Quick** quality). You can keep looking around meanwhile, and the new look grows in over two seconds, ground and roofs first.
+Open with the wand button or `L`. Pick a weather preset and the street changes **at once**: the sky, colours, snow, rain and fog appear straight away, with no waiting. The AI version of the look is made in the background (about 30 s at **Quick** quality, about two minutes for painted styles) and fades in over it. You can keep looking around meanwhile.
 
 | Kind | Presets | What changes |
 |---|---|---|
 | Light | Sunlight | Light only: lit walls warmer and brighter, others in shade |
 | Weather | Snow, Rainy night, Autumn | The ground, roofs and sky a lot, the walls only a little; outlines stay put |
-| Styles | Watercolour, Ukiyo-e, Pixel art, Film noir, Oil painting, Cyberpunk night | The whole picture is repainted, keeping the layout |
+| Styles | Watercolour, Ukiyo-e, Pixel art, Oil painting | Repainted as a real painting or print (strokes, washes, flat colour), keeping the layout. Made at the larger size, and the photo's own detail is not put back on top. |
+| Moody | Film noir, Cyberpunk night | Repainted as a photograph with a strong mood |
 | Your own | Any description you type | Like a style |
 
 The card shows the presets, a box to type your own description, and a status line with the next action (**Make it here**, **Cancel**, or **Make the weather version** for an older look). Everything else is under **Options**:
@@ -105,10 +106,10 @@ The card shows the presets, a box to type your own description, and a status lin
 | Control | What it does |
 |---|---|
 | **Strength** | Blends from the photo (0%) to the look (100%). |
-| **Photo detail** | Keeps the photo's own windows, signs and textures under the look's colours. At 0% you see the look exactly as the AI made it. |
-| **Weather effects** | Fog that thickens with real distance, snow or rain falling in 3D (hidden behind buildings), wet ground with reflecting puddles. They come with Snow, Rainy night, Autumn, Film noir and Cyberpunk night, and with descriptions that mention snow, rain, fog or puddles. |
+| **Photo detail** | Keeps the photo's own windows, signs and textures under the look's colours. At 0% you see the look exactly as the AI made it. Painted styles ignore it (the painting is the point). |
+| **Weather effects** | The instant weather: an overcast or night sky, cooler or warmer colours, snow lying on the ground, fog that thickens with real distance, snow or rain falling in 3D (hidden behind buildings), wet ground with reflecting puddles. They come with Sunlight, Snow, Rainy night, Autumn, Film noir and Cyberpunk night, and with descriptions that mention snow, rain, fog, puddles or night. Without a depth map you still get haze and a darker ground. |
 | **Light** | As photographed, the **sun at capture time**, or a sun you choose (direction and height). |
-| **Quality** | Standard (about a minute) or Quick (about 30 s, lower resolution). |
+| **Quality** | Quick (about 30 s, lower resolution, the default) or High quality (about two minutes). Painted styles pick High quality by themselves. |
 
 **Photo / Look** at the top of the card (or `B`) fades between the original and the look.
 
@@ -230,7 +231,11 @@ Both are saved next to the panorama, so they are only ever made once.
 |---|---|
 | The AI | **Stable Diffusion 1.5** repaints the photo from a prompt; **ControlNet Depth** keeps walls, roofs and the street in place. |
 | Weather looks | From the depth map the app finds surfaces facing up (ground, roofs, ledges) and the sky, and changes those a lot and the walls only a little. **ControlNet Canny** holds the photo's outlines. |
-| Over the photo | The viewer keeps the photo underneath: the look's broad colours and light, the photo's fine detail. Fog, wet ground and falling snow or rain are drawn live in 3D, not saved in the image. |
+| Over the photo | The viewer keeps the photo underneath: the look's broad colours and light, the photo's fine detail (not for painted styles). Fog, wet ground and falling snow or rain are drawn live in 3D, not saved in the image. |
+| Instant weather | Before the AI look exists, the viewer grades the photo itself: colours, a replaced sky, snow on the ground, fog and puddles, using the depth map. The AI look fades in over it and the grade fades out underneath, so nothing jumps. The same grade on every photo means the weather is consistent from place to place. |
+| Painted styles | Repainted harder than before (the AI is allowed to change most of the picture) with prompts that ask for brush strokes, washes or flat colour and tell it to avoid looking like a photograph. The cost is that small details like windows and people get simplified. |
+| Smooth on slow machines | If frames take too long, the viewer lowers its resolution a little and raises it again once things are quick. |
+| Ready sooner | The backend loads the style model when it starts, so the first look doesn't wait for it. |
 | No seam | The panorama is treated as a loop, so its left and right edges join without a seam. |
 | Sun | Surfaces facing the chosen sun are brightened and warmed before the AI repaints, which it turns into believable light. |
 | Saved once | Each look is saved with everything that made it (preset, prompt, sun, seed), so the same request is never made twice. |

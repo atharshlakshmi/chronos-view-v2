@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> **Status:** Stages 0–4 approved (`stage-0`…`stage-4`; 4 ran before 3). Stages 5, 6 and 6b done, awaiting approval. City: Helsinki Market Square ([SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
+> **Status:** Stages 0–4 approved (`stage-0`…`stage-4`; 4 ran before 3). Stages 5, 6, 6b and 6c done, awaiting approval. City: Helsinki Market Square ([SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
 > We build one stage at a time. At the end of each stage we stop, run it, test it by hand, and wait for a go-ahead. Live status and the decisions log are in [HANDOFF.md](HANDOFF.md); stable project context is in [CLAUDE.md](CLAUDE.md).
 
 ## Contents
@@ -17,6 +17,7 @@
    - [Stage 5: Vibes (ML relighting and stylization)](#stage-5-vibes-ml-relighting-and-stylization-l)
    - [Stage 6: Tour mode and consistency](#stage-6-tour-mode-and-consistency-l)
    - [Stage 6b: Realism pass](#stage-6b-realism-pass-m)
+   - [Stage 6c: Look quality and speed pass](#stage-6c-look-quality-and-speed-pass-m)
    - [Stage 7: Change highlighting](#stage-7-change-highlighting-m)
    - [Stage 8: Evaluation and user study](#stage-8-evaluation-and-user-study-m)
    - [Stage 9: Extras](#stage-9-extras)
@@ -198,6 +199,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 | 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | done, awaiting approval |
 | 6 | Tour mode and consistency | L | yes | done, awaiting approval |
 | 6b | Realism pass: walking feel, weather looks, calmer UI | M | yes | done, awaiting approval |
+| 6c | Look quality and speed: instant shader weather, painterly styles, adaptive resolution | M | yes | done, awaiting approval |
 | 7 | Change highlighting | M | yes | |
 | 8 | Evaluation and user study | M | yes | |
 | 9 | Extras | M–L each | mixed | |
@@ -352,6 +354,21 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Done when:** a user searches a new city, picks a ~10-pano route, generates a vibe, and walks it; the walk shows clearly less flicker than the baseline and warp error for layers 2–4 is below it; the Helsinki route with all presets runs with no backend.
 *Result (2026-11-24):* first 6 demo stops, Snow, 1024×512: warp error baseline 18.3, warp-and-refine 14.3 (−22%), + colour lock 14.8; ~25 s per stop. Snow (smooth) is precomputed for all 20 stops at 1536×768 (mean warp error 12.3; 34 min with the GPU shared, ~65 s per stop alone); the other presets are a `precompute_route --presets all` run away (shardable). A 3-stop route built and generated from the app (Follow street, Autumn, Quick) finished in 3.3 min (warp error 11.9).
 **Fallback:** start with 4 presets × 20 panos and shard across the two Macs. If geometry fusion is unreliable, fall back to per-pano depth.
+
+---
+
+### Stage 6c: Look quality and speed pass (M)
+
+**Goal:** (11-29, owner's report: effects wonky, slow and cheap) weather and styles that look good, appear fast and keep walking at 60 fps. Checked by rendering the demo pano in headless Chrome (system Chrome driven by `playwright-core` from a scratch folder, not a project dependency) and reading screenshots.
+
+- [x] **Weather without waiting:** an instant shader grade on the plain photo (`uAtmo*` in `viewer/lookShader.ts`): per-preset saturation, brightness and tint, sky replaced by an overcast or night tone where depth says sky, patchy snow on the ground, fog, wet ground. The ML look fades in over it; the grade fades out underneath. Data in `looks/effects.ts` (`LookEffects`)
+- [x] Depth-free fallback: haze towards the horizon and a darker ground when a pano has no depth (fog and wet ground used to do nothing there)
+- [x] Fixes found by looking: blocky puddles (depth normals are noisy: ground judged by direction, mostly-up normal), vertical sky stripes (no per-column fog colour on the sky), rain streaks thinner than a pixel (kept ≥ 1.5 px), night too bright, more and larger snowflakes
+- [x] **Painterly styles:** strength 0.8–0.88, ControlNet scale 0.6–0.7, own prompts and negative prompts (`Preset.negative`); `STYLIZE_VERSION` looks-v2. The viewer puts no photo detail over them (`isArtistic`, `effectiveDetail`) and they switch to the larger size
+- [x] **Speed:** looks default to Quick (1024×512); the style model loads at backend start (`LooksService.warm`, `CHRONOS_WARM_STYLE=0` to skip); dynamic resolution in the viewer (`adaptResolution`: pixel ratio 2 → 0.75 in steps while frames take > 24 ms, back after 90 fast frames)
+- [x] Walked in headless Chrome: 60 fps with the shader weather and with a cached ML Snow look
+- [ ] Not yet checked by eye: Ukiyo-e, Pixel art, Film noir, Cyberpunk, Sunlight and prompt-made effects; a fresh Quick look's timing; walking through rain
+- [ ] Ideas not built: on-screen frame-time overlay (`viewer.frameMs` exists), time-of-day slider, tile-based upscaling for sharper painterly looks, IP-Adapter reference images
 
 ---
 

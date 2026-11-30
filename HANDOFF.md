@@ -1,6 +1,6 @@
 # HANDOFF: current status
 
-Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-11-29.
+Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-11-29 (Stage 6c).
 
 ## Status
 
@@ -14,6 +14,7 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 5 Looks (ML relighting and styles) | **done, awaiting approval** | – |
 | 6 Tours and consistency | **done, awaiting approval** | – |
 | 6b Realism pass (walking feel, weather looks, calmer UI) | **done, awaiting approval** | – |
+| 6c Look quality and speed pass | **done, awaiting approval** | – |
 | 7–9 | not started | – |
 
 Tags are local only (not pushed). City: **Helsinki Market Square**; start location in `.env.example`.
@@ -28,10 +29,23 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 - **Depth (Stage 4):** `DepthProvider` loads depth from disk → backend cache → a backend job, for the current pano and its neighbours. Also a **Depth view** toggle (`V`) and a depth status line.
 - **Weather and sun (Stage 3):** the capture card (top left; **Details** for the full list) shows Open-Meteo weather and the sun at the capture hour, in local time, with a sun marker in the viewer. A per-sequence **capture-time check** compares the sun in the photo with the two readings of the timestamp; the user can override it, and Export saves it as `timeCorrection` in `meta.json`. No backend needed.
 - **UI (11-24 redesign, calmer 11-29):** full-window panorama with glass overlays: top bar (Looks, Tour, Export, ⚙) + capture card (top left), expandable mini-map (top right, `M`), activity pill (bottom left) for anything loading or computing, credits (bottom right); the years are chips in the capture card, and the compare bar (bottom centre) shows only while comparing. One card at a time in the left column (the capture card steps aside while Looks, Tour or ⚙ is open); less-used settings fold away (Looks → Options; ⚙ → Walking options, Keyboard shortcuts); the column stops above the compare bar and activity pill (`ui/layout.ts`).
-- **Looks (Stage 5):** the Looks card (wand, `L`): 10 presets or a prompt, light (as photographed / sun at capture time / chosen sun), quality (Standard 1536×768 ~65 s, Quick 1024×512 ~26 s). SD 1.5 + ControlNet Depth on the whole equirect with wrap-around convolutions (no seam); sun relighting via a depth-normal shading map in the init image. Photo/Look toggle (`B`, fades). Since 11-29 the viewer draws the look over the photo: **Strength**, **Photo detail** (look tones × photo detail) and **Weather effects** (depth fog, wet ground with reflections, 3D snow/rain) in the Looks card; a new look grows in from the up-facing surfaces. Weather presets (Snow, Rainy night, Autumn) are made with `scope: "regions"` (per-pixel strength from depth: up-facing and sky strong, facades light) plus ControlNet Canny. Looks are cached in `data/panos/<id>/looks/` and found again by their params, also offline and while walking.
+- **Looks (Stage 5):** the Looks card (wand, `L`): 10 presets or a prompt, light (as photographed / sun at capture time / chosen sun), quality (Quick 1024×512 ~26 s is the default; Standard 1536×768 ~65–130 s, chosen automatically for painterly styles). SD 1.5 + ControlNet Depth on the whole equirect with wrap-around convolutions (no seam); sun relighting via a depth-normal shading map in the init image. Photo/Look toggle (`B`, fades). Since 11-29 the viewer draws the look over the photo: **Strength**, **Photo detail** (look tones × photo detail) and **Weather effects** (depth fog, wet ground with reflections, 3D snow/rain) in the Looks card; a new look grows in from the up-facing surfaces. Weather presets (Snow, Rainy night, Autumn) are made with `scope: "regions"` (per-pixel strength from depth: up-facing and sky strong, facades light) plus ControlNet Canny. Looks are cached in `data/panos/<id>/looks/` and found again by their params, also offline and while walking.
+- **Look quality (Stage 6c, 11-29):** weather shows at once as a shader grade on the photo (sky, tint, snow cover, fog, wet ground, rain/snow particles) and the ML look fades in over it; painterly styles are repainted harder and shown without photo detail; the viewer lowers its resolution when frames run slow; the style model loads at backend start. See the 6c test steps below.
 - **Tours (Stage 6):** the Tour card (route icon, `T`): Nominatim place search; routes by **Follow street** or **Record my walk** (≤ 25 stops, saved in `data/routes/`); **Make … for all stops** runs one backend job in walking order (stops usable as they finish; amber on the map); consistency by warp-and-refine (previous stop's look warped through depth + SfM poses, refined by differential img2img) with optional LAB colour lock; Prev/Play/Next. The demo route (`data/routes/demo.json`) has Snow (smooth, 1536×768) precomputed for all 20 stops (mean warp error 12.3), plus Quick test looks for the first 6 stops in all three layers. Walking the route with looks holds 60 fps (one 33 ms frame over 4 steps).
 - **Backend:** FastAPI with a single-worker job queue: `/depth`, `/looks`, `/routes`, `/tours`, `/jobs`; timings in `data/eval/timings.jsonl`, tour warp errors in `data/eval/tours.jsonl`; `scripts/precompute_depth.py` and `scripts/precompute_route.py`. Depth for all 20 demo stops and the demo looks are on the owner's Mac (gitignored; `demo.json` is tracked).
 - **Tests:** 142 Vitest, 49 pytest (fake models).
+
+## How to test (Stage 6c: look quality and speed)
+
+Setup as below. Frontend only is enough for steps 1–4; the backend is needed for 5–7.
+
+1. **Instant weather:** Looks → **Snow** at any pano (even with the backend off): the sky turns overcast, colours cool and fade, snow lies in patches on the ground and falls in 3D, and nothing waits for the AI. **Rainy night**: dark blue night sky, rain streaks, wet ground reflecting the street. **Autumn**: warm tint.
+2. **No depth:** pick Snow at a pano without depth: haze towards the horizon and a lighter grade still show (no sky replacement or snow cover without depth).
+3. **Walking:** hold ↑ with Snow or Rainy night on: 60 fps (DevTools performance); the effects keep up through the steps.
+4. **Resolution:** on a slow machine the picture softens while walking and sharpens again after a few seconds (this is the dynamic resolution).
+5. **Hand-over:** with the backend on, **Make it here** on Snow: when the ML look arrives it fades in over the grade without a jump in brightness.
+6. **Painterly:** **Oil painting** and **Watercolour**: the quality switches to High quality by itself; after ~2 min the picture is a painting (visible strokes or washes), not the photo with a filter; **Photo detail** has almost no effect on them.
+7. **Warm-up:** restart the backend and `curl localhost:8000/health`: `models.styleLoaded` becomes `true` within ~20 s with no look requested.
 
 ## How to test (Stage 6b: realism pass)
 
@@ -131,6 +145,14 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 - Running `precompute_depth` for a pano the server is computing does redundant work (writes are atomic).
 - The build warns about a chunk over 500 kB (three.js + MapLibre).
 
+**Look quality (6c)**
+- The shader grade is a trick on the photo: night is a darker blue grade, not a relit scene, and the sky is replaced only where depth says sky (so none without depth; its edges are blocky from the coarse sky mask). Puddle reflections are plausible but a little streaky.
+- Painterly styles lose fine structure (windows, small objects) because they are repainted harder (strength 0.8+, ControlNet scale 0.6). A gentler strength is a one-line preset change. They are also soft: a 1536-wide look stretched over 360° has about 4 px per degree. Standard takes ~130 s on the M3 Pro, longer than the 65 s noted for the old settings.
+- `STYLIZE_VERSION` is now looks-v2: looks made earlier are ignored (not deleted) and have to be remade. Tour looks in the demo manifest keep working through the manifest.
+- Only Snow, Rainy night, Autumn, Oil painting and Watercolour were looked at after the change; the others use new prompts and strengths that are untested.
+- The backend loading the style model at start uses ~3 GB of memory straight away (`CHRONOS_WARM_STYLE=0` to skip).
+- Test pano used for checks: Mapillary 1045309900513475 (Market Square). Walking tests ran in headless Chrome, which holds vsync (60 fps) but is not the same as a real GPU under load.
+
 **Realism pass (6b)**
 - The new depth blend (soft depth test + angle weights) looked about the same as the old blend in A/B frames on the demo street; what still doubles is mostly people who moved between captures, and objects whose depth differs between the two panos.
 - The per-step depth ratio makes only small corrections on the demo street (0.96 / 1.04 on some steps, 1 on others); it acts only when it clearly improves agreement.
@@ -197,10 +219,14 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 | 11-29 | Rider mask `rig.png` from SegFormer on a view straight down, components touching the nadir; separate file next to depth, not a depth version bump | The depth model flattens the rider onto the ground, so depth can't find it, and comparing neighbouring photos matched plain street as well as the rider; a separate file needs no depth recompute and older depth works without it |
 | 11-29 | Calmer UI: one card at a time (capture card hidden while Looks/Tour/⚙ is open), fold-outs for less-used settings, tour controls only with a route; the left column's height is limited in JS to stop above bottom elements that share its width | Owner: "make the UI less complicated", and the column covered the years bar at phone size; a fixed CSS max-height can't know the years bar's height (it changes with Compare and wrapping) |
 | 11-29 | Years moved from a permanent bottom bar into the capture card (chips + Compare, hidden with one capture); the bottom bar is only the compare controls, shown while comparing, with × to close | Owner: the years bar made the screen cluttered; the card already shows the date, so the years belong next to it |
+| 11-29 | Weather is a shader grade first, ML look second (`uAtmo*`) | Looks took a minute and were inconsistent; a deterministic grade is instant, identical on every pano and covers panos without depth |
+| 11-29 | Painterly styles: strength 0.8+, ControlNet 0.6, own negatives, no photo detail, larger size | At 0.62 and 55% photo detail they read as filtered photos (owner: "cheap") |
+| 11-29 | Few-shot examples rejected | Stable Diffusion has no in-context learning; the nearest equivalent (IP-Adapter, LoRA) costs more than it gains here |
+| 11-29 | Default look quality Quick; dynamic resolution; style model warm-up | Owner: too slow. Quick is covered by the instant grade for weather; painterly styles override it |
 | 11-24 | Dev store sends file contents raw (it JSON-encoded Buffers, which broke `depth.json`/`index.json` reads) | Bug found while testing offline looks |
 
 ## Next steps
 
-1. Owner tests and approves Stages 5, 6 and 6b, then tag `stage-5`, `stage-6` and `stage-6b`. Push `main` and the tags when wanted.
+1. Owner tests and approves Stages 5, 6, 6b and 6c, then tag `stage-5`, `stage-6`, `stage-6b` and `stage-6c`. Push `main` and the tags when wanted.
 2. Optional precompute for the demo: `python -m backend.scripts.precompute_route demo --presets all --shard 1/2` on one Mac and `--shard 2/2` on the other (~20 min per preset), then copy `data/panos/*/looks/` and `data/routes/demo.json` across (merge the `looks` lists).
 3. Stage 7 (change highlighting) can reuse `pipeline/consistency.py`'s warp to compare years.
