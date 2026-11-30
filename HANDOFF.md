@@ -12,9 +12,9 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 4 Backend + depth + walking (done before 3) | approved | `stage-4` |
 | 3 Weather + sun | approved | `stage-3` |
 | 5 Looks (ML relighting and styles) | **done, awaiting approval** | – |
+| 5b Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | planned (**next**), not started | – |
 | 6 Tours and consistency | **done, awaiting approval** | – |
 | 6b Realism pass (walking feel, weather looks, calmer UI) | **done, awaiting approval** | – |
-| 5b Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | planned (**next**), not started | – |
 | 6c One shared street (shared geometry, looks that see each other) | planned (after 5b), not started | – |
 | 7–9 | not started | – |
 

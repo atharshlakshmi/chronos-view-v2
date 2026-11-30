@@ -15,9 +15,9 @@
    - [Stage 3: Weather and sun at capture time](#stage-3-weather-and-sun-at-capture-time-m)
    - [Stage 4: Backend, depth, smooth walking](#stage-4-backend-depth-smooth-walking-l)
    - [Stage 5: Vibes (ML relighting and stylization)](#stage-5-vibes-ml-relighting-and-stylization-l)
+   - [Stage 5b: Hosted looks, three presets](#stage-5b-hosted-looks-three-presets-m)
    - [Stage 6: Tour mode and consistency](#stage-6-tour-mode-and-consistency-l)
    - [Stage 6b: Realism pass](#stage-6b-realism-pass-m)
-   - [Stage 5b: Hosted looks, three presets](#stage-5b-hosted-looks-three-presets-m)
    - [Stage 6c: One shared street](#stage-6c-one-shared-street-xl)
    - [Stage 7: Change highlighting](#stage-7-change-highlighting-m)
    - [Stage 8: Evaluation and user study](#stage-8-evaluation-and-user-study-m)
@@ -200,9 +200,9 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 | 3 | Weather and sun at capture time | M | no | ✅ approved |
 | 4 | Backend, depth, smooth walking | L | yes | ✅ approved |
 | 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | done, awaiting approval |
+| 5b | Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | M | yes | planned (**next**) |
 | 6 | Tour mode and consistency | L | yes | done, awaiting approval |
 | 6b | Realism pass: walking feel, weather looks, calmer UI | M | yes | done, awaiting approval |
-| 5b | Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | M | yes | planned (**next**) |
 | 6c | One shared street: shared geometry and looks that see each other | XL | yes | planned (after 5b) |
 | 7 | Change highlighting | M | yes | |
 | 8 | Evaluation and user study | M | yes | |
@@ -327,6 +327,57 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 
 ---
 
+### Stage 5b: Hosted looks, three presets (M)
+
+**Goal:** the owner's request from 11-29: looks take too long to make locally, and there are too many to get any of them right. So looks are made by a **hosted model through a free API**, and only **three presets** are kept: **Snow, Rainy night, Cyberpunk night**. Each should look clearly right on the demo street before we move on. The viewer side (look drawn over the photo, Strength, Photo detail, weather effects, reveal, Photo/Look) stays as it is.
+
+**Why this provider:** Cloudflare Workers AI has a free daily quota (10,000 Neurons/day) with no card and an official REST API. It hosts **FLUX.2 [klein]**, which edits an input image from an instruction and takes up to 4 reference images (`input_image_0…3`). Those reference images are what tours need for consistency. It also hosts SD 1.5 img2img as a backup model. Other options were checked and rejected as the default: Hugging Face ZeroGPU Spaces give only a few minutes (≈3 calls) a day, HF Inference credits are tiny, and Gemini's image model has no dependable free API tier. A free Colab GPU running our own loop stays the fallback if the spike fails.
+
+**Cut** (removed from the UI and the plan; code removed, cached files left on disk and ignored)
+- [ ] Presets: sunlight, autumn, watercolour, ukiyo-e, pixel art, film noir, oil painting. Kept: snow, rainy night, cyberpunk night (`PRESETS`, `GET /looks/presets`, Looks card, `precompute_route --presets all`)
+- [ ] The free-text prompt box. It can come back once the three presets are good
+- [ ] **Light** (sun relighting via the shading map) and **Quality** (Standard/Quick): two of the three looks are night scenes, and the API runs at one size. `LookParams` keeps the fields optional so old cache keys still parse
+- [ ] Tour consistency choices: one method only (the best one from the spike below); the layer picker goes
+
+**1. Spike first** (go/no-go written up here before building)
+- [ ] `backend/scripts/spike_hosted_looks.py`: demo stops 3, 8 and 14 × 3 presets × models `flux-2-klein-4b` (Apache 2.0), `flux-2-klein-9b` and `sd-v1-5-img2img`. Record time per call, Neurons used, input/output size limits (klein takes inputs under 512×512), and side-by-side images next to the current local looks
+- [ ] Check: buildings, signs and the lamp post kept; no seam behind the camera; the poles are not smeared; the night looks get lit windows and street lights, not a dark photo
+- [ ] Pick the model and write a prompt per preset (instruction style, e.g. "make it a snowy winter day, snow on the ground and roofs, keep every building and sign"). Prompt changes bump `STYLIZE_VERSION`
+
+**2. Backend**
+- [ ] `pipeline/hosted.py`: a `LooksProvider` interface with `CloudflareProvider` (default) and `LocalProvider` (the current SD + ControlNet loop, offline only). Picked by `CHRONOS_LOOKS_PROVIDER`; `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env` and `.env.example`. Tests use a fake provider (`create_app(load_models=…)`)
+- [ ] **Equirect handling:** send the pano at the largest size the model takes (2:1 inside its limit); fix the seam with a second call on the pano rolled by 180° and a cosine blend in a band around the seam (skip it if the spike shows no seam). The low-resolution look is fine: the viewer uses the look's tones and the photo's detail (**Photo detail**)
+- [ ] **Regions for Snow and Rainy night:** keep `region_strengths` (depth normals + sky) but apply it after the API call as a per-pixel blend between the photo and the result, so facades stay close to the photo. Cyberpunk is whole-picture
+- [ ] Cache key: `sha1(image bytes, op, params, provider + model + STYLIZE_VERSION)`; every look `.json` keeps the source pano, attribution and the provider/model used
+- [ ] Jobs: the call runs in the job worker with `ctx.progress()` (upload → generate → seam → save) and `ctx.cancelled()`; retries with backoff on 429/5xx
+- [ ] **Quota:** a daily Neuron counter in `data/eval/quota.json`; a typed `QuotaExceededError` → "Daily free limit reached, try again tomorrow; stored looks still work". Timings go to `data/eval/timings.jsonl` as before
+
+**3. Tours with the hosted model**
+- [ ] Consistency: warp the previous stop's look into the next stop through both depth maps (`consistency.warp_to`, unchanged) and send it as a second reference image; then composite: covered pixels lean on the warped look, new areas on the fresh result, feathered edges. Colour lock to the first stop
+- [ ] Measure `warp_error` on the 20 demo stops for each preset; target below the local result (Snow 12.3)
+- [ ] Precompute all three presets for the demo route (60 looks, ~120 calls with the seam pass, spread over a few days of free quota; `precompute_route` is resumable) and ship them in the dev store so the demo works offline
+
+**4. Frontend**
+- [ ] Looks card: three preset buttons with thumbnails from the current pano once made, the status line and **Options** (Strength, Photo detail, Weather effects). Prompt, Light and Quality controls removed
+- [ ] Activity pill shows the hosted job (uploading / generating / finishing) with Cancel; the quota message when the limit is hit; offline or no token → the card explains and stored looks still show
+- [ ] Per preset, tune the viewer side: default Strength and Photo detail, and the effects (`looks/effects.ts`): snow particles + fog for Snow, rain + wet ground for Rainy night, wet ground + neon-tinted fog for Cyberpunk
+
+**Done when:**
+- On the demo street, each of the three presets is made in **≤ 20 s** per pano (vs 26–65 s locally), with no visible seam, and keeps the buildings, signs and lamp post.
+- The owner looks at all three on stops 3, 8 and 14 and approves each one. This is the "perfected" check, so tweaks loop here until they pass.
+- A 10-stop tour in one preset generates in ≤ 5 min with warp error ≤ 12.3.
+- No token, no network or an empty quota each fail soft with a clear message, and stored looks still work offline.
+- Attribution (Mapillary creator + CC-BY-SA, plus the model used) is on screen and in every look `.json`.
+
+**Fallbacks:** if FLUX.2 [klein] changes the buildings too much, use SD 1.5 img2img on Workers AI at low strength with the regions blend. If no hosted model keeps the architecture, run our own SD + ControlNet loop on a free Colab/Kaggle GPU behind the same `LooksProvider` (the Stage 4 notebook item). If the free quota is too small for the demo, precompute over several days and cache.
+
+**Risks:**
+- Cloudflare can change models, limits or the free tier; the provider interface and cache keep stored looks working whatever happens.
+- Pano images leave the machine. They are public CC-BY-SA Mapillary images with faces and plates already blurred, and only the backend sends them.
+- The small input size of the edit models: if the look is too soft even with Photo detail, edit 4 perspective crops (front, right, back, left) and stitch them back with the depth-normal blend.
+
+---
+
 ### Stage 6: Tour mode and consistency (L)
 
 **Goal:** Let users **find any place, pick a short route, generate a vibe for the whole route up front**, then walk it with stable looks and smooth in-between views. The Helsinki demo route ships precomputed so the demo is instant and offline.
@@ -396,57 +447,6 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Done when:** holding ↑ on the demo street walks at a walking pace along a smooth path at 60 fps; Snow made in the app keeps the street's buildings and signs, with snow on the ground; fog, snow and rain appear over looks only.
 *UI result (2026-11-29):* at 390×800 with Compare on and Looks → Options open, the column ends at 641 px and the bar starts at 651 px (before: the cards covered the years bar). After moving the years into the card, the bottom of the screen is empty except the credits until Compare is on; all 7 years at Market Square fit in the card on two lines at 1440 px and three at 390 px.
 *Result (2026-11-29):* headless Chrome on the M3 Pro (Metal): 8 s held walk on the demo street, depth warp on every step, 919 frames, median and p95 16.7 ms, none over 33 ms; idle with rain effects 16.7 ms p95. Real models, demo stop 3, Snow at 1024×512: the whole-picture look turns the market into a snow hill and rebuilds the facades; the regions look keeps the buildings, lamp post, signs and people with snow on the ground (mean strength 0.55; seam diff 2.87 vs adjacent 3.01). A/B frames of the old and new depth blend on the demo street look about the same (remaining doubles are people who moved between captures); the depth ratio fit makes small corrections there (0.96 / 1.04 on two of four steps, 1 on the rest).
-
----
-
-### Stage 5b: Hosted looks, three presets (M)
-
-**Goal:** the owner's request from 11-29: looks take too long to make locally, and there are too many to get any of them right. So looks are made by a **hosted model through a free API**, and only **three presets** are kept: **Snow, Rainy night, Cyberpunk night**. Each should look clearly right on the demo street before we move on. The viewer side (look drawn over the photo, Strength, Photo detail, weather effects, reveal, Photo/Look) stays as it is.
-
-**Why this provider:** Cloudflare Workers AI has a free daily quota (10,000 Neurons/day) with no card and an official REST API. It hosts **FLUX.2 [klein]**, which edits an input image from an instruction and takes up to 4 reference images (`input_image_0…3`). Those reference images are what tours need for consistency. It also hosts SD 1.5 img2img as a backup model. Other options were checked and rejected as the default: Hugging Face ZeroGPU Spaces give only a few minutes (≈3 calls) a day, HF Inference credits are tiny, and Gemini's image model has no dependable free API tier. A free Colab GPU running our own loop stays the fallback if the spike fails.
-
-**Cut** (removed from the UI and the plan; code removed, cached files left on disk and ignored)
-- [ ] Presets: sunlight, autumn, watercolour, ukiyo-e, pixel art, film noir, oil painting. Kept: snow, rainy night, cyberpunk night (`PRESETS`, `GET /looks/presets`, Looks card, `precompute_route --presets all`)
-- [ ] The free-text prompt box. It can come back once the three presets are good
-- [ ] **Light** (sun relighting via the shading map) and **Quality** (Standard/Quick): two of the three looks are night scenes, and the API runs at one size. `LookParams` keeps the fields optional so old cache keys still parse
-- [ ] Tour consistency choices: one method only (the best one from the spike below); the layer picker goes
-
-**1. Spike first** (go/no-go written up here before building)
-- [ ] `backend/scripts/spike_hosted_looks.py`: demo stops 3, 8 and 14 × 3 presets × models `flux-2-klein-4b` (Apache 2.0), `flux-2-klein-9b` and `sd-v1-5-img2img`. Record time per call, Neurons used, input/output size limits (klein takes inputs under 512×512), and side-by-side images next to the current local looks
-- [ ] Check: buildings, signs and the lamp post kept; no seam behind the camera; the poles are not smeared; the night looks get lit windows and street lights, not a dark photo
-- [ ] Pick the model and write a prompt per preset (instruction style, e.g. "make it a snowy winter day, snow on the ground and roofs, keep every building and sign"). Prompt changes bump `STYLIZE_VERSION`
-
-**2. Backend**
-- [ ] `pipeline/hosted.py`: a `LooksProvider` interface with `CloudflareProvider` (default) and `LocalProvider` (the current SD + ControlNet loop, offline only). Picked by `CHRONOS_LOOKS_PROVIDER`; `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env` and `.env.example`. Tests use a fake provider (`create_app(load_models=…)`)
-- [ ] **Equirect handling:** send the pano at the largest size the model takes (2:1 inside its limit); fix the seam with a second call on the pano rolled by 180° and a cosine blend in a band around the seam (skip it if the spike shows no seam). The low-resolution look is fine: the viewer uses the look's tones and the photo's detail (**Photo detail**)
-- [ ] **Regions for Snow and Rainy night:** keep `region_strengths` (depth normals + sky) but apply it after the API call as a per-pixel blend between the photo and the result, so facades stay close to the photo. Cyberpunk is whole-picture
-- [ ] Cache key: `sha1(image bytes, op, params, provider + model + STYLIZE_VERSION)`; every look `.json` keeps the source pano, attribution and the provider/model used
-- [ ] Jobs: the call runs in the job worker with `ctx.progress()` (upload → generate → seam → save) and `ctx.cancelled()`; retries with backoff on 429/5xx
-- [ ] **Quota:** a daily Neuron counter in `data/eval/quota.json`; a typed `QuotaExceededError` → "Daily free limit reached, try again tomorrow; stored looks still work". Timings go to `data/eval/timings.jsonl` as before
-
-**3. Tours with the hosted model**
-- [ ] Consistency: warp the previous stop's look into the next stop through both depth maps (`consistency.warp_to`, unchanged) and send it as a second reference image; then composite: covered pixels lean on the warped look, new areas on the fresh result, feathered edges. Colour lock to the first stop
-- [ ] Measure `warp_error` on the 20 demo stops for each preset; target below the local result (Snow 12.3)
-- [ ] Precompute all three presets for the demo route (60 looks, ~120 calls with the seam pass, spread over a few days of free quota; `precompute_route` is resumable) and ship them in the dev store so the demo works offline
-
-**4. Frontend**
-- [ ] Looks card: three preset buttons with thumbnails from the current pano once made, the status line and **Options** (Strength, Photo detail, Weather effects). Prompt, Light and Quality controls removed
-- [ ] Activity pill shows the hosted job (uploading / generating / finishing) with Cancel; the quota message when the limit is hit; offline or no token → the card explains and stored looks still show
-- [ ] Per preset, tune the viewer side: default Strength and Photo detail, and the effects (`looks/effects.ts`): snow particles + fog for Snow, rain + wet ground for Rainy night, wet ground + neon-tinted fog for Cyberpunk
-
-**Done when:**
-- On the demo street, each of the three presets is made in **≤ 20 s** per pano (vs 26–65 s locally), with no visible seam, and keeps the buildings, signs and lamp post.
-- The owner looks at all three on stops 3, 8 and 14 and approves each one. This is the "perfected" check, so tweaks loop here until they pass.
-- A 10-stop tour in one preset generates in ≤ 5 min with warp error ≤ 12.3.
-- No token, no network or an empty quota each fail soft with a clear message, and stored looks still work offline.
-- Attribution (Mapillary creator + CC-BY-SA, plus the model used) is on screen and in every look `.json`.
-
-**Fallbacks:** if FLUX.2 [klein] changes the buildings too much, use SD 1.5 img2img on Workers AI at low strength with the regions blend. If no hosted model keeps the architecture, run our own SD + ControlNet loop on a free Colab/Kaggle GPU behind the same `LooksProvider` (the Stage 4 notebook item). If the free quota is too small for the demo, precompute over several days and cache.
-
-**Risks:**
-- Cloudflare can change models, limits or the free tier; the provider interface and cache keep stored looks working whatever happens.
-- Pano images leave the machine. They are public CC-BY-SA Mapillary images with faces and plates already blurred, and only the backend sends them.
-- The small input size of the edit models: if the look is too soft even with Photo detail, edit 4 perspective crops (front, right, back, left) and stitch them back with the depth-normal blend.
 
 ---
 
