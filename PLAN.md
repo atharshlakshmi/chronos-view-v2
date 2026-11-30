@@ -1,6 +1,6 @@
 # chronos-view-v2: Implementation Plan
 
-> **Status:** Stages 0–4 approved (`stage-0`…`stage-4`; 4 ran before 3). Stages 5, 6 and 6b done, awaiting approval. **Stage 5b (hosted looks, three presets) is next** (owner, 11-29: local generation is too slow); Stage 6c (one shared street) follows. City: Helsinki Market Square ([SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
+> **Status:** Stages 0–6b approved (`stage-0`…`stage-6b`; 4 ran before 3). **Stage 6c (one shared street) is in progress**, Part A (shared geometry) first; Stage 5b (hosted looks) comes before 6c Part B, which is planned on top of it. City: Helsinki Market Square ([SPIKE_RESULTS.md](SPIKE_RESULTS.md)).
 > We build one stage at a time. At the end of each stage we stop, run it, test it by hand, and wait for a go-ahead. Live status and the decisions log are in [HANDOFF.md](HANDOFF.md); stable project context is in [CLAUDE.md](CLAUDE.md).
 
 ## Contents
@@ -199,11 +199,11 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 | 2 | Time travel | M | no | ✅ approved |
 | 3 | Weather and sun at capture time | M | no | ✅ approved |
 | 4 | Backend, depth, smooth walking | L | yes | ✅ approved |
-| 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | done, awaiting approval |
-| 5b | Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | M | yes | planned (**next**) |
-| 6 | Tour mode and consistency | L | yes | done, awaiting approval |
-| 6b | Realism pass: walking feel, weather looks, calmer UI | M | yes | done, awaiting approval |
-| 6c | One shared street: shared geometry and looks that see each other | XL | yes | planned (after 5b) |
+| 5 | Vibes: ML relighting and stylization (preview mode) | L | yes | ✅ approved |
+| 5b | Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | M | yes | planned (before 6c Part B) |
+| 6 | Tour mode and consistency | L | yes | ✅ approved |
+| 6b | Realism pass: walking feel, weather looks, calmer UI | M | yes | ✅ approved |
+| 6c | One shared street: shared geometry and looks that see each other | XL | yes | in progress (Part A) |
 | 7 | Change highlighting | M | yes | |
 | 8 | Evaluation and user study | M | yes | |
 | 9 | Extras | M–L each | mixed | |
@@ -214,7 +214,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 - **Stage 4 ran before Stage 3** (decided 2026-11-22): they are independent and Stage 5 needs both.
 - Evaluation is threaded: timing from Stage 4, warp error in Stage 6, final tables and study in Stage 8.
 - Local generation took 26–65 s per pano on the M3 Pro, too slow for the owner, so **Stage 5b moves looks to a hosted model** and cuts them to three presets before Stage 6c builds on them. Tours are still generated ahead of walking.
-- **Stage 5b runs before 6c** (decided 11-29): 6c's shared looks are planned on top of the 5b pipeline, not the local SD loop.
+- **Stage 6c Part A runs before 5b** (owner, 11-29: 6c is the improvement wanted most). Part A (geometry and walking) doesn't depend on looks; 5b comes before 6c Part B, whose shared looks are planned on top of the 5b pipeline.
 
 ---
 
