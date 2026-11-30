@@ -16,13 +16,15 @@ export interface TourPanelHandlers {
   onPlay: () => void;
 }
 
+// Hosted looks ignore the older warp-and-refine layers, so only these two are offered;
+// stored tours made with them still show their names in the look list.
 const LAYERS: { value: string; label: string }[] = [
-  { value: 'warp', label: 'Smooth (warp and refine)' },
-  { value: 'warp+colour', label: 'Smooth + colour lock' },
-  { value: '', label: 'Independent (baseline)' },
+  { value: 'shared', label: 'Shared street (one look for all stops)' },
+  { value: '', label: 'Independent (each stop on its own)' },
 ];
 
 function layerName(c: Consistency): string {
+  if (c === 'shared') return 'shared street';
   return c === 'warp+colour' ? 'smooth + colour' : c === 'warp' ? 'smooth' : 'independent';
 }
 

@@ -21,11 +21,16 @@ import time
 from pathlib import Path
 from typing import Any
 
+import cv2
+import numpy as np
+
 from backend.api import mapillary
 from backend.api.cache import pano_dir, sha1_bytes, valid_pano_id, write_json_atomic
 from backend.api.depth_service import decode_equirect
 from backend.api.jobs import Job, JobContext, JobQueue
 from backend.api.looks_service import LooksService
+from backend.pipeline import hosted
+from backend.pipeline.appearance import APPEARANCE_VERSION, Keyframe, bake, keyframe_indices
 from backend.pipeline.consistency import (
     colour_lock,
     refine_mask,
@@ -44,6 +49,11 @@ from backend.pipeline.stylize import (
 )
 
 MAX_STOPS = 25
+# Appended to a keyframe's prompt when it is shown the street's look so far (input_image_1).
+REFERENCE_HINT = (
+    "The second image shows this same view already restyled: match its style, colours, light, "
+    "weather and sky exactly wherever it shows the same things."
+)
 
 
 class BadTour(ValueError):
@@ -218,6 +228,8 @@ class TourService:
         consistency: str | None,
         vid: str,
     ) -> dict[str, Any]:
+        if consistency == "shared":
+            return self.run_shared(ctx, route, vibe, vid)
         stops = route["stops"]
         n = len(stops)
         origin = (stops[0]["lat"], stops[0]["lng"])
@@ -315,6 +327,188 @@ class TourService:
             "lookId": vid,
             "label": label,
             "consistency": consistency or "baseline",
+            "stops": done,
+            "failed": failed,
+            "meanWarpError": manifest["meanWarpError"],
+            "seconds": round(time.time() - t0, 1),
+        }
+        eval_log = self.data_dir / "eval" / "tours.jsonl"
+        eval_log.parent.mkdir(parents=True, exist_ok=True)
+        with eval_log.open("a") as f:
+            f.write(json.dumps({k: v for k, v in summary.items() if k != "stops"}) + "\n")
+        return summary
+
+    # ------------------------------------------------------------ shared street (Stage 6c B)
+
+    def run_shared(self, ctx: JobContext, route: dict[str, Any], vibe: dict[str, Any], vid: str) -> dict[str, Any]:
+        """One look for the whole street (pipeline/appearance.py). Keyframes (every 4th stop
+        and the last) are made first, each shown the street's look so far as a reference.
+        Then every stop is baked: surfaces the keyframes saw well get their pixels (the same
+        at every stop); the rest (near ground, rig, unseen corners) comes from the stop's own
+        look, made with the shared view as its reference. All looks are cached by key, so a
+        rerun resumes."""
+        stops = route["stops"]
+        n = len(stops)
+        origin = (stops[0]["lat"], stops[0]["lng"])
+        width, height = hosted.HOSTED_SIZE if vibe.get("engine") == "hosted" else SIZES[vibe["size"]]
+        label = PRESETS[vibe["preset"]].label if vibe["preset"] else vibe["prompt"][:40]
+        t0 = time.time()
+        failed: dict[str, str] = {}
+        loaded: dict[int, dict[str, Any]] = {}
+
+        def load(i: int) -> dict[str, Any] | None:
+            if i in loaded:
+                return loaded[i]
+            stop = stops[i]
+            try:
+                image = self._image(stop)
+                rgb = decode_equirect(image)
+                sha1 = sha1_bytes(image)
+                depth_m = self.looks.depth_for(ctx, stop["panoId"], rgb, sha1, lambda f, m: None)
+            except Exception as err:  # noqa: BLE001 - skip the stop, keep the tour going
+                failed[stop["panoId"]] = f"{type(err).__name__}: {err}"
+                ctx.update({"failed": failed})
+                return None
+            rig_png = pano_dir(self.data_dir, stop["panoId"]) / "rig.png"
+            rig = cv2.imread(str(rig_png), cv2.IMREAD_GRAYSCALE) if rig_png.exists() else None
+            pose = stop_pose(origin, stop["lat"], stop["lng"], stop["heading"], stop["rotation"])
+            loaded[i] = {"rgb": rgb, "sha1": sha1, "depth": depth_m, "pose": pose, "rig": None if rig is None else rig > 127}
+            return loaded[i]
+
+        def params_for(anchor: str | None) -> LookParams:
+            return LookParams.from_dict(
+                {
+                    "preset": vibe["preset"],
+                    "prompt": vibe["prompt"],
+                    "seed": vibe["seed"],
+                    "size": vibe["size"],
+                    "consistency": "shared",
+                    "anchor": anchor,
+                    "scope": None if vibe.get("engine") == "hosted" else default_scope(vibe["preset"], vibe["prompt"]),
+                    "engine": vibe.get("engine"),
+                }
+            )
+
+        def generate(i: int, st: dict[str, Any], params: LookParams, key: str, ref: Any, span: tuple[float, float], role: str) -> Any:
+            """The stop's own look (cached by key), with `ref` as the reference image."""
+            pid = stops[i]["panoId"]
+            if self.looks.stored(pid, key) is None:
+                refs = None
+                if ref is not None:
+                    rw, rh = hosted.input_size(width, height)
+                    refs = [cv2.resize(ref, (rw, rh), interpolation=cv2.INTER_AREA)]
+                first = first_look[0]
+                self.looks.make(
+                    ctx,
+                    pid,
+                    st["rgb"],
+                    st["sha1"],
+                    params,
+                    key,
+                    span=span,
+                    refs=refs,
+                    prompt_extra=REFERENCE_HINT if refs else "",
+                    post=(lambda x, ref=first: colour_lock(x, ref, 0.5)) if first is not None else None,
+                    extra={"tour": route["id"], "attribution": stops[i]["attribution"], "role": role},
+                )
+            return self.looks.read_rgb(pid, key)
+
+        kf_stops = keyframe_indices(n)
+        if vibe.get("engine") == "hosted":
+            self.looks.editor()
+            self.looks.ledger.check(2 * hosted.neurons_for(self.looks.hosted_version, [(496, 240)] * 2, width, height))
+        keyframes: list[Keyframe] = []
+        kf_keys: list[str] = []
+        kf_raw: dict[int, Any] = {}
+        first_look: list[Any] = [None]
+        for kn, i in enumerate(kf_stops):
+            ctx.raise_if_cancelled()
+            span = (0.4 * kn / len(kf_stops), 0.4 * (kn + 1) / len(kf_stops))
+            ctx.progress(span[0], f"keyframe {kn + 1}/{len(kf_stops)} (stop {i + 1})")
+            st = load(i)
+            if st is None:
+                continue
+            params = params_for(kf_keys[-1] if kf_keys else None)
+            key = self.looks.key_for(st["sha1"], params)
+            ref = bake(st["rgb"], st["depth"], st["pose"], keyframes, width, height).rgb if keyframes else None
+            look = generate(i, st, params, key, ref, span, "keyframe")
+            first_look[0] = first_look[0] if first_look[0] is not None else look
+            keyframes.append(Keyframe(look, st["depth"], st["pose"], st["rig"]))
+            kf_keys.append(key)
+            kf_raw[i] = look
+        if not keyframes:
+            raise BadTour("No stop could be loaded")
+
+        bake_anchor = hashlib.sha1(("|".join(kf_keys) + APPEARANCE_VERSION).encode()).hexdigest()
+        own_anchor = hashlib.sha1(("own|" + "|".join(kf_keys) + APPEARANCE_VERSION).encode()).hexdigest()
+        done: dict[str, dict[str, Any]] = {}
+        prev: dict[str, Any] | None = None
+        for i, stop in enumerate(stops):
+            ctx.raise_if_cancelled()
+            span = (0.4 + 0.6 * i / n, 0.4 + 0.6 * (i + 1) / n)
+            ctx.progress(span[0], f"stop {i + 1}/{n}")
+            st = load(i)
+            if st is None:
+                prev = None
+                continue
+            pid = stop["panoId"]
+            params = params_for(bake_anchor)
+            key = self.looks.key_for(st["sha1"], params)
+            info = self.looks.stored(pid, key)
+            if info is None:
+                if i in kf_raw:
+                    own = kf_raw[i]
+                else:
+                    preview = bake(st["rgb"], st["depth"], st["pose"], keyframes, width, height).rgb
+                    own_params = params_for(own_anchor)
+                    own = generate(i, st, own_params, self.looks.key_for(st["sha1"], own_params), preview, span, "own")
+                t1 = time.perf_counter()
+                baked = bake(st["rgb"], st["depth"], st["pose"], keyframes, width, height, own=own)
+                owners = sorted({int(o) for o in np.unique(baked.owner) if o >= 0})
+                info = self.looks.save(
+                    pid,
+                    key,
+                    baked.rgb,
+                    params,
+                    st["sha1"],
+                    {"width": width, "height": height, "shared": round(float(baked.shared.mean()), 3)},
+                    APPEARANCE_VERSION,
+                    time.perf_counter() - t1,
+                    extra={
+                        "tour": route["id"],
+                        "attribution": stop["attribution"],
+                        "appearance": {
+                            "version": APPEARANCE_VERSION,
+                            "keyframes": [stops[k]["panoId"] for k in kf_stops],
+                            "owners": [stops[kf_stops[o]]["panoId"] for o in owners],
+                        },
+                    },
+                )
+            out = self.looks.read_rgb(pid, key)
+            entry: dict[str, Any] = {"key": info["key"], "url": info["url"]}
+            if prev is not None:
+                entry.update(warp_error(prev["rgb"], prev["depth"], prev["pose"], out, st["depth"], st["pose"]))
+            done[pid] = entry
+            ctx.update({"stops": done, "failed": failed})
+            prev = {"rgb": out, "depth": st["depth"], "pose": st["pose"]}
+        errors = [e["warpError"] for e in done.values() if not math.isnan(e.get("warpError", math.nan))]
+        manifest = {
+            "id": vid,
+            "label": label,
+            "vibe": vibe,
+            "consistency": "shared",
+            "keyframes": [stops[k]["panoId"] for k in kf_stops],
+            "stops": done,
+            "meanWarpError": round(sum(errors) / len(errors), 2) if errors else None,
+            "createdAt": time.time(),
+        }
+        self._record_look(route["id"], manifest)
+        summary = {
+            "routeId": route["id"],
+            "lookId": vid,
+            "label": label,
+            "consistency": "shared",
+            "keyframes": len(keyframes),
             "stops": done,
             "failed": failed,
             "meanWarpError": manifest["meanWarpError"],

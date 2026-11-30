@@ -84,7 +84,7 @@ export interface TourVibe {
   engine?: 'hosted' | null;
 }
 
-export type Consistency = 'warp' | 'warp+colour' | null;
+export type Consistency = 'shared' | 'warp' | 'warp+colour' | null;
 
 /** A look made for a whole route: which look key belongs to each stop. */
 export interface RouteLook {

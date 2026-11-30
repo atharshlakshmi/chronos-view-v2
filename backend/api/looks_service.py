@@ -207,9 +207,14 @@ class LooksService:
         warped: tuple[Any, Any] | None = None,
         post: Callable[[Any], Any] | None = None,
         extra: dict[str, Any] | None = None,
+        refs: list[Any] | None = None,
+        prompt_extra: str = "",
     ) -> tuple[dict[str, Any], Any]:
         """Make and store one look inside a running job; progress maps into `span`.
-        Returns (info, rgb). `post` adjusts the result (tour colour lock)."""
+        Returns (info, rgb). `post` adjusts the result (tour colour lock). Hosted only:
+        `refs` are extra reference images (equirects in the stop's frame, under the input
+        limit) and `prompt_extra` is appended to the preset's prompt; both must be reflected
+        in `params` (e.g. consistency/anchor) so the cache key changes with them."""
         a, b = span
         t0 = time.perf_counter()
         try:
@@ -221,8 +226,9 @@ class LooksService:
                 with timed("look.hosted", self.timings, panoId=pano_id, preset=params.preset):
                     res = hosted.hosted_look(
                         rgb,
-                        hosted.PROMPTS[params.preset],
+                        f"{hosted.PROMPTS[params.preset]} {prompt_extra}".strip(),
                         editor,
+                        refs=refs,
                         out_size=hosted.HOSTED_SIZE,
                         seed=params.seed,
                         progress=lambda f, m: ctx.progress(a + (b - a) * (0.05 + 0.93 * f), m),
@@ -251,10 +257,28 @@ class LooksService:
         ctx.raise_if_cancelled()
         if post is not None:
             result.rgb = post(result.rgb)
+        info = self.save(
+            pano_id, key, result.rgb, params, image_sha1, result.stats, model_id, time.perf_counter() - t0, extra
+        )
+        return info, result.rgb
+
+    def save(
+        self,
+        pano_id: str,
+        key: str,
+        rgb: Any,
+        params: LookParams,
+        image_sha1: str,
+        stats: dict[str, Any],
+        model_id: str,
+        seconds: float,
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Store a finished look (JPEG + JSON + index entry) and return its info."""
         out = self.path(pano_id, key)
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp.jpg")
-        bgr = cv2.cvtColor(result.rgb, cv2.COLOR_RGB2BGR)
+        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
         if not cv2.imwrite(str(tmp), bgr, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]):
             raise OSError(f"Could not write {out}")
         tmp.replace(out)
@@ -267,8 +291,8 @@ class LooksService:
             "modelVersion": self.version_for(params),
             "model": model_id,
             "imageSha1": image_sha1,
-            "stats": result.stats,
-            "seconds": round(time.perf_counter() - t0, 2),
+            "stats": stats,
+            "seconds": round(seconds, 2),
             "createdAt": time.time(),
             # Licensing: a look is a derivative of a CC-BY-SA photo; meta.json holds the credit.
             "derivedFrom": f"data/panos/{pano_id} (see meta.json for attribution)",
@@ -276,7 +300,7 @@ class LooksService:
         }
         write_json_atomic(out.with_suffix(".json"), info)
         self._index(pano_id, info)
-        return info, result.rgb
+        return info
 
     def _index(self, pano_id: str, info: dict[str, Any]) -> None:
         index = self.looks_dir(pano_id) / "index.json"

@@ -113,7 +113,7 @@ def default_scope(preset: str | None, prompt: str) -> str | None:
 
 # Tour consistency layers: "warp" = warp-and-refine from the previous stop's look;
 # "warp+colour" adds a LAB colour lock to the first stop's look.
-CONSISTENCY = ("warp", "warp+colour")
+CONSISTENCY = ("warp", "warp+colour", "shared")  # shared: Stage 6c appearance map (tour_service.run_shared)
 # img2img strength for areas the previous stop's look already covers (warp-and-refine).
 KNOWN_STRENGTH = 0.38
 
