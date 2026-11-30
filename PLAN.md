@@ -482,22 +482,22 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 
 **Measure first** (so every part is judged by numbers, not by eye alone)
 - [x] `backend/eval/walk_consistency.py`: for each step of the demo route, both panos are rendered from the walk's midpoint through their own depth (`consistency.splat_to`, a new forward splat with a z-buffer, camera rig removed, cracks filled). Where both see a surface it measures:
-  - **doubling**: the shift between the two renders (dense optical flow, degrees), i.e. the ghost a fade shows; split above the horizon (facades, poles, signs) and below it (ground);
-  - **pop area**: the share of pixels shifted by more than 1°;
-  - **slide**: how far surfaces slide during the step because the two depths disagree, (step/2)·|1/dA − 1/dB|;
+  - **doubling**: how far distinct corners of A's render move to reach B's (Lucas–Kanade, kept only when tracking back returns within 0.5 px), in degrees: the ghost a fade shows; split above the horizon (facades, poles, signs) and below it (ground);
+  - **pop area**: the share of tracked corners shifted by more than 1°;
+  - **slide**: how far surfaces slide during the step because the two depths *disagree*, (step/2)·|1/dA − 1/dB|. Depth that is wrong the same way in both panos still doubles, so slide can be small while doubling is large;
   - colour L1 for reference.
 
-  *Changed from the plan:* no LPIPS (not installed, and flow measures the doubling directly); a per-pixel distance gap was tried first and dropped, because it overstates ground seen at a shallow angle. Runs append to `data/eval/consistency.jsonl`.
+  *Changed from the plan:* no LPIPS (not installed; tracking measures the doubling directly). Tried and dropped: a per-pixel distance gap (overstates ground seen at a shallow angle) and dense optical flow (on cobblestones it reported ~1.7° where checked corners moved 0.66°). Renders use 4× oversampling so magnified near ground has no cracks. Runs append to `data/eval/consistency.jsonl`; `--poses sfm` uses the reconstruction's shots instead of the app's poses.
 - [x] **Baseline, photos with current depth** (19 steps, 1024×512, 11-29):
 
-  | Run | Doubling | Above horizon | Ground | Pop area | Slide | Colour L1 |
-  |---|---|---|---|---|---|---|
-  | baseline | 4.42° | 2.60° | 5.18° | 88% | 6.66° | 16.8 |
+  | Run | Doubling | Above horizon | Ground | Pop area | Slide |
+  |---|---|---|---|---|---|
+  | baseline | 3.94° | 3.59° | 8.12° | 86% | 6.80° |
 
-  Patch checks (phase correlation) agree with the flow: on step 16→17 the facades line up within 0.1 px, while the near ground and the crosswalk are shifted by about 4–5°. On 3 m steps the slide is only 1–1.5°, yet the doubling is still about 3.3°. So **position and rotation errors between panos matter as much as depth**: on ground 4 m away, 4.5° is a 0.3 m position error. That makes A3 (pose refinement) as important as A2. The Snow look baseline stays the logged tour numbers (independent 18.3, warp-and-refine 14.3 on 6 stops; 12.3 over all 20); the looks are not on this machine.
-- [x] Six A/B frame pairs (`data/eval/walk/frames/baseline_*.jpg`: render from A, render from B, shift heat map)
+  Patch checks (phase correlation) on step 16→17: the far facades line up within 0.1 px, while the near ground and the crosswalk are shifted by about 4–5°. On 3 m steps the slide is only about 1.4°, yet the doubling is still about 3.4°: our depth was wrong *the same way* in both panos (see A1). The Snow look baseline stays the logged tour numbers (independent 18.3, warp-and-refine 14.3 on 6 stops; 12.3 over all 20); the looks are not on this machine.
+- [x] Six A/B frame pairs per run (`data/eval/walk/frames/<label>_*.jpg`: render from A, render from B, A's render with tracked corners coloured by shift)
 
-**A. Shared geometry** (fixes the popping; the base for B; the appearance map needs a good mesh)
+**A. Shared geometry** (fixes the popping; the base for B). *Result: A1 and A2 meet the walking target; A3–A6 were tested or judged not needed, see below.*
 1. [x] **Spike: Mapillary's own reconstruction.** Image fields `sfm_cluster` (an OpenSfM reconstruction with 3D points) and `mesh` (per image) for the 20 demo stops: download, decode, check point counts and how well the points land on the photos through `computed_rotation`. Go/no-go written up here. *Fallback:* triangulate our own points from SuperPoint/LightGlue matches between neighbours (Stage 9's pose refinement, moved here)
 
    **Result (11-29): go.** Loader in `pipeline/sfm.py`; spike in `backend/scripts/spike_sfm.py` (output `data/eval/sfm/spike.json`, overlays in `data/eval/sfm/overlays/`).
@@ -513,25 +513,24 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
    - **Point filters:** 1.5–80 m, not on the rig, at most 1 m below the reconstruction's ground, and only the nearest point per 8 px cell.
    - **In the app:** the depth job calibrates through `api/calibration.py` (cluster cached in `data/eval/sfm/`, fails soft to the raw depth) and keeps `depth_raw.png`. `precompute_depth --calibrate` upgrades stored depth; `scripts/calibrate_depth.py` writes trial variants (`--out`, `--no-local`).
    - **Fit:** about 900 visible points per stop, camera height 2.1–2.3 m. The median |log ratio| to the points goes from 0.45 to 0.12 (global) and 0.08 (with the local field).
-   - **Walking (demo route, 19 steps):**
+   - **Walking (demo route, 19 steps, tracked corners):**
 
      | Depth | Doubling | Above horizon | Ground | Pop area | Slide |
      |---|---|---|---|---|---|
-     | raw (baseline) | 4.42° | 2.60° | 5.18° | 88% | 6.66° |
-     | global fit | 1.46° | 0.83° | 1.92° | 65% | 1.59° |
-     | global + local (adopted) | **1.32°** (−70%) | **0.70°** (−73%) | **1.87°** (−64%) | **60%** (−33%) | **1.39°** (−79%) |
+     | raw (baseline) | 3.94° | 3.59° | 8.12° | 86% | 6.80° |
+     | **calibrated (adopted)** | **0.75°** (−81%) | **0.75°** (−79%) | **0.82°** (−90%) | **29%** (−66%) | **1.42°** (−79%) |
 
-     The step between the two reconstructions (5→6) is no worse than the rest (0.99°), so the two clusters agree. Pop area is short of the −40% target. What is left is mostly the lamp post next to the camera and patches of near ground; A4–A5 (one shared surface) are meant for that.
-3. [ ] **Pose refinement:** where the points show a pano's pose is off, refine its position and rotation (feature matches + the SfM points) and store it next to `depth.json`; the frontend prefers the refined pose
-4. [ ] **Fused street geometry** (`pipeline/fuse.py`, Open3D TSDF; plain NumPy voxels if Open3D gives trouble on MPS Macs): fuse the calibrated depth of about 8–12 consecutive panos into one mesh per **segment** (overlapping by 2 panos), in ENU, decimated for the browser (target ≤ 300k triangles per segment). Saved as `data/geometry/<segmentId>/{mesh.glb, segment.json}`. The segment manifest holds pano IDs, depth versions, origin and attribution; the cache key covers all of them. `/geometry` job + `precompute_geometry --demo-route`
-5. [ ] **Render on the shared surface:** a new warp mode `geometry` (falls back to `depth`, then `proxy`, like today). During a step both panos are projected onto the **same** mesh (projective texturing from each pano's pose, visibility from each pano's own depth). The blend only changes colour, not position, so nothing slides or doubles. A still pano is still shown from its centre, unchanged. Geometry loads in the background like depth (`geometry/` provider: dev store first, then backend) and must be ready before arrival
-6. [ ] **Leftover errors:** blend each pixel by agreement (where A and B agree, switch early; where they don't, keep the nearer pano and switch late and quickly instead of a long 50/50 fade), plus an optional precomputed flow correction per pair (RAFT between the two midpoint renders, stored as a small texture) for what the mesh misses
+     The global fit alone gets most of this (with dense flow, which overstated the ground: 1.46° vs 1.32° with the local field). The step between the two reconstructions (5→6) is no worse than the rest, so the two clusters agree.
+3. [ ] **Pose refinement:** *not needed for now.* The app's poses already are the reconstruction's; walking with the shots' exact positions and heights (`walk_consistency --poses sfm`) measured the same (0.76° doubling, 31% pop area). Revisit for panos without a reconstruction.
+4. [ ] **Fused street geometry:** *tried in a first form and dropped.* Each stop's calibrated depth was fused with its two neighbours on each side (their depth projected into its view, averaged in log space where they agree within 16%, two passes, the rider area filled from the neighbours). The depths then agree twice as well (slide 1.42° → 0.62°), but the doubling the viewer would show did not improve (0.81° vs 0.75°; pop area 31% vs 29%). What is left is not disagreement between the two depths, so a fused mesh (Open3D TSDF, segment `mesh.glb`) is not built for walking. Part B can use calibrated per-pano depth (its fallback) and build a mesh only if the appearance map needs one.
+5. [ ] **Render on the shared surface** (a `geometry` warp mode): *not built*, for the same reason. If the owner still sees popping in the viewer with calibrated depth, look first at what the measure doesn't cover: the viewer's blend and timing, objects right next to the camera, and depth edges.
+6. [ ] **Leftover errors** (blend each pixel by agreement; flow correction per pair): *not built*; the first candidate if the owner still sees doubling.
 
 **B. Shared looks: one appearance map per street** (fixes unrelated snow between neighbours; rewritten 11-29 twice: for the hosted model from Stage 5b, then around the appearance map at the owner's request)
 
 The idea: a look is given to the **street's surfaces once**, then projected back into every pano. The same building wears the same snow whichever pano you stand at, because it is literally the same pixels. Only keyframes cost API calls; the other stops are renders.
 
-1. [ ] **Appearance map** (`pipeline/appearance.py`), built per segment on A's fused mesh:
+1. [ ] **Appearance map** (`pipeline/appearance.py`), built per segment on A's fused mesh. *(11-29: A dropped the mesh, so start from calibrated per-pano depth, which now agrees between neighbours: a keyframe's look is projected into each stop through the two depths, and "owners" are per stop pixel instead of per mesh vertex. Build a mesh only if that leaves seams.)*
    - **Keyframes:** about every 4th stop of the segment, plus extra stops where the mesh has surfaces no keyframe sees well.
    - **Paint in order, never average:** the first keyframe owns every surface it sees. Each later keyframe owns only surfaces nobody owns yet, or surfaces it sees much better. "Better" means closer and more head-on (score = cos(angle) / distance), with a margin so owners don't flip. Averaging two different coats of snow would blur both.
    - **No UV atlas:** the looks stay as keyframe images. The map is an **owner keyframe per mesh vertex** (`owners.bin`, smoothed so owner borders follow edges, not single triangles). A surface point's look is its owner's pixel, projected through that keyframe's pose. Saved in `data/geometry/<segmentId>/looks/<lookKey>/` with the keyframe looks, owners and a manifest; the cache key covers the mesh, the keyframe look keys and `APPEARANCE_VERSION`.
@@ -554,8 +553,8 @@ The idea: a look is given to the **street's surfaces once**, then projected back
 - [ ] **One palette per route:** colour lock every keyframe to the route's first keyframe, so segments match where they meet
 
 **Done when:**
-- The measurements show **midpoint disagreement and pop area at least 40% below the baseline** on the demo route.
-- Holding ↑ on the demo street shows facades and the lamp post moving with parallax, with no visible doubling. A still pano looks exactly as before.
+- The measurements show **midpoint disagreement and pop area at least 40% below the baseline** on the demo route. *Met 11-29 with calibrated depth: doubling −81%, pop area −66%.*
+- Holding ↑ on the demo street shows facades and the lamp post moving with parallax, with no visible doubling. A still pano looks exactly as before. *Owner to check in the app.*
 - **Snow on the 20 demo stops has a mean warp error ≤ 9** (now 12.3 with warp-and-refine, 18.3 independent). **On mesh surfaces** it is within 1.5 of the photo-only floor (the warp error of the plain photos, which measures geometry error alone). Two neighbouring stops look like the same snowy street side by side.
 - The 20 demo stops need about 6 keyframe calls per preset instead of 20 (plus the seam pass).
 - Walking still holds 60 fps (p95 ≤ 17 ms), and every part fails soft to today's per-pano depth warp when geometry or calibration is missing.

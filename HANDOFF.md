@@ -15,7 +15,7 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 5b Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | **in progress** (on `main` since 11-29): Cloudflare client and spike script done; spike waits for the owner's Cloudflare token; presets not cut yet | – |
 | 6 Tours and consistency | approved | `stage-6` |
 | 6b Realism pass (walking feel, weather looks, calmer UI) | approved | `stage-6b` |
-| 6c One shared street (shared geometry, looks that see each other) | **in progress**: measurement, A1 (Mapillary reconstruction: go) and A2 (calibrated depth: mid-step doubling −70%) done; A4–A5 next | – |
+| 6c One shared street (shared geometry, looks that see each other) | **in progress**: Part A done (depth fitted to Mapillary's reconstruction: mid-step doubling −81%, pop area −66%; fused geometry tried, no gain); owner's walking check, then Part B | – |
 | 7–9 | not started | – |
 
 Tags are local only (not pushed). City: **Helsinki Market Square**; start location in `.env.example`.
@@ -207,16 +207,16 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 | 11-29 | Depth fitted to Mapillary's own reconstruction (`sfm_cluster` points) in the depth job, raw kept in `depth_raw.png`; walking measured by rendering both panos at the step's midpoint and taking optical-flow shift, not LPIPS or a depth gap | The spike showed our poses are already that reconstruction's poses but our depth was ~1.5× too short in its frame (parallax of the wrong size); flow measures the doubling a viewer sees, while a per-pixel depth gap overstated ground seen at a shallow angle |
 | 11-29 | 5b default model klein-4b, not 9b; SD 1.5 img2img dropped from the spike | Pricing: ≈ 125 Neurons a look on 4b (≈ 80 a day free) vs ≈ 1,500 on 9b (≈ 6 a day); the SD img2img model page returns 404 |
 | 11-29 | 5b and 6c run at the same time in two Claude sessions, both on `main` in the same folder (5b first ran in a worktree on `stage-5b`, merged and removed at the owner's request); each session edits only its own stage's files and doc sections and commits only its own files | Owner asked for both at once, then for all work on `main` |
+| 11-29 | Walking measured by tracked corners (forward–backward checked), not dense flow; fused depth and a shared mesh not built | Dense flow on cobblestones reported ~1.7° where checked corners moved 0.66°; fusing neighbours halved their depth disagreement but didn't lower the doubling (0.81° vs 0.75°), so the remaining error isn't disagreement between depths |
 | 11-24 | Dev store sends file contents raw (it JSON-encoded Buffers, which broke `depth.json`/`index.json` reads) | Bug found while testing offline looks |
 
 ## Next steps
 
-1. **Stage 6c (one shared street), in progress** (plan and results in [PLAN.md](PLAN.md#stage-6c-one-shared-street-xl)). Done:
-   - `backend/eval/walk_consistency.py`: mid-step doubling, pop area and slide on a route.
-   - A1: Mapillary's `sfm_cluster` reconstruction covers the demo route, and our poses already match it.
-   - A2: depth fitted to its 3D points. The depth job does it automatically (restart the backend to pick it up), and `precompute_depth --calibrate --all` upgrades stored depth.
-
-   Next: A4 (fuse neighbouring panos' calibrated depth into one mesh per segment) and A5 (render walking steps on that mesh).
+1. **Stage 6c (one shared street), in progress** (plan and results in [PLAN.md](PLAN.md#stage-6c-one-shared-street-xl)).
+   - Done: `backend/eval/walk_consistency.py` (mid-step doubling by tracked corners, pop area, slide), A1 (Mapillary's `sfm_cluster` reconstruction covers the demo route; our poses already match it) and A2 (depth fitted to its 3D points; the depth job does it, `precompute_depth --calibrate --all` upgrades stored depth). Demo route: doubling 3.94° → 0.75°, pop area 86% → 29%.
+   - Tried and dropped: fusing neighbouring depths (they agree twice as well but the doubling didn't drop), so no fused mesh or `geometry` warp mode for now.
+   - **Owner check:** restart the backend, reload the app, and hold ↑ from demo stop 1. Facades, the square and the lamp posts should slide and double much less mid-step than before. If something still pops, note where (it points at A6: per-pixel blending).
+   - Then Part B (shared looks) on calibrated per-pano depth, after 5b's looks are approved.
 2. **Stage 5b (hosted looks, three presets), in progress, before 6c Part B:** the owner makes a free Cloudflare account (dash.cloudflare.com → AI → Workers AI → Use REST API) and fills in `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env` (the empty keys are already there); then `python -m backend.scripts.spike_hosted_looks` (≈ 1,100 Neurons) and the owner's go/no-go on the sheets in `data/eval/spike_5b/`. After that: cut to the three presets (backend, Looks card, effects), wire `hosted.py` into `LooksService`, then tours. Plan in [PLAN.md](PLAN.md#stage-5b-hosted-looks-three-presets-m).
 3. Push `main` and the tags (`stage-5`, `stage-6`, `stage-6b`) when wanted.
 4. Stage 7 (change highlighting) can reuse `pipeline/consistency.py`'s warp to compare years.
