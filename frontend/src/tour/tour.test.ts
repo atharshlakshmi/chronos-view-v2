@@ -22,7 +22,7 @@ const meta = (i: number): PanoMetadata =>
 const look = (over: Partial<RouteLook> = {}): RouteLook => ({
   id: 'L1',
   label: 'Snow',
-  vibe: { preset: 'snow', prompt: '', seed: 7, size: 'standard', sun: null },
+  vibe: { preset: 'snow', prompt: '', seed: 7, size: 'preview', sun: null },
   consistency: 'warp+colour',
   stops: { p0: { key: 'k0', url: '/panos/p0/looks/k0.jpg' } },
   meanWarpError: 12,

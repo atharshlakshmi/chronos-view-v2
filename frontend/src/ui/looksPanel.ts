@@ -85,8 +85,8 @@ export class LooksPanel implements LooksView {
       </label>
       <label class="field"><span>Quality</span>
         <select class="looks__size">
-          <option value="standard">Standard · ~1 min</option>
           <option value="preview">Quick · ~30 s</option>
+          <option value="standard">High quality · ~2 min</option>
         </select>
       </label>
         </div>

@@ -35,7 +35,7 @@ import numpy as np
 from backend.pipeline.depth import SKY_M
 from backend.pipeline.equirect import equirect_directions
 
-STYLIZE_VERSION = "looks-v1"
+STYLIZE_VERSION = "looks-v2"
 DEFAULT_BASE_MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 DEFAULT_CONTROLNET = "lllyasviel/control_v11f1p_sd15_depth"
 DEFAULT_EDGES_CONTROLNET = "lllyasviel/control_v11p_sd15_canny"
@@ -58,6 +58,8 @@ class Preset:
     strength: float = 0.6
     control_scale: float = 0.9
     guidance: float = 7.0
+    # Own negative prompt (painterly styles must not be told to avoid blur or to look sharp).
+    negative: str | None = None
     # Weather presets: strength per region (up-facing, sky, the rest) and the edge control
     # scale, used when the look's scope is "regions".
     regions: tuple[float, float, float] | None = None
@@ -104,43 +106,63 @@ PRESETS: dict[str, Preset] = {
         Preset(
             "watercolour",
             "Watercolour",
-            "a loose watercolour painting of a city street, soft washes, paper texture, "
-            "ink outlines",
-            strength=0.62,
+            "a watercolor painting of a city street, loose wet-on-wet washes, bleeding pigment, "
+            "visible cold-press paper grain, soft ink linework, delicate pastel colours, white "
+            "paper showing through, artistic illustration",
+            strength=0.8,
+            control_scale=0.6,
+            guidance=8.0,
+            negative="photograph, photorealistic, sharp focus, 3d render, digital art, "
+            "oversaturated, dark, text, watermark, signature",
         ),
         Preset(
             "ukiyo-e",
             "Ukiyo-e",
-            "ukiyo-e woodblock print of a city street, flat colours, bold outlines, "
-            "Hokusai style",
-            strength=0.68,
+            "ukiyo-e japanese woodblock print of a city street, by Hokusai and Hiroshige, flat "
+            "areas of colour, bold black outlines, washi paper texture, limited palette of indigo, "
+            "red and cream, stylized clouds",
+            strength=0.85,
+            control_scale=0.6,
+            guidance=8.5,
+            negative="photograph, realistic, 3d render, gradients, soft shading, text, watermark",
         ),
         Preset(
             "pixel-art",
             "Pixel art",
-            "pixel art of a city street, 16-bit video game style, limited palette, crisp pixels",
-            strength=0.7,
+            "pixel art of a city street, 16-bit video game background, chunky visible pixels, "
+            "limited 32 colour palette, dithering, crisp edges, retro SNES style",
+            strength=0.88,
+            control_scale=0.7,
+            guidance=8.0,
+            negative="photograph, smooth, blurry, antialiased, gradient, realistic, text, watermark",
         ),
         Preset(
             "film-noir",
             "Film noir",
-            "film noir photograph of a city street at night, black and white, high contrast, "
-            "dramatic shadows, fog, 1940s",
-            strength=0.55,
+            "film noir black and white photograph of a city street at night, hard chiaroscuro "
+            "lighting, deep black shadows, bright street lamps, wet pavement, mist, 1940s, "
+            "grainy 35mm film",
+            strength=0.72,
+            control_scale=0.85,
+            guidance=7.5,
+            negative="colour, color, saturated, cartoon, painting, text, watermark",
         ),
         Preset(
             "oil-painting",
             "Oil painting",
-            "impressionist oil painting of a city street, thick brush strokes, rich colour, "
-            "canvas texture",
-            strength=0.62,
+            "impressionist oil painting of a city street, Monet style, thick impasto brush "
+            "strokes, visible palette knife texture, rich vibrant colours, canvas weave, painterly",
+            strength=0.8,
+            control_scale=0.6,
+            guidance=8.0,
+            negative="photograph, photorealistic, smooth, digital art, 3d render, text, watermark",
         ),
         Preset(
             "cyberpunk",
             "Cyberpunk night",
             "the same city street as a cyberpunk city at night, neon signs, magenta and cyan "
             "light, haze, rain, cinematic",
-            strength=0.68,
+            strength=0.72,
         ),
     )
 }
@@ -518,7 +540,7 @@ def stylize_pano(
         init,
         control,
         prompt=prompt,
-        negative=NEGATIVE,
+        negative=(preset.negative if preset and preset.negative else NEGATIVE),
         strength=strength,
         seed=params.seed,
         steps=params.steps,

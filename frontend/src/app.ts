@@ -36,6 +36,7 @@ import { panoPixels } from './weather/panoPixels';
 import { WeatherController } from './weather/WeatherController';
 import { WeatherPanel } from './ui/weatherPanel';
 import { LooksController } from './looks/LooksController';
+import { effectiveDetail } from './looks/params';
 import { LooksPanel } from './ui/looksPanel';
 import { PlaceSearch } from './map/search';
 import { TourController } from './tour/TourController';
@@ -416,7 +417,7 @@ export async function startApp(): Promise<void> {
       captureSun: (meta) => weather.sunFor(meta),
       display: (panoId, bitmap, reveal) => viewer.setLook(panoId, bitmap, { reveal }),
       onBlend: (b, fx) => {
-        viewer.setLookStyle({ amount: b.amount, detail: b.detail });
+        viewer.setLookStyle({ amount: b.amount, detail: effectiveDetail(looks.vibe, b.detail) });
         viewer.setEffects(fx);
       },
       current: () => store.get().current,
@@ -426,7 +427,10 @@ export async function startApp(): Promise<void> {
     looksPanel,
   );
   looks.render();
-  viewer.setLookStyle({ amount: looks.blend.amount, detail: looks.blend.detail });
+  viewer.setLookStyle({
+    amount: looks.blend.amount,
+    detail: effectiveDetail(looks.vibe, looks.blend.detail),
+  });
   viewer.setEffects(looks.effects);
 
   // ---------- tours (Stage 6): place search, routes, a look for every stop ----------

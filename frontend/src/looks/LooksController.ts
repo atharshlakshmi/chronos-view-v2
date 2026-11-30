@@ -10,6 +10,7 @@ import {
   findLook,
   findLookOrLegacy,
   hasLook,
+  isArtistic,
   lookParams,
   vibeLabel,
   type Vibe,
@@ -217,6 +218,10 @@ export class LooksController {
 
   setVibe(v: Partial<Vibe>, generate = true): void {
     this.vibe = { ...this.vibe, ...v };
+    // Painterly styles need the larger size: a quick one stretched over 360° turns to mush.
+    if (v.preset !== undefined && isArtistic(this.vibe) && this.vibe.size === 'preview') {
+      this.vibe = { ...this.vibe, size: 'standard' };
+    }
     this.writePref(PREF_KEY, this.vibe);
     this.showLook = true;
     this.d.onBlend?.(this.blend, this.effects);

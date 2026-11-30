@@ -17,6 +17,20 @@ export const LOOK_PRESETS: readonly { id: string; label: string }[] = [
   { id: 'cyberpunk', label: 'Cyberpunk night' },
 ];
 
+/** Painterly styles: the look is the picture (no photo detail on top), made at the larger size. */
+const ARTISTIC_PRESETS = new Set(['watercolour', 'ukiyo-e', 'pixel-art', 'oil-painting']);
+const ARTISTIC_WORDS =
+  /\b(painting|painted|watercolou?r|oil|woodblock|ukiyo|pixel|sketch|drawing|cartoon|anime|comic|illustration|impressionis\w*|gouache|charcoal)\b/i;
+
+export function isArtistic(v: Pick<Vibe, 'preset' | 'prompt'>): boolean {
+  return (!!v.preset && ARTISTIC_PRESETS.has(v.preset)) || ARTISTIC_WORDS.test(v.prompt);
+}
+
+/** Photo detail on the look's tones: kept for photographic looks, off for painterly ones. */
+export function effectiveDetail(v: Pick<Vibe, 'preset' | 'prompt'>, detail: number): number {
+  return isArtistic(v) ? Math.min(detail, 0.08) : detail;
+}
+
 /** Weather presets change regions (same rule as stylize.default_scope). */
 const WEATHER_PRESETS = new Set(['snow', 'rainy-night', 'autumn']);
 
@@ -42,7 +56,7 @@ export const DEFAULT_VIBE: Vibe = {
   prompt: '',
   light: 'photo',
   customSun: { bearing: 200, altitude: 35 },
-  size: 'standard',
+  size: 'preview',
   seed: 7,
 };
 
