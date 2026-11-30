@@ -107,3 +107,11 @@ def test_resaving_a_route_keeps_looks_for_remaining_stops(env) -> None:  # noqa:
     app.state.jobs.wait(_tour(client).json()["job"]["id"], 60)
     shorter = client.put("/routes/r1", json={"name": "Test", "stops": STOPS[:2]}).json()
     assert set(shorter["looks"][0]["stops"]) == {"p0", "p1"}
+
+
+def test_route_save_keeps_the_sequence(env) -> None:  # noqa: ANN001
+    client, _, data, _ = env
+    stops = [{**s, "sequence": "seqA"} for s in STOPS]
+    assert client.put("/routes/r9", json={"id": "r9", "name": "T", "stops": stops}).status_code in (200, 201)
+    saved = json.loads((data / "routes" / "r9.json").read_text())
+    assert [s["sequence"] for s in saved["stops"]] == ["seqA"] * 3

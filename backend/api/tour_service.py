@@ -114,6 +114,8 @@ def normalise_stops(stops: Any) -> list[dict[str, Any]]:
             raise BadTour(f"Bad pano id {pid!r}")
         if stop["rotation"] is not None and len(stop["rotation"]) != 3:
             raise BadTour("rotation must be an axis-angle triple")
+        if s.get("sequence"):
+            stop["sequence"] = str(s["sequence"])  # kept so re-saving a route doesn't drop it
         out.append(stop)
     return out
 
