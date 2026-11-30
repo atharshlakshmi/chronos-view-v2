@@ -55,6 +55,20 @@ class LooksService:
         self.model_version = f"{STYLIZE_VERSION}|{model_version}"
         self.timings = timings
 
+    def warm(self) -> None:
+        """Load the style model in the background so the first look doesn't wait for it."""
+
+        def run() -> None:
+            try:
+                with self._model_lock:
+                    if self._model is None:
+                        with timed("look.model_load", self.timings):
+                            self._model = self._load_model()
+            except Exception:  # noqa: BLE001 - a failed warm-up just means loading on first use
+                pass
+
+        threading.Thread(target=run, name="style-warmup", daemon=True).start()
+
     @property
     def model_loaded(self) -> bool:
         return self._model is not None

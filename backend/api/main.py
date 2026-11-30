@@ -29,6 +29,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Annotated, Any
 
+import os
 import json
 
 import torch
@@ -97,6 +98,8 @@ def create_app(
     )
 
     tours = TourService(settings.data_dir, jobs, looks)
+    if load_stylizer is None and os.environ.get("CHRONOS_WARM_STYLE", "1") != "0":
+        looks.warm()
 
     app = FastAPI(title="Chronos-View backend", version="0.6.0")
     app.add_middleware(
