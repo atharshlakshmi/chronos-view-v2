@@ -1,116 +1,73 @@
 # How Chronos View works
 
-A plain-language guide to what the app does and how. For setup see [README.md](README.md); for project status see [HANDOFF.md](HANDOFF.md).
-
-**Contents:** [The idea](#the-idea) · [The screen](#the-screen) · [Features](#features) · [Keys](#keys) · [Settings](#settings-) · [How it works](#how-it-works) · [What's saved](#whats-saved-and-where) · [Test checklist](#test-checklist) · [Limits](#limits-today)
+A plain-language guide to what the app does and how. Setup is in [README.md](README.md); status and test steps are in [HANDOFF.md](HANDOFF.md).
 
 ## The idea
 
-Chronos View lets you walk down real streets in 360° and go back in time to see how the same spot looked in earlier years. For each photo it shows the real weather and sun at the moment it was taken, and it can reimagine the street with AI (snow, a rainy night, a cyberpunk city) while keeping its buildings.
-
-It uses only free services:
+Walk down real streets in 360°, go back in time to see the same spot in earlier years, see the real weather and sun at the moment each photo was taken, and reimagine the street with AI (snow, a rainy night, a cyberpunk city) while keeping its buildings. Only free services are used:
 
 | Service | Used for |
 |---|---|
-| **Mapillary** | Street-level 360° photos (CC BY-SA) |
-| **OpenFreeMap** / OpenStreetMap | The map |
+| **Mapillary** | Street-level 360° photos (CC BY-SA), and its 3D reconstruction of each street |
+| **OpenFreeMap** / OpenStreetMap | The map, and place search (Nominatim) |
 | **Open-Meteo** | Historical weather (CC BY 4.0) |
-| **Nominatim** (OpenStreetMap) | Place search |
-| Open AI models from **Hugging Face** | Depth maps, sky and rider detection |
+| Open AI models from **Hugging Face** | Depth maps, sky and rider detection (run on your Mac) |
 | **Cloudflare Workers AI** (free tier) | Making looks (FLUX.2 [klein]) |
 
 ## The screen
 
-The panorama fills the window. Everything else floats over it:
+The panorama fills the window and everything else floats over it:
 
 | Where | What |
 |---|---|
-| Top left | The top bar (**Looks**, **Tour**, **Export**, ⚙ settings), then a card with the capture date, weather and the other years photographed here. **Details** opens the rest. |
-| Top right | A small map. Its corner button (or `M`) makes it bigger. |
-| Bottom left | A spinner while something loads or computes. Click it to see every task and cancel looks or tours. |
-| Bottom centre | The compare bar, only while you compare two years. |
+| Top left | The top bar (**Looks**, **Tour**, **Export**, ⚙), then a card with the capture date, weather and the other years photographed here (**Details** for the rest). Only one card is open at a time. |
+| Top right | A small map (`M` makes it bigger). |
+| Bottom left | A spinner while anything loads or computes; click it to see every task and cancel looks or tours. |
+| Bottom centre | The compare bar, only while comparing two years. |
 | Bottom right | Credits: photographer, licence and map. Always visible. |
 
-To keep the screen calm:
-- **One card at a time:** Looks, Tour and ⚙ open in the top-left column, and the capture card steps aside while one is open.
-- **Less-used settings are folded away:** under **Options** in Looks, and **Walking options** and **Keyboard shortcuts** in ⚙.
-- **A clear bottom:** nothing sits at the bottom of the screen except the credits (and the spinner while something loads), until you compare two years.
-- **Nothing overlaps:** the column always stops above the compare bar and the spinner, and scrolls if a card is taller than the space.
+Less-used settings are folded away (**Options** in Looks; **Walking options** and **Keyboard shortcuts** in ⚙), and the left column never overlaps anything below it.
 
 ## Features
 
-### Map and looking around
+### Looking around and walking
 
 | Feature | What it does |
 |---|---|
-| Coverage | Green lines show where 360° photos exist. Click one to open the nearest panorama. |
-| View cone | Shows on the map which way you're looking. |
-| Multi-year spots | Violet and pink dots mark places photographed in several years. |
-| Look around | Drag, scroll (or `+` `−`) to zoom, or use the arrow keys. |
-| Arrows on the ground | Point to the next photos along the street, and to other captures at crossings ("nearby capture" when you hover). |
-| True orientation | Every panorama is levelled and pointed north using the position and rotation Mapillary worked out for it. |
-| Shareable address | The page address remembers the spot and view, so reloading or sharing a link opens the same place. |
-
-### Walking
-
-| Feature | What it does |
-|---|---|
-| Walk | Click an arrow on the ground (one step), or hold ↑ to keep walking through panorama after panorama. Letting go slows you down smoothly onto the nearest panorama. |
-| Pace | A person's walking pace (about 1.6 m/s) by default. **Shift + ↑** glides fast; **⚙ → Speed** picks Walk, Brisk or Glide. |
-| Smooth path | The camera moves the real distance between photos along a gentle curve, so there's no sharp corner at each panorama. |
-| Turn with the street | Where the street bends, your view turns with it, unless you're looking to the side. Can be switched off. |
-| Motion blur | A light blur while moving, sharp again when you stop. Can be switched off. |
-| Hide camera rig | The rider, bike or car carrying the camera is blurred away below you. While you walk, the other panorama's view of the street is shown in its place. Can be switched off. |
-| Same capture run | Walking stays on the same capture run, so light and season don't change with every step. At a crossing it prefers a photo from the same or a nearby day. |
-| Smooth light | When a step does cross to another capture, the new photo starts in the colours of the one you're leaving and eases into its own over about two seconds. |
-| Walking effect | **⚙ → Walking** picks one of the three below. |
-
-| Walking effect | How it looks | Needs |
-|---|---|---|
-| **Depth warp** (default) | Real parallax: near poles slide past faster than far buildings. | A depth map for both panoramas (otherwise that step uses the proxy warp) |
-| **Proxy warp** | Imitates depth with a flat ground and a stand-in wall. | Nothing |
-| **Crossfade** | A simple dissolve. | Nothing |
+| Map | Green lines show 360° coverage; click one to open the nearest panorama. Violet dots mark places photographed in several years. |
+| Look around | Drag, scroll or `+` `−` to zoom, arrow keys to turn. Every panorama is levelled and pointed north. The page address remembers the spot and view. |
+| Walk | Click an arrow on the ground for one step, or hold ↑ to keep walking; letting go slows you onto the nearest panorama. Walking pace by default; **Shift + ↑** glides; **⚙ → Speed** picks Walk, Brisk or Glide. |
+| Feel | A smooth path with no corner at each panorama, the view turning with the street, light motion blur while moving, and the rider under the camera hidden. All can be switched off in ⚙. |
+| Same capture run | Walking stays on one capture run; when a step does cross to another, the new photo starts in the old one's colours and eases into its own. |
+| Walking effect | **⚙ → Walking**: **Depth warp** (default, real parallax; needs depth for both panoramas, else that step uses the proxy), **Proxy warp** (flat ground and a stand-in wall) or **Crossfade**. |
 
 ### Time travel
 
 | Feature | What it does |
 |---|---|
-| Years | The capture card lists every year this spot was photographed (the current one in amber). Click one to jump there, still facing the same way. |
-| Compare | The **Compare** button in the card opens a bar at the bottom that shows two years at once: **Blend** with a slider, or **Wipe** with a draggable dividing line. Click another year in the card to compare with it (it turns violet); × or Esc closes the bar. |
-| Alignment | The two years are lined up automatically, and re-projected through depth when that helps. Nudge by hand with `,` and `.`. |
-| One capture only | If a spot has a single year, the card shows no year row; violet dots on the map show spots with more. |
+| Years | The capture card lists every year photographed here; click one to jump there, still facing the same way (`[` `]`). |
+| Compare | Shows two years at once: **Blend** with a slider or **Wipe** with a dividing line. Lined up automatically, re-projected through depth when that helps; nudge with `,` `.`. |
 
 ### Weather and sun
 
 | Feature | What it does |
 |---|---|
-| Capture card | The weather, temperature, cloud, rain and wind when the photo was taken, plus local time, sunrise, sunset and where the sun was. |
-| Sun ring | A yellow ring marks the sun in the panorama (dashed if it had set). Switch it off with **Details → Show the sun in the view**. |
-| Time check | Some cameras record the time wrongly. The app checks it against the sun visible in the photo and corrects it when it can. Choose by hand under **Details → Capture time**. |
-| Photo details | **Details** also lists the photographer, recording time, heading, size, whether depth is ready, and a link to the photo on Mapillary. |
-| Depth view | `V` (or **⚙ → Depth view**) colours the panorama by distance: red near, blue far, dark sky. |
+| Capture card | Weather, temperature, cloud, rain and wind when the photo was taken; local time, sunrise and sunset. |
+| Sun ring | Marks where the sun was in the panorama (dashed if it had set). |
+| Time check | Some cameras record local time as world time. The app checks which reading puts the sun where the photo shows it, and lets you choose by hand. |
+| Depth view | `V` colours the panorama by distance: red near, blue far, dark sky. |
 
 ### Looks (AI styles)
 
-Open with the wand button or `L`. A new look takes about **10 seconds**. You can keep looking around meanwhile, and the new look grows in over two seconds, ground and roofs first.
+Open with the wand or `L`. A look takes about **10 seconds**; it grows in over two seconds, ground and roofs first.
 
 | Preset | What you see |
 |---|---|
-| **Snow** | An overcast winter day: a grey sky, soft light with no shadows, thick snow on the ground, roofs, cars and ledges, with tyre tracks and footprints. |
-| **Rainy night** | Night with glowing street lamps and lit windows, wet cobbles reflecting the lights, and people with umbrellas. |
-| **Cyberpunk night** | A different city: neon signs and shop boards on the buildings, billboards, cables overhead, steam, and a smoggy night sky. |
+| **Snow** | An overcast winter day: grey sky, soft light, thick snow on the ground, roofs, cars and ledges, tyre tracks and footprints. |
+| **Rainy night** | Street lamps and lit windows, wet cobbles reflecting the lights, umbrellas. |
+| **Cyberpunk night** | Neon signs and shop boards on the buildings, billboards, cables overhead, steam and a smoggy sky. |
 
-The card shows the three presets and a status line with the next action (**Make it here** or **Cancel**). Everything else is under **Options**:
-
-| Control | What it does |
-|---|---|
-| **Strength** | Blends from the photo (0%) to the look (100%). |
-| **Photo detail** | Lays the photo's own fine detail over the look. Each preset starts at its own setting: Snow and Rainy night a little, Cyberpunk none (its signs only exist in the look). At 0% you see the look exactly as the AI made it. |
-| **Weather effects** | Fog that thickens with real distance, snow or rain falling in 3D (hidden behind buildings), wet ground with reflecting puddles. |
-
-**Photo / Look** at the top of the card (or `B`) fades between the original and the look.
-
-Looks are saved, so coming back to a spot shows its look at once, even with the backend off.
+Under **Options**: **Strength** (photo 0% → look 100%), **Photo detail** (lays the photo's fine detail over the look; Cyberpunk starts at 0% because its signs exist only in the look) and **Weather effects** (fog by real distance, 3D snow or rain hidden behind buildings, wet ground with reflections). **Photo / Look** (`B`) fades between the two. Looks are saved, so a spot shows its look at once next time, even offline.
 
 ### Tours
 
@@ -118,67 +75,28 @@ Open with the route button or `T`.
 
 | Feature | What it does |
 |---|---|
-| Find a place | Searches OpenStreetMap (press Enter) and flies the map there. |
-| Route | Opens a saved route; it is drawn on the map with its stop count and length. **Clear** removes it. |
-| Record my walk | Adds every panorama you walk to (up to 25). |
-| Follow street | Builds a route along the street in the direction you're facing. |
-| Look | Picks one of the looks made for this route, with its consistency and warp error. |
-| Make … for all stops | Makes the Looks card's current look for every stop, in order. Finished stops turn amber on the map, and you can walk them while the rest are made. |
+| Find a place | Searches OpenStreetMap (press Enter) and flies there. |
+| Build a route | **Follow street** (along the street you face) or **Record my walk** (up to 25 stops). The **Helsinki Market Square** demo route (20 stops) ships with the app. |
+| Make … for all stops | Makes the Looks card's current look for the whole route; finished stops turn amber on the map and can be walked while the rest are made. |
+| Consistency | **Shared street** (default): the whole route gets one look, so the same building looks the same from every stop. **Independent**: each stop on its own. |
 | Prev / Play / Next | Walks the route for you. |
-| Demo route | **Helsinki Market Square** (20 stops) ships with the app, with its looks. |
-
-The look, consistency and playback controls appear once a route is open.
-
-| Consistency | What it does |
-|---|---|
-| *Smooth* (default) | Starts each stop from the previous stop's look, moved to the new viewpoint, so stops flicker much less. *Not yet with the new 10-second looks (see Limits).* |
-| *Smooth + colour lock* | The same, and also matches colours to the first stop. |
-| *Independent* | Makes each stop on its own. |
 
 ### Saving and credits
 
-| Feature | What it does |
-|---|---|
-| Export | Saves the current panorama and its details (including the photographer) to `data/panos/`. |
-| Local imagery | **⚙ → Imagery → Local** browses saved panoramas without internet. |
-| Credits | The photographer and licence of every panorama on screen, and the map credits, are always shown. |
+**Export** saves the current panorama and its details to `data/panos/`; **⚙ → Imagery → Local** browses saved panoramas offline. The photographer and licence of every panorama on screen are always credited.
 
 ## Keys
 
-| Key | Action |
-|---|---|
-| ↑ / `W` | Walk forwards (hold to keep walking) |
-| ↓ / `S` | Walk backwards |
-| Shift + ↑ | Glide fast |
-| ← → / `A` `D` | Turn |
-| `+` `−` | Zoom |
-| `[` `]` | Previous / next year |
-| `,` `.` | Nudge the year alignment in Compare |
-| `M` | Bigger / smaller map |
-| `V` | Depth view |
-| `L` | Looks |
-| `T` | Tour |
-| `B` | Photo / Look |
-| Esc | Close the ⚙ menu, the task list, or Compare |
-
-## Settings (⚙)
-
-| Setting | Where | Choices | Default |
+| Key | Action | Key | Action |
 |---|---|---|---|
-| Imagery | ⚙ | Mapillary, Local | Mapillary |
-| Walking | ⚙ | Depth warp, Proxy warp, Crossfade | Depth warp |
-| Speed | ⚙ | Walk 1.6 m/s, Brisk 3 m/s, Glide 6.5 m/s | Walk |
-| Depth view | ⚙ | On / off | Off |
-| Turn with the street | ⚙ → Walking options | On / off | On |
-| Motion blur | ⚙ → Walking options | On / off | On |
-| Hide camera rig | ⚙ → Walking options | On / off | On |
-| Smooth light between captures | ⚙ → Walking options | On / off | On |
-| Show the sun in the view | Capture card → Details | On / off | On |
-| Capture time | Capture card → Details | As recorded, or recorded as local time | Picked by the sun check, else as recorded |
+| ↑ / `W` | Walk (hold to keep going) | `[` `]` | Previous / next year |
+| ↓ / `S` | Walk back | `,` `.` | Nudge alignment in Compare |
+| Shift + ↑ | Glide | `M` | Bigger / smaller map |
+| ← → / `A` `D` | Turn | `V` | Depth view |
+| `+` `−` | Zoom | `L` / `T` | Looks / Tour |
+| Esc | Close ⚙, the task list or Compare | `B` | Photo / Look |
 
-The menu also shows whether the backend is online (and, when it's offline, what still works). All choices are remembered after a reload.
-
-**First start without a Mapillary token:** the app shows the setup steps instead of a panorama.
+All settings are remembered after a reload. Without a Mapillary token the app shows the setup steps instead of a panorama.
 
 ## How it works
 
@@ -186,173 +104,67 @@ The menu also shows whether the backend is online (and, when it's offline, what 
 
 | Part | What it does | Without it |
 |---|---|---|
-| **Frontend** (the web page) | The map, the viewer, walking, time travel, weather and sun | — |
-| **Backend** (Python on your Mac) | AI models on the GPU: depth maps, rider masks, looks, tours | The app still works: stored depth and looks still show, other panoramas use the proxy warp, and new looks can't be made |
+| **Frontend** (the web page) | Map, viewer, walking, time travel, weather and sun | — |
+| **Backend** (Python on your Mac) | Depth maps, rider masks, looks, tours | Stored depth and looks still show; other panoramas use the proxy warp; no new looks |
 
-### Loading imagery
+### Imagery
 
-1. The app first asks Mapillary for just the chosen panorama, so it appears quickly.
-2. In the background it loads the panoramas within about 30 m; these become your walking arrows.
-3. As you near the edge of that area, it loads the next area ahead.
-4. A lower-resolution image shows first; the full-resolution one is added a slice at a time so the screen never freezes.
+The chosen panorama loads first (low resolution, then full resolution a slice at a time so the screen never freezes). The panoramas within about 30 m load in the background and become the walking arrows, and the next area ahead loads as you near its edge.
 
 ### Depth maps
 
-A depth map records how far away each point in the panorama is. The backend makes one in about 3–4 seconds:
+A depth map records how far away each point of the panorama is. The backend makes one in a few seconds:
 
-1. Cuts the panorama into 10 ordinary photos facing different ways.
-2. Runs an AI depth model (**Depth Anything V2**) on each.
-3. Stitches the results back into one seamless panorama-shaped map.
-4. Finds the sky with a second model (**SegFormer**) and marks it as very far.
-5. Sets the overall scale by assuming the camera was 2.2 m above the ground.
-6. Finds the **camera rig** (the rider, bike or car under the camera) with SegFormer, looking straight down, and saves it as a mask. Only what touches the spot directly below the camera counts, so pedestrians aren't masked.
+1. Cuts the panorama into 10 ordinary photos and runs an AI depth model (**Depth Anything V2**) on each, then stitches them back seamlessly.
+2. Finds the sky (**SegFormer**) and marks it as very far, and sets the scale from a 2.2 m camera height.
+3. **Fits it to Mapillary's own 3D reconstruction.** Mapillary has already rebuilt each street from many photos: the camera positions the app uses come from it, together with thousands of 3D points on the buildings and ground. The AI's depth put facades about 1.5 times too close compared with those points, so every step showed far too much parallax. The fit corrects that, smoothly across the panorama. Where Mapillary has no reconstruction, the AI depth is used as it is.
+4. Finds the **camera rig** (the rider, bike or car under the camera) and saves it as a mask.
 
-Both are saved next to the panorama, so they are only ever made once.
+Everything is saved next to the panorama, so it is made only once.
 
 ### Smooth walking
 
-| Technique | What it does |
-|---|---|
-| 3D shells | Each panorama is drawn as a 3D shell, pushed out by its depth map and placed where it was taken. The camera moves between the two shells while they fade across. |
-| Best view per pixel | For every pixel, the app prefers the panorama that saw that spot from nearest to where the camera is now, and hides a surface clearly behind the other shell's. |
-| Matching depth | If the two depth maps disagree on distances, one is scaled to match the other for that step. |
-| Rider removed | The rider in each photo gets almost no weight, so the other panorama's view of the street shows there. Otherwise the next photo's rider would appear painted on the street ahead of you. |
-| Steady camera | The camera follows a smooth curve at a steady pace, with no bobbing. Each panorama is seen from exactly where it was taken when you stop. |
-| Ready early | While you walk to one panorama, the next is already downloaded, decoded and given its depth map. |
-| Depth ahead | When you stop, depth maps are made for a few panoramas along the street in both directions. |
-| GPU sharing | The backend only computes once you've stood still for over a second, because it shares the graphics chip with the browser. |
+Each panorama is drawn as a 3D shell pushed out by its depth map and placed where it was taken; the camera moves between the two shells while they fade across. Per pixel, the app prefers the panorama that saw that spot from nearest, hides the rider so the other panorama's street shows instead, and keeps everything ready early (the next panorama and its depth load while you are still walking). Because the depth now agrees with Mapillary's reconstruction, things mid-step stay single instead of sliding apart into two copies: on the demo street the doubling dropped by about 80%.
 
 ### Looks
 
-| Part | How |
-|---|---|
-| The AI | **FLUX.2 [klein]**, an image-editing model, runs on **Cloudflare Workers AI** (free: about 85 looks a day). The backend sends the photo with a written instruction ("turn this into an overcast winter day… keep every building and sign"), and the model returns the edited panorama. |
-| No seam | The model doesn't know the panorama wraps around, so the backend asks twice: once as it is, once turned halfway round. Near the join it uses the second answer, so there's no seam behind you. |
-| Over the photo | The viewer keeps the photo underneath. Fog, wet ground and falling snow or rain are drawn live in 3D, not saved in the image. |
-| Saved once | Each look is saved with what made it (preset, model, seed), so the same request is never made twice. |
-| Offline | Without the Cloudflare keys or the backend, stored looks still show; new ones can't be made. The older Stable Diffusion looks made on the Mac (before 29 November) are kept on disk but no longer shown. |
+The backend sends the panorama with a written instruction ("turn this into an overcast winter day… keep every building and sign") to **FLUX.2 [klein]** on Cloudflare (free: about 85 looks a day), and asks twice (once turned halfway round) so there is no seam behind you. The viewer keeps the photo underneath and draws fog, wet ground and falling snow or rain live in 3D. Each look is saved with what made it, so the same request is never made twice.
 
-### Tours
+### Tours: one look for the whole street
 
-- A route is a list of panoramas, saved in `data/routes/`.
-- The backend makes the stops one after another. Each stop starts from the previous stop's look, moved into the new viewpoint using both depth maps; the AI repaints gently where both see the same thing and freely where something new appears.
-- **Warp error** measures how different two neighbouring stops look where they show the same thing (lower is steadier):
+If every stop got its own look, the same building would wear different snow at each stop. A **shared street** tour works like this instead:
 
-| First 6 demo stops, Snow | Warp error |
-|---|---|
-| Independent | 18.3 |
-| Smooth | 14.3 |
-| Smooth + colour lock | 14.8 |
+1. Every fourth stop (and the last) is a **keyframe** and gets a real look from the AI. Each new keyframe is shown the look so far, as seen from its own spot, so the keyframes agree with each other.
+2. Every stop's look is then **put together from the keyframes**: each surface takes its look from the keyframe that saw it from nearest, and the sky from the first keyframe. That choice depends only on where the surface and the keyframes are, not on where you stand, so a building gets the same pixels from every stop.
+3. Some things only the stop itself sees well: the ground right under it, thin poles, hidden corners. A keyframe would smear them, so there the stop's own look shows, made with the shared street as its example so it matches.
 
-### Weather and sun
+**Warp error** measures how different two neighbouring stops look where they show the same thing (lower is steadier). On the demo route's Snow: 12.8 with each stop made on its own, 5.2 with the shared street (the plain photos themselves score 9.6, since captures differ).
 
-- The weather comes from **Open-Meteo**'s historical records for that place and hour, and is saved in the browser.
-- The sun's position is calculated from the date, time and place; no internet is needed.
-- **Checking the time:** some cameras save local time as if it were world time. There are only two possible readings, so the app looks where each puts the sun. If the photo shows a bright sun at one and not the other, it picks that one; if the sky is overcast, it keeps the recorded time and says it couldn't check.
+### Weather, sun and years
 
-### Lining up different years
-
-- Photos from different years are taken from slightly different places and angles.
-- The app compares edge shapes (window rows, rooflines) and turns one image until they match best.
-- With depth, it also re-projects the older photo as if taken from where you stand, trying several depth scales and keeping the best (or none, if it doesn't help).
+Weather comes from **Open-Meteo**'s historical records for that place and hour; the sun's position is calculated from date, time and place. Different years are lined up by comparing edge shapes (window rows, rooflines) and, with depth, by re-projecting the other year as if taken from where you stand.
 
 ## What's saved, and where
 
 | What | Where | Kept |
 |---|---|---|
-| Depth maps and rider masks | `data/panos/<id>/` | Until the depth model changes |
+| Depth maps (fitted and raw), rider masks | `data/panos/<id>/` | Until the depth model changes |
+| Mapillary reconstructions | `data/eval/sfm/` | Permanently (shared by nearby panoramas) |
 | Exported panoramas | `data/panos/<id>/` | Permanently |
-| Looks | `data/panos/<id>/looks/` | Until the look model or its instructions change |
-| Routes and each stop's look | `data/routes/<id>.json` | Permanently (the demo route is part of the project) |
-| Weather for each place and day | Browser storage | Until the browser clears it |
-| Capture-time choices | Browser storage (and `meta.json` on Export) | Permanently |
-| Look settings, walking settings, chosen look, place searches | Browser storage | Until the browser clears it |
-| AI models (about 1 GB for depth; looks run on Cloudflare) | Hugging Face cache in your home folder | Downloaded once |
-| Nearby panoramas, decoded depth maps, year alignments | Browser memory | Until you close the tab |
+| Looks (also each tour stop's look) | `data/panos/<id>/looks/` | Until the look model or its instructions change |
+| Routes and their looks | `data/routes/<id>.json` | Permanently (the demo route is part of the project) |
+| Weather, capture-time choices, settings, searches | Browser storage (capture time also in `meta.json` on Export) | Until the browser clears it |
+| AI models (~1 GB for depth) | Hugging Face cache in your home folder | Downloaded once |
 | Panorama images | Fetched from Mapillary each time | Not saved |
-
-## Test checklist
-
-Tick these off when testing by hand. Start the backend and the frontend first (see [README.md](README.md)), then open http://localhost:5173.
-
-**Layout**
-- [ ] The panorama fills the window; the small map sits in the top-right corner, and its corner button (or `M`) resizes it.
-- [ ] **Details** opens the weather and photo information; **Less** hides it.
-- [ ] Only one card is open at a time: opening Looks, Tour or ⚙ hides the capture card, and closing it brings the card back.
-- [ ] ⚙ shows Imagery, Walking, Speed, Depth view and the backend status; **Walking options** and **Keyboard shortcuts** unfold.
-- [ ] The bottom of the screen shows only the credits until **Compare** is on; × or Esc hides the compare bar again.
-- [ ] At 390 × 800 with Compare on, Looks → **Options** open, the column stops above the compare bar and scrolls; nothing overlaps.
-- [ ] The ⚙ menu opens as a card under the top bar and closes on Esc, the ⚙ button or a click outside.
-- [ ] The top bar fits on one line, also at phone width.
-- [ ] The spinner appears while something loads, lists every task when clicked, and **Cancel** removes one.
-- [ ] The cards keep the same dark colour whatever the panorama behind them shows.
-
-**Map and viewer**
-- [ ] Clicking a green line loads the nearest panorama; the cone turns as you look around.
-- [ ] Drag, scroll-zoom and the arrow keys work; the horizon is level and north is correct.
-- [ ] Reloading reopens the same spot and view.
-- [ ] Photographer, licence and map credits are visible.
-
-**Walking**
-- [ ] Clicking a ground arrow walks one step; holding ↑ walks without stopping and slows smoothly on release.
-- [ ] **Shift + ↑** glides fast; **⚙ → Speed** changes the pace and survives a reload.
-- [ ] The camera is steady (no bob or sway); round a gentle bend the view turns with the street, and **Turn with the street** off stops that.
-- [ ] **Motion blur** blurs the edges while moving, sharp when stopped.
-- [ ] Looking down and ahead while walking, the rider, helmet and handlebars of the next panorama never appear on the street ahead; the street shows instead. With **Hide camera rig** off, they can.
-- [ ] Holding ↑ stays in one capture year.
-- [ ] Stepping onto another capture eases into its colours; with **Smooth light between captures** off, it switches straight away.
-- [ ] **Depth warp:** near poles slide past faster than buildings. **Proxy warp** and **Crossfade** can be picked and survive a reload.
-
-**Depth**
-- [ ] The ⚙ menu says the backend is online, and **Details → Photo** says the depth is ready.
-- [ ] `V` shows the depth view with no seam behind you.
-- [ ] A new street off the demo route shows depth being computed, then ready.
-- [ ] With the backend stopped, the menu says offline and walking still works.
-
-**Time travel**
-- [ ] The capture card lists several years at Market Square; clicking one keeps your view direction.
-- [ ] **Compare** blends two years; **Wipe** splits them; `,` and `.` nudge the alignment.
-- [ ] Both photographers are credited while comparing.
-
-**Weather and sun**
-- [ ] The capture card shows the weather, local time and sun.
-- [ ] Turning towards the sun shows the yellow ring on the visible sun (try 2019, 2024, 2025 at Market Square).
-- [ ] After a couple of seconds still, the card says whether the time was checked or corrected (2019 and 2023 are corrected by −3 h).
-- [ ] Changing **Details → Capture time** moves the ring and is remembered; **Show the sun in the view** off hides it.
-- [ ] With Open-Meteo blocked, the card says weather is unavailable but the sun still works.
-
-**Looks**
-- [ ] `L` opens Looks with three presets; **Snow** starts and is ready in about 10 seconds.
-- [ ] The snow grows in, ground and roofs first; buildings, windows and signs stay real; no seam behind you.
-- [ ] Snow falls in front of buildings and drifts as you walk; far buildings fade into fog.
-- [ ] Under **Options**, **Strength**, **Photo detail** and **Weather effects** work as described above.
-- [ ] **Rainy night** shows rain and wet ground with reflecting puddles.
-- [ ] **Cyberpunk night** shows neon signs on the buildings, not just pink light; **Photo detail** jumps to 0%.
-- [ ] `B` fades between photo and look.
-- [ ] A styled spot shows its look at once on return, even with the backend stopped.
-
-**Tours**
-- [ ] `T` opens Tour; **Find a place** ("Senate Square, Helsinki") flies the map there.
-- [ ] With no route, the card shows only search, Route, **Record my walk** and **Follow street**.
-- [ ] **Route → Helsinki Market Square (demo)** draws the route; stops with a look are amber; the Look and Prev/Play/Next controls appear.
-- [ ] **Next**, **Prev** and **Play** walk the route with each stop's look.
-- [ ] **Follow street** and **Record my walk** build routes.
-- [ ] **Make … for all stops** turns stops amber as they finish; **Cancel** stops it.
-- [ ] *Smooth* shows a lower warp error than *Independent*.
-
-**Saving**
-- [ ] **Export** saves the current panorama; **⚙ → Imagery → Local** shows and opens it.
 
 ## Limits today
 
 | Area | Limit |
 |---|---|
-| Depth | The scale is estimated from a 2.2 m camera height, not measured. Where the map is rough (thin poles, the sky's edge), fog and puddles can be a little off. |
-| Rider mask | Comes from an AI model, so a bag or a bit of arm can be missed. Panoramas whose depth was made elsewhere have no mask, and only a fixed area straight down is faded. When neither photo saw the street there (just under the path), a little of the rider can still show. |
-| Weather | Historical weather covers a ~25 km area, so it can disagree with the photo. The time check needs a visible sun. |
-| Compare | Things in only one year (cars, people) show as ghosts. |
-| Loading | Walking can pause briefly if Mapillary is slow. |
-| Looks | About 10 s per panorama, up to about 85 a day on the free tier. The model sees the panorama at low resolution, so looks are soft up close. Small things (signs, cars) can change between stops, and Snow can still reshape open areas. Tours make each stop on its own for now (the consistency choice has no effect yet), and the demo route's older looks no longer show until it is made again. |
-| Tours | Use each panorama's own depth map; there's no combined 3D model of the street yet. |
+| Depth | Where Mapillary has no reconstruction, distances are estimated from a 2.2 m camera height and can be off. Objects right next to the camera (a lamp post beside the path) can still double a little mid-step. |
+| Rider mask | Comes from an AI model, so a bag or bit of arm can be missed. |
+| Weather | Historical weather covers a ~25 km area, so it can disagree with the photo; the time check needs a visible sun. |
+| Compare | Things present in only one year (cars, people) show as ghosts. |
+| Looks | About 85 a day on the free tier. The model sees the panorama at low resolution, so looks are soft up close. Single looks from the Looks card are made per spot; only tours share one look along the street. |
 
-**Coming next:** highlighting what changed between years. See [PLAN.md](PLAN.md) for the full roadmap.
+**Coming next:** highlighting what changed between years. See [PLAN.md](PLAN.md).

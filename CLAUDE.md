@@ -1,32 +1,32 @@
 # CLAUDE.md: chronos-view-v2
 
-Read this first, then [HANDOFF.md](HANDOFF.md) (status) and [PLAN.md](PLAN.md) (roadmap). [HOW_IT_WORKS.md](HOW_IT_WORKS.md) is the plain-language feature guide for humans.
+Read this first, then [HANDOFF.md](HANDOFF.md) (status, tests, issues) and [PLAN.md](PLAN.md) (roadmap). [HOW_IT_WORKS.md](HOW_IT_WORKS.md) is the plain-language guide for humans; [README.md](README.md) is setup.
 
-**What it is:** a course project. It is a time-travelling, weather-aware, restylable street explorer: a 2D map next to our own three.js 360° viewer. Users can switch capture years, see the real weather and sun at capture time, apply ML relighting and styles, and walk with depth-warped transitions. (`chronos-view-v2` is the free Mapillary-based version; the older repo is `Chronos-View`.)
+**What it is:** a course project: a time-travelling, weather-aware, restylable street explorer. A 2D map sits next to our own three.js 360° viewer; users walk with depth-warped transitions, switch capture years, see the weather and sun at capture time, and apply AI looks. (The older repo is `Chronos-View`.)
 
 ## Hard rules
 
-- **Free only:** Mapillary (CC-BY-SA 4.0), MapLibre + OpenFreeMap, Open-Meteo, Nominatim (≤ 1 req/s, never search-as-you-type), open models from Hugging Face, Cloudflare Workers AI free tier for looks (Stage 5b; backend only, stay inside the daily quota). No paid APIs, no card-gated services, no Google Maps.
-- **Always show attribution** (Mapillary creator + licence, OSM/OpenFreeMap), and keep it in each pano's `meta.json`.
+- **Free only:** Mapillary (CC-BY-SA 4.0), MapLibre + OpenFreeMap, Open-Meteo, Nominatim (≤ 1 req/s, never search-as-you-type), open models from Hugging Face, Cloudflare Workers AI free tier for looks (backend only, inside the daily quota). No paid APIs, no card-gated services, no Google Maps.
+- **Always show attribution** (Mapillary creator + licence, OSM/OpenFreeMap, Open-Meteo) and keep it in each pano's `meta.json` and each look's `.json`.
 - **Secrets only in `.env`** (gitignored); keep `.env.example` in sync.
 - **The frontend never blocks on the backend:** backend features fail soft with an explanation.
-- **ML/GPU code lives only in `backend/`.** It defaults to `mps` and must also run on `cuda`/`cpu`.
+- **ML/GPU code lives only in `backend/`.** Default `mps`; must also run on `cuda`/`cpu`.
 - **One stage at a time:** at the end of a stage, stop, write manual test steps, and wait for approval.
+- **Two sessions may share this folder** (one per stage, both on `main`): stage and commit only your own files by path (never `git add -A`, `commit -a`, stash, reset or checkout of others' files), and tell the other session before editing its files or restarting the shared backend on :8000.
 
 ## Repo map
 
 ```
 frontend/              Vite + TS + three.js (no UI framework)
-  vite-plugins/        dev-server store for data/panos (Local, Export, depth files)
+  vite-plugins/        dev-server store for data/panos (Local, Export, depth and look files)
   src/app.ts           wiring; src/timeTravel.ts: years, compare, alignment
-  src/{map,viewer,sources,transitions,depth,weather,ui,backend,core}/
-  src/weather/         Open-Meteo, sun, capture-time check
-  src/looks/           Stage 5 looks (params, LooksController); src/tour/: routes, tours, playback
+  src/{map,viewer,sources,transitions,depth,weather,looks,tour,ui,backend,core}/
 backend/               Python 3.12 + FastAPI
-  api/                 routes (main.py), jobs.py, cache.py, depth/looks/tour services, mapillary.py
-  pipeline/            equirect, depth, stylize (SD + ControlNet, relight), hosted (Workers AI looks, 5b), consistency (warp), sun
-  eval/  scripts/      timing, metrics; precompute_depth, precompute_route
-data/                  gitignored except routes/*.json; panos/<id>/{equirect.jpg, meta.json, depth.png, depth.json, looks/}
+  api/                 routes (main.py), jobs, cache, depth/looks/tour services, calibration, mapillary
+  pipeline/            equirect, depth, rig, calibrate + sfm (depth fitted to Mapillary's reconstruction),
+                       hosted (Workers AI looks), stylize (local SD fallback), consistency (warps), appearance (shared looks), sun
+  eval/  scripts/      timing, walk_consistency; precompute_depth, precompute_route, calibrate_depth, spikes
+data/                  gitignored except routes/*.json; panos/<id>/{equirect.jpg, meta.json, depth*.png, depth.json, rig.png, looks/}
 scripts/               coverage spike (own package.json)
 ```
 
@@ -34,92 +34,73 @@ scripts/               coverage spike (own package.json)
 
 ```bash
 source .venv/bin/activate && pip install -r backend/requirements.txt
-uvicorn backend.api.main:app --reload --port 8000        # /health /depth /jobs
-pytest                                                   # repo root; fake models
-python -m backend.scripts.precompute_depth --demo-route
-python -m backend.scripts.precompute_route demo --presets snow --size preview --stops 6
-python -m backend.scripts.spike_hosted_looks             # 5b: needs CLOUDFLARE_* in .env
+uvicorn backend.api.main:app --reload --port 8000        # /health /depth /looks /tours /jobs
+pytest                                                   # repo root; fake models, no network
+python -m backend.scripts.precompute_depth --demo-route  # also: --calibrate --all, --rig-only --all
+python -m backend.eval.walk_consistency --frames 6       # mid-step doubling on the demo route
+python -m backend.scripts.spike_hosted_looks             # needs CLOUDFLARE_* in .env
 
 cd frontend && npm install && npm run dev                # http://localhost:5173
 npm test && npm run lint && npm run typecheck && npm run build
 VITE_MAPILLARY_TOKEN= npm run dev                        # no-token state
-
-cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
 ```
 
 ## Conventions
 
-- **Coordinates:** ENU metres; yaw 0 = north, clockwise. Equirect column `u` maps to yaw `heading + (u − 0.5)·360°`. suncalc bearing = `azimuth_deg + 180`. Use `core/geo.ts` (Python mirror: `pipeline/geo.py`); don't re-derive.
-- **Orientation:**
-  - Panos are oriented by Mapillary `computed_rotation` (world→camera; camera x right, y down, z forward), falling back to a level camera at `heading`.
-  - Code: `viewer/viewMath.ts`, mirrored in GLSL (`panoShader.ts`).
-  - Viewer frame: x east, y up, z south.
-- **Year alignment:** `core/align.ts` estimates a yaw offset per sequence (with the anchor's depth: after finding a per-pair depth scale, `estimateDepthScale`). Show any pano through `timeTravel.yawOffsetFor(meta)`. Compare passes `{ offset, depth, depthScale }` to `viewer.setCompare` to re-project the other year; omit them for a plain blend.
-- **Attribution while comparing:** credit every pano on screen with `renderAttribution(el, meta, compareMeta)`.
-- **Sources:**
-  - `getMetadata()` must be fast; `getLinks()` runs in the background.
-  - Keep Graph API bboxes small.
-  - IDs are strings: never fetch with vector-tile IDs.
-- **Timestamps:** `captured_at` may be local time labelled UTC. Sun and weather use the true instant `capturedAt + timeCorrection.hours` (per sequence; `WeatherController.correctionFor`). Local times come from the Open-Meteo zone name via `weather/timeZone.ts`, never from `utc_offset_seconds` (it ignores daylight saving).
-- **Weather (Stage 3):**
-  - `weather/` holds pure logic (`openMeteo`, `sun`, `wmo`, `timeCorrection`, `timeZone`); `WeatherController` wires it to `ui/weatherPanel.ts` and `viewer.setSunMarker`.
-  - The capture card is data only: nothing is drawn over the plain photo. Depth weather effects (fog, wet ground, snow/rain) exist only as part of a Look (owner's request, 11-29): `looks/effects.ts` → `viewer/lookShader.ts` + `viewer/particles.ts`, faded with the look.
-  - Credit Open-Meteo (CC BY 4.0) wherever weather is shown.
-- **Depth maps:**
-  - `depth.png` is 16-bit, in the equirect layout, distance in cm; 65000 = sky.
-  - Calibrated so the ground is 2.2 m below the camera, then (Stage 6c, when Mapillary has a reconstruction) fitted to its `sfm_cluster` 3D points (`pipeline/calibrate.py`, `api/calibration.py`), so neighbours agree with each other and with the poses. The model's output stays in `depth_raw.png`; `depth.json` `calibration` holds the fit or why it was skipped (then `depth.png` = raw). Calibrate stored depth with `precompute_depth --calibrate --all`.
-  - `depth.json` holds provenance; a result is reused while `modelVersion` matches.
-  - Decoded in the browser by `core/depthMap.ts`.
-  - `rig.png` (same job, `pipeline/rig.py`): 8-bit camera rig mask (rider, bike, car under the camera; SegFormer on a view straight down, components touching the nadir). Optional: `DepthMap.rig`, versioned in `depth.json` `rig.version`; add it to older depth with `precompute_depth --rig-only --all`.
-- **Depth warp:**
-  - Each pano is a displaced sphere mesh at its SfM position (`viewer/depthShader.ts`), and both render from the moving camera.
-  - The warp mode is chosen once per step: `depth` needs depth for both panos, else `proxy`.
-  - Walks are driven by speed (`transitions/walkMotion.ts`, `Transition.mixAt`): held keys keep cruising speed through panos and the next step inherits it. Anything on the arrival path must be ready before arrival: the next pano's image (`prepareNext`) and depth are loaded mid-step. Don't add awaits between arrival and `continuePendingStep`.
-  - Crossing captures: `transitionTo({ matchColour })` grades the incoming pano to the screen (`viewer/colourMatch.ts`) and relaxes it to the true photo; walk steps only, photo→photo or look→look. Never grade years or compare. Junction links are scored by `eraPenaltyM` (`sources/links.ts`).
-  - Pass known depth into `transitionTo({ depth })`. Attaching it afterwards is too late.
-  - Feel (11-29): each step follows `transitions/walkPath.ts` (Hermite curve, direction continuous across steps, exact at both panos); speeds in `WALK_SPEEDS` (default walk 1.6 m/s, Shift glides); no body motion (removed 11-29, owner's request): the camera stays on the path, and the view turns with the street (`turnWithStreet`). A still pano is always seen from its centre. Motion blur is a post pass (`viewer/postShader.ts`) only while moving.
-  - Rig: the depth mesh gives rig pixels (`rig.png`, else the bottom of the pano) ~0 weight so the other pano shows the street; otherwise the next pano's rider is painted on the street ahead.
-  - Depth blend: mesh targets have two attachments (colour + weight, distance + angle weight; GLSL3); the composite does a soft depth test and angle weighting. Per step, `viewer/depthAgree.ts` fits only the depth *ratio* between the two panos (sA·sB = 1; fitting both drifts large). `viewer.depthTuning` switches both off for A/B checks.
-  - Keep depth work off the walking path: PNGs decode in a worker (`depth/decodeAsync.ts`), textures preload via `viewer.preloadDepth`, and backend jobs wait for `depth.setWalking(false)` + 1.2 s (they share the GPU).
-- **Looks (Stage 5, hosted since 5b):**
-  - The app asks for `LookParams.engine = "hosted"`: `pipeline/hosted.py` (FLUX.2 [klein] on Cloudflare Workers AI; the pano goes in under 512 px, a second call rolled by half fixes the seam). Three presets only (snow, rainy-night, cyberpunk); their instruction prompts are `hosted.PROMPTS`: change one → bump `HOSTED_VERSION`. Stay inside the free daily quota (`QuotaLedger`, `data/eval/quota.json`).
-  - `pipeline/stylize.py` (local fallback, params without `engine`): SD 1.5 + ControlNet Depth, own denoising loop; `wrap_horizontally` makes every Conv2d wrap left/right (no seam). Keep it on any new model.
-  - `LookParams` is the cache key and the lookup key: the sun is in the pano's **image frame** (`looks/params.ts` `sunInImage`, Python `consistency.sun_in_image`), whole degrees. Change the prompt/preset text → bump `STYLIZE_VERSION`.
-  - Looks live in `data/panos/<id>/looks/` with `index.json`; the frontend finds them by params (dev store first, then backend). Every look `.json` keeps the source pano and attribution.
-  - The viewer draws a look **over** the photo (`viewer.setLook`, `transitionTo({ look })`, `lookShader.ts`); never put a look in the photo texture. Strength, photo detail and effects are viewer state (`LookBlend`), not `LookParams`.
-  - Weather presets use `scope: 'regions'` (per-pixel strength from depth normals and sky + ControlNet Canny); `looks/params.ts` `lookScope` mirrors `stylize.default_scope`. `scope` is left out of `to_dict` when unset so older cache keys hold.
-  - Shader samplers use derivatives: branch only on uniforms (`uHasLook*`, `uHasDepth*`); per-pixel values go in as weights.
-- **Tours (Stage 6):**
-  - Routes in `data/routes/<id>.json` (stops with poses + attribution, and a `looks` manifest: stop → look key). The frontend shows tour looks through the manifest (`TourController.resolveLook`), not by recomputing params.
-  - Poses: ENU position + world→camera rotation (`consistency.world_to_cam`, mirror of `panoRotation`). Warp backward through both depth maps; `warp_error` is the consistency metric (log runs to `data/eval/tours.jsonl`).
-  - Tour jobs publish finished stops with `ctx.update()`; scripts pass `save=False` so trying a prefix never rewrites a route.
-- **Backend jobs:**
-  - One worker thread; the same key while active returns the same job.
-  - Long work reports `ctx.progress()` and checks `ctx.cancelled()`.
-  - Tests inject fake models (`create_app(load_models=…)`).
-- **Extension points:**
-  - Add a source by implementing `PanoSource`.
-  - Add a transition with `Transition.frame(t) → {mix, travel, warp: 'none'|'proxy'|'depth'}` and list it in `transitions/registry.ts`.
-  - Never special-case sources or transitions in the viewer.
-- **UI:**
-  - The panorama fills the window; everything else floats over it on glass panels (`.glass`). Keep the regions: top bar + capture card top left (`hud--left`), mini-map top right, activity pill bottom left, credits bottom right. The years (chips + Compare) are a row in the capture card; the compare bar (slider, Blend/Wipe, ×) shows at the bottom centre only while comparing (owner, 11-29: a permanent years bar cluttered the screen).
-  - Top bar: logo, Looks, Tour, Export, ⚙ (it must fit on one line at 390 px). The ⚙ menu, Looks and Tour open as cards in the left column, one at a time; the capture card steps aside while one is open. The column's height is set by `ui/layout.ts` so it stops above the compare bar, activity pill and credits, and scrolls inside.
-  - Less-used settings go in a fold (`<details class="fold">`): Looks → Options, ⚙ → Walking options / Keyboard shortcuts. Show controls only when they apply (tour controls need a route; help text only when something is missing).
-  - Keep the screen calm: show at-a-glance facts only; put the rest behind the card's **Details** dropdown (`CapturePanel` sections) or the ⚙ menu (`Toolbar`). New settings go in the menu, not as new top-bar buttons.
-  - Report any work the user waits for (> 250 ms: loads, depth, weather, alignment, looks, tours) with `activity.set(id, label, progress?, cancel?)` / `end(id)` or `activity.track(id, label, promise)`. Use unique ids per run so an aborted run only clears its own entry. Pass `cancel` for work the user may stop (looks, tours): clicking the pill lists all tasks with Cancel buttons.
-  - Panels in the left column stack and never overlap; they share the column width. Corners stay small (`--radius` 8px, `--radius-sm` 5px; no pills).
-  - Glass stays nearly opaque (`--glass` 0.9, plain blur, no saturate): see-through panels over the WebGL canvas change tint with the scene and flicker.
-  - Colours and sizes come from the CSS variables in `style.css` (amber `--accent` = the sun and active state, violet `--compare` = the compared year, green only for map coverage). Icons are inline SVGs in `ui/icons.ts`.
-  - Credits stay visible at every size (CC-BY-SA). Check new UI at 1440×860 and 390×800, and that walking still holds 60 fps.
-- **Errors:** use the typed errors in `core/errors.ts`; the UI maps them to messages.
-- **Smoothness:** never upload a large texture in one frame (`updateTexture` streams in strips). Measure frame times after viewer or loading changes.
-- **Cache keys:** `sha1(image bytes, op, params, model version)`. Looks go in `data/panos/<id>/looks/`.
-- **Style:** small modules; comments only for maths, API quirks and licensing; TS strict; Python type hints.
+**Geometry**
+- Coordinates: ENU metres; yaw 0 = north, clockwise. Equirect column `u` ↔ yaw `heading + (u − 0.5)·360°`. suncalc bearing = `azimuth_deg + 180`. Use `core/geo.ts` (Python mirror `pipeline/geo.py`); don't re-derive.
+- Orientation: panos use Mapillary `computed_rotation` (world→camera; camera x right, y down, z forward), else a level camera at `heading`. Code in `viewer/viewMath.ts`, mirrored in GLSL (`panoShader.ts`) and Python (`consistency.world_to_cam`). Viewer frame: x east, y up, z south.
+- Our poses are the shots of Mapillary's `sfm_cluster` reconstruction (same rotation, centres within ~0.1 m); cameras sit at z = 0.
+
+**Sources and data**
+- `getMetadata()` must be fast; `getLinks()` runs in the background. Keep Graph API bboxes small. IDs are strings: never fetch with vector-tile IDs.
+- Timestamps: `captured_at` may be local time labelled UTC. Sun and weather use `capturedAt + timeCorrection.hours` (per sequence, `WeatherController.correctionFor`). Local times come from the Open-Meteo zone name (`weather/timeZone.ts`), never `utc_offset_seconds`.
+- Weather: `weather/` is pure logic; `WeatherController` wires it to `ui/weatherPanel.ts` and `viewer.setSunMarker`. The capture card is data only: nothing is drawn over the plain photo. Credit Open-Meteo (CC BY 4.0) wherever weather shows.
+- Year alignment: `core/align.ts` estimates a yaw offset per sequence (with a per-pair depth scale, `estimateDepthScale`). Show any pano through `timeTravel.yawOffsetFor(meta)`; Compare passes `{ offset, depth, depthScale }` to `viewer.setCompare` (omit for a plain blend). Credit every pano on screen with `renderAttribution(el, meta, compareMeta)`.
+- Cache keys: `sha1(image bytes, op, params, model version)`.
+
+**Depth**
+- `depth.png`: 16-bit equirect, distance in cm, 65000 = sky; decoded by `core/depthMap.ts`. Ground calibrated to 2.2 m below the camera, then fitted to the `sfm_cluster` 3D points (`pipeline/calibrate.py` via `api/calibration.py`; fails soft). The model's output stays in `depth_raw.png`; `depth.json` holds provenance, `calibration` (fit or skip reason) and `rig`; a result is reused while `modelVersion` matches.
+- `rig.png`: 8-bit camera-rig mask (rider/bike/car under the camera; SegFormer looking straight down, components touching the nadir), made by the depth job.
+
+**Walking (depth warp)**
+- Each pano is a displaced sphere mesh at its pose (`viewer/depthShader.ts`); both render from the moving camera. Warp mode is chosen once per step: `depth` needs depth for both panos, else `proxy`. Pass known depth into `transitionTo({ depth })`; attaching it later is too late.
+- Motion is speed-driven (`transitions/walkMotion.ts`, `walkPath.ts` Hermite curves, `WALK_SPEEDS`); held keys cruise through panos. The next pano's image (`prepareNext`) and depth load mid-step: no awaits between arrival and `continuePendingStep`. No body motion; the view turns with the street (`turnWithStreet`). A still pano is seen from its centre. Motion blur is a post pass (`postShader.ts`) only while moving.
+- Blend: two-attachment mesh targets, soft depth test, angle weights, rig pixels ~0 weight; `viewer/depthAgree.ts` fits only the A/B depth ratio. `viewer.depthTuning` switches these off for A/B checks.
+- Crossing captures: `transitionTo({ matchColour })` grades the incoming pano to the screen (`viewer/colourMatch.ts`); walk steps only, photo→photo or look→look, never years/compare. Junction links are scored by `eraPenaltyM` (`sources/links.ts`).
+- Keep depth work off the walking path: worker decode (`depth/decodeAsync.ts`), `viewer.preloadDepth`, backend jobs wait for `depth.setWalking(false)` + 1.2 s.
+
+**Looks**
+- The app asks for `LookParams.engine = "hosted"`: `pipeline/hosted.py` (FLUX.2 [klein] on Workers AI; input under 512 px; a second call rolled by half fixes the seam). Three presets (snow, rainy-night, cyberpunk); change a prompt in `hosted.PROMPTS` → bump `HOSTED_VERSION`. Stay inside the quota (`QuotaLedger`, `data/eval/quota.json`).
+- `pipeline/stylize.py` is the local fallback (params without `engine`): SD 1.5 + ControlNet, own loop; keep `wrap_horizontally` on any model. Prompt/preset text change → bump `STYLIZE_VERSION`.
+- `LookParams` is the cache and lookup key; the sun is in the pano's image frame (`looks/params.ts` `sunInImage` ↔ `consistency.sun_in_image`), whole degrees. Fields left unset stay out of `to_dict` so older keys hold.
+- Looks live in `data/panos/<id>/looks/` with `index.json` (dev store first, then backend). The viewer draws a look **over** the photo (`viewer.setLook`, `lookShader.ts`); never put a look in the photo texture. Strength, Photo detail and effects are viewer state (`LookBlend`); depth weather effects exist only with a look (`looks/effects.ts` → `lookShader.ts`, `particles.ts`).
+- Shader samplers use derivatives: branch only on uniforms; per-pixel values go in as weights.
+
+**Tours**
+- Routes in `data/routes/<id>.json`: stops (poses, attribution) and a `looks` manifest (stop → look key). The frontend shows tour looks through the manifest (`TourController.resolveLook`).
+- Consistency `shared` (default): `TourService.run_shared` makes keyframe looks (every 4th stop + the last), each shown the street's look so far as a reference image, then bakes every stop (`pipeline/appearance.py`): each surface takes the closest keyframe's look (sky from the first; keyframe rigs never carried), except where the keyframe saw it from > ~2× farther than the stop, where the stop's own look (made with the shared view as reference) shows. Baked looks are normal look files; bump `APPEARANCE_VERSION` when the bake changes. Older layers (`warp`, `warp+colour`) apply to local looks only.
+- `warp_error` (mean |RGB| where two stops see the same surface) is the consistency metric; runs log to `data/eval/tours.jsonl`. Tour jobs publish stops with `ctx.update()`; scripts pass `save=False`.
+
+**Backend jobs**
+- One worker thread; the same key while active returns the same job. Long work reports `ctx.progress()` and checks `ctx.cancelled()`. Tests inject fakes (`create_app(load_models=…, load_editor=…)`); with injected models there is no calibrator (no network).
+
+**Extension points**
+- New source: implement `PanoSource`. New transition: `Transition.frame(t) → {mix, travel, warp}` listed in `transitions/registry.ts`. Never special-case sources or transitions in the viewer.
+
+**UI**
+- The panorama fills the window; everything floats on glass panels (`.glass`, `--glass` 0.9, plain blur: see-through panels over WebGL flicker). Regions: top bar + capture card top left, mini-map top right, activity pill bottom left, credits bottom right, compare bar bottom centre only while comparing. Years are chips in the capture card.
+- Top bar: logo, Looks, Tour, Export, ⚙ (one line at 390 px). ⚙, Looks and Tour open as cards in the left column, one at a time (the capture card steps aside); `ui/layout.ts` stops the column above bottom elements. New settings go in ⚙ or a fold (`<details class="fold">`), not new top-bar buttons; show controls only when they apply.
+- Report any wait > 250 ms with `activity.set/end/track` (unique ids per run; `cancel` for looks and tours).
+- Small corners (`--radius` 8px, `--radius-sm` 5px), colours from `style.css` variables (amber `--accent` = sun/active, violet `--compare`, green only for coverage), icons in `ui/icons.ts`. Credits visible at every size. Check new UI at 1440×860 and 390×800, and that walking holds 60 fps.
+- Errors: typed errors in `core/errors.ts`, mapped to messages by the UI. Never upload a large texture in one frame (`updateTexture` streams strips).
+
+**Style:** small modules; comments only for maths, API quirks and licensing; TS strict; Python type hints.
 
 ## End-of-stage ritual
 
-1. Tick the tasks in PLAN.md.
+1. Tick the tasks in PLAN.md and add the stage's result.
 2. Update HANDOFF.md: status, test steps, known issues, decisions, next steps.
-3. Update this file if commands or conventions changed, and update README.md.
-4. Update [HOW_IT_WORKS.md](HOW_IT_WORKS.md) for any new or changed feature. It is for humans: keep it brief, simple and free of code details.
+3. Update this file if commands or conventions changed, and README.md if setup changed.
+4. Update HOW_IT_WORKS.md for new or changed features (brief, plain, no code).
 5. Commit in small pieces on `main`; tag `stage-N` after approval.
