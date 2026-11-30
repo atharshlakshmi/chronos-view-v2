@@ -24,7 +24,7 @@ frontend/              Vite + TS + three.js (no UI framework)
   src/looks/           Stage 5 looks (params, LooksController); src/tour/: routes, tours, playback
 backend/               Python 3.12 + FastAPI
   api/                 routes (main.py), jobs.py, cache.py, depth/looks/tour services, mapillary.py
-  pipeline/            equirect, depth, stylize (SD + ControlNet, relight), consistency (warp), sun
+  pipeline/            equirect, depth, stylize (SD + ControlNet, relight), hosted (Workers AI looks, 5b), consistency (warp), sun
   eval/  scripts/      timing, metrics; precompute_depth, precompute_route
 data/                  gitignored except routes/*.json; panos/<id>/{equirect.jpg, meta.json, depth.png, depth.json, looks/}
 scripts/               coverage spike (own package.json)
@@ -38,6 +38,7 @@ uvicorn backend.api.main:app --reload --port 8000        # /health /depth /jobs
 pytest                                                   # repo root; fake models
 python -m backend.scripts.precompute_depth --demo-route
 python -m backend.scripts.precompute_route demo --presets snow --size preview --stops 6
+python -m backend.scripts.spike_hosted_looks             # 5b: needs CLOUDFLARE_* in .env
 
 cd frontend && npm install && npm run dev                # http://localhost:5173
 npm test && npm run lint && npm run typecheck && npm run build

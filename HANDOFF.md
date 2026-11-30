@@ -12,7 +12,7 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 4 Backend + depth + walking (done before 3) | approved | `stage-4` |
 | 3 Weather + sun | approved | `stage-3` |
 | 5 Looks (ML relighting and styles) | approved | `stage-5` |
-| 5b Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | planned (before 6c Part B), not started | – |
+| 5b Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | **in progress** (worktree `../chronos-view-v2-5b`, branch `stage-5b`): Cloudflare client and spike script done and merged; spike waits for the owner's Cloudflare token; presets not cut yet | – |
 | 6 Tours and consistency | approved | `stage-6` |
 | 6b Realism pass (walking feel, weather looks, calmer UI) | approved | `stage-6b` |
 | 6c One shared street (shared geometry, looks that see each other) | **in progress**: measurement, A1 (Mapillary reconstruction: go) and A2 (calibrated depth: mid-step doubling −70%) done; A4–A5 next | – |
@@ -33,7 +33,8 @@ Tags are local only (not pushed). City: **Helsinki Market Square**; start locati
 - **Looks (Stage 5):** the Looks card (wand, `L`): 10 presets or a prompt, light (as photographed / sun at capture time / chosen sun), quality (Standard 1536×768 ~65 s, Quick 1024×512 ~26 s). SD 1.5 + ControlNet Depth on the whole equirect with wrap-around convolutions (no seam); sun relighting via a depth-normal shading map in the init image. Photo/Look toggle (`B`, fades). Since 11-29 the viewer draws the look over the photo: **Strength**, **Photo detail** (look tones × photo detail) and **Weather effects** (depth fog, wet ground with reflections, 3D snow/rain) in the Looks card; a new look grows in from the up-facing surfaces. Weather presets (Snow, Rainy night, Autumn) are made with `scope: "regions"` (per-pixel strength from depth: up-facing and sky strong, facades light) plus ControlNet Canny. Looks are cached in `data/panos/<id>/looks/` and found again by their params, also offline and while walking.
 - **Tours (Stage 6):** the Tour card (route icon, `T`): Nominatim place search; routes by **Follow street** or **Record my walk** (≤ 25 stops, saved in `data/routes/`); **Make … for all stops** runs one backend job in walking order (stops usable as they finish; amber on the map); consistency by warp-and-refine (previous stop's look warped through depth + SfM poses, refined by differential img2img) with optional LAB colour lock; Prev/Play/Next. The demo route (`data/routes/demo.json`) has Snow (smooth, 1536×768) precomputed for all 20 stops (mean warp error 12.3), plus Quick test looks for the first 6 stops in all three layers. Walking the route with looks holds 60 fps (one 33 ms frame over 4 steps).
 - **Backend:** FastAPI with a single-worker job queue: `/depth`, `/looks`, `/routes`, `/tours`, `/jobs`; timings in `data/eval/timings.jsonl`, tour warp errors in `data/eval/tours.jsonl`; `scripts/precompute_depth.py` and `scripts/precompute_route.py`. Depth for all 20 demo stops and the demo looks are on the owner's Mac (gitignored; `demo.json` is tracked).
-- **Tests:** 142 Vitest, 49 pytest (fake models).
+- **Hosted looks (Stage 5b, not wired into the app yet):** `pipeline/hosted.py` calls FLUX.2 [klein] on Cloudflare Workers AI (seam pass, daily Neuron ledger, quota and credential errors) and holds the new Snow / Rainy night / Cyberpunk prompts; `scripts/spike_hosted_looks.py` makes side-by-side sheets. The app still uses the local SD looks with all 10 presets.
+- **Tests:** 142 Vitest, 57 pytest (fake models; 8 of them for hosted looks, with a mock HTTP transport).
 
 ## How to test (Stage 6b: realism pass)
 
@@ -204,6 +205,8 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 | 11-29 | Stage 6c Part B rebuilt around a shared appearance map: keyframe looks painted in order onto the fused street mesh (one owner keyframe per vertex, no averaging, no UV atlas), shared sky, then baked into a normal look file per stop | Owner's idea: the same building should wear the same look at every pano; it is consistent by construction, needs API calls only for keyframes (the free quota), and baking keeps the viewer and cache unchanged |
 | 11-29 | Stages 5, 6 and 6b approved and tagged; Stage 6c Part A starts before 5b | Owner tried them and is happy with how they look; 6c is the improvement wanted most, and Part A needs no looks pipeline |
 | 11-29 | Depth fitted to Mapillary's own reconstruction (`sfm_cluster` points) in the depth job, raw kept in `depth_raw.png`; walking measured by rendering both panos at the step's midpoint and taking optical-flow shift, not LPIPS or a depth gap | The spike showed our poses are already that reconstruction's poses but our depth was ~1.5× too short in its frame (parallax of the wrong size); flow measures the doubling a viewer sees, while a per-pixel depth gap overstated ground seen at a shallow angle |
+| 11-29 | 5b default model klein-4b, not 9b; SD 1.5 img2img dropped from the spike | Pricing: ≈ 125 Neurons a look on 4b (≈ 80 a day free) vs ≈ 1,500 on 9b (≈ 6 a day); the SD img2img model page returns 404 |
+| 11-29 | 5b and 6c run at the same time in two Claude sessions: 5b in a git worktree on branch `stage-5b`, merged into `main` piece by piece; each session edits only its own stage's sections of the shared docs | Owner asked for both at once; one folder for both would mix uncommitted work |
 | 11-24 | Dev store sends file contents raw (it JSON-encoded Buffers, which broke `depth.json`/`index.json` reads) | Bug found while testing offline looks |
 
 ## Next steps
@@ -214,6 +217,6 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
    - A2: depth fitted to its 3D points. The depth job does it automatically (restart the backend to pick it up), and `precompute_depth --calibrate --all` upgrades stored depth.
 
    Next: A4 (fuse neighbouring panos' calibrated depth into one mesh per segment) and A5 (render walking steps on that mesh).
-2. **Stage 5b (hosted looks, three presets), before 6c Part B:** make a free Cloudflare account and an API token, then run the spike (3 demo stops × 3 presets × 3 models) and write the go/no-go in [PLAN.md](PLAN.md#stage-5b-hosted-looks-three-presets-m) before building. The old all-presets precompute is no longer needed.
+2. **Stage 5b (hosted looks, three presets), in progress, before 6c Part B:** the owner makes a free Cloudflare account (dash.cloudflare.com → AI → Workers AI → Use REST API) and puts `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env`; then `python -m backend.scripts.spike_hosted_looks` (≈ 1,100 Neurons) and the owner's go/no-go on the sheets in `data/eval/spike_5b/`. After that: cut to the three presets (backend, Looks card, effects), wire `hosted.py` into `LooksService`, then tours. Plan in [PLAN.md](PLAN.md#stage-5b-hosted-looks-three-presets-m).
 3. Push `main` and the tags (`stage-5`, `stage-6`, `stage-6b`) when wanted.
 4. Stage 7 (change highlighting) can reuse `pipeline/consistency.py`'s warp to compare years.

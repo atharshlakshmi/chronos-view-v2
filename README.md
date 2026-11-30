@@ -2,7 +2,7 @@
 
 A time-travelling, weather-aware, restylable street explorer: a 2D map next to our own three.js 360° panorama viewer, built on free services only (Mapillary, MapLibre + OpenFreeMap, Open-Meteo, OpenStreetMap Nominatim) and open models run on your own GPU.
 
-Status: Stages 0–6b approved (map, walking, time travel, weather, depth, AI looks, tours, realism pass). In progress: Stage 6c, one shared street geometry so walking stops popping and neighbouring looks match. See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). For a plain-language tour of the features, read [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
+Status: Stages 0–6b approved (map, walking, time travel, weather, depth, AI looks, tours, realism pass). In progress: Stage 6c, one shared street geometry so walking stops popping and neighbouring looks match; and Stage 5b, looks made by a free hosted model (Cloudflare Workers AI) instead of the Mac, cut to three presets (Snow, Rainy night, Cyberpunk night). See [HANDOFF.md](HANDOFF.md) for the current state and [PLAN.md](PLAN.md) for the roadmap. Demo city: Helsinki Market Square (see [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). For a plain-language tour of the features, read [HOW_IT_WORKS.md](HOW_IT_WORKS.md).
 
 ## Requirements
 
@@ -24,6 +24,8 @@ cp .env.example .env
 
 `.env` is gitignored. The frontend reads only `VITE_*` variables, and the backend reads the rest.
 
+**Hosted looks (Stage 5b, optional for now):** make a free Cloudflare account (no card), open **AI → Workers AI → Use REST API**, copy the **Account ID** and create a **Workers AI API token**, and set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env`. The free tier gives 10,000 Neurons a day (a look is about 125). Only the backend sends requests; the token never reaches the browser.
+
 ## 3. Backend (FastAPI)
 
 ```bash
@@ -41,6 +43,10 @@ python -m backend.scripts.precompute_depth --demo-route
 python -m backend.scripts.precompute_route --make-demo            # data/routes/demo.json
 python -m backend.scripts.precompute_route demo --presets snow autumn
 python -m backend.scripts.precompute_route demo --presets all --layers all --shard 1/2
+
+# Stage 5b spike: hosted looks on demo stops 3, 8, 14 -> data/eval/spike_5b/<preset>.jpg
+python -m backend.scripts.spike_hosted_looks
+python -m backend.scripts.spike_hosted_looks --models klein-4b klein-9b --stops 3
 ```
 
 The first depth request downloads two models from Hugging Face (about 500 MB: Depth Anything V2 Metric-Outdoor Base and SegFormer-B2), then each pano takes about 3–4 s on an M3 Pro. Results are cached in `data/panos/<id>/depth.png` (16-bit, centimetres) with `depth.json` next to it; timings go to `data/eval/timings.jsonl`.
@@ -90,4 +96,5 @@ See [SPIKE_RESULTS.md](SPIKE_RESULTS.md) for the results and the Python visual-c
 - Map data © OpenStreetMap contributors; tiles by OpenFreeMap.
 - Weather data by [Open-Meteo.com](https://open-meteo.com/), **CC BY 4.0** (ERA5 reanalysis).
 - Place search by [Nominatim](https://nominatim.org/), data © OpenStreetMap contributors (ODbL); used within its usage policy (≤ 1 request/s, no search-as-you-type).
+- Hosted looks (Stage 5b): FLUX.2 [klein] by Black Forest Labs (4B: Apache 2.0), run on Cloudflare Workers AI; looks record the model used.
 - Models: Stable Diffusion 1.5 (CreativeML OpenRAIL-M), ControlNet v1.1 Depth (lllyasviel), Depth Anything V2, SegFormer; downloaded from Hugging Face on first use. Looks record the source pano and its attribution in their `.json`.

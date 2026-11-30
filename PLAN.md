@@ -67,7 +67,7 @@ Everything still works without the backend except the ML features, which are dis
 | Historical weather | **Open-Meteo archive** | Non-commercial, no key |
 | Sun position | `suncalc` | Local maths |
 | ML models | Depth Anything V2, SegFormer, Mask2Former, OpenCLIP, FILM (local); SD 1.5 + ControlNet kept only as the offline looks fallback | Open weights |
-| Looks generation | **Cloudflare Workers AI** free tier (FLUX.2 [klein] image editing; SD 1.5 img2img as a backup model) | Free daily quota (10,000 Neurons/day), no card. Called only from the backend; token in `.env`. Chosen 11-29 (Stage 5b) |
+| Looks generation | **Cloudflare Workers AI** free tier (FLUX.2 [klein] image editing; 4B by default) | Free daily quota (10,000 Neurons/day), no card. Called only from the backend; token in `.env`. Chosen 11-29 (Stage 5b) |
 | Compute | **Apple Silicon via PyTorch MPS** (M3 Pro 36 GB, teammate's M5) | Colab/Kaggle free GPUs optional for big batches |
 | Extras | Ollama (local LLM), CC0 audio, GitHub Pages (study) | |
 
@@ -331,7 +331,7 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 
 **Goal:** the owner's request from 11-29: looks take too long to make locally, and there are too many to get any of them right. So looks are made by a **hosted model through a free API**, and only **three presets** are kept: **Snow, Rainy night, Cyberpunk night**. Each should look clearly right on the demo street before we move on. The viewer side (look drawn over the photo, Strength, Photo detail, weather effects, reveal, Photo/Look) stays as it is.
 
-**Why this provider:** Cloudflare Workers AI has a free daily quota (10,000 Neurons/day) with no card and an official REST API. It hosts **FLUX.2 [klein]**, which edits an input image from an instruction and takes up to 4 reference images (`input_image_0…3`). Those reference images are what tours need for consistency. It also hosts SD 1.5 img2img as a backup model. Other options were checked and rejected as the default: Hugging Face ZeroGPU Spaces give only a few minutes (≈3 calls) a day, HF Inference credits are tiny, and Gemini's image model has no dependable free API tier. A free Colab GPU running our own loop stays the fallback if the spike fails.
+**Why this provider:** Cloudflare Workers AI has a free daily quota (10,000 Neurons/day) with no card and an official REST API. It hosts **FLUX.2 [klein]**, which edits an input image from an instruction and takes up to 4 reference images (`input_image_0…3`). Those reference images are what tours need for consistency. *(11-29: the SD 1.5 img2img model page now returns 404, so it is no longer counted as a backup.)* Costs from the pricing page: klein-4b ≈ 5.4 Neurons per input 512² tile + 26 per output tile, so a 1024×512 look with its seam pass is ≈ 125 Neurons (≈ 80 looks a day); klein-9b ≈ 1,500 per look (≈ 6 a day). klein runs a fixed 4 steps and has no strength setting, so how much a look changes is set by the prompt and the regions blend afterwards. Other options were checked and rejected as the default: Hugging Face ZeroGPU Spaces give only a few minutes (≈3 calls) a day, HF Inference credits are tiny, and Gemini's image model has no dependable free API tier. A free Colab GPU running our own loop stays the fallback if the spike fails.
 
 **Cut** (removed from the UI and the plan; code removed, cached files left on disk and ignored)
 - [ ] Presets: sunlight, autumn, watercolour, ukiyo-e, pixel art, film noir, oil painting. Kept: snow, rainy night, cyberpunk night (`PRESETS`, `GET /looks/presets`, Looks card, `precompute_route --presets all`)
@@ -340,7 +340,8 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 - [ ] Tour consistency choices: one method only (the best one from the spike below); the layer picker goes
 
 **1. Spike first** (go/no-go written up here before building)
-- [ ] `backend/scripts/spike_hosted_looks.py`: demo stops 3, 8 and 14 × 3 presets × models `flux-2-klein-4b` (Apache 2.0), `flux-2-klein-9b` and `sd-v1-5-img2img`. Record time per call, Neurons used, input/output size limits (klein takes inputs under 512×512), and side-by-side images next to the current local looks
+- [x] `backend/scripts/spike_hosted_looks.py` built (11-29): demo stops 3, 8 and 14 × 3 presets × `klein-4b` / `klein-9b`; one sheet per preset in `data/eval/spike_5b/` (photo, old local look if stored, each model), time, Neurons and seam numbers per image in `runs.jsonl`
+- [ ] **Run it** (needs the owner's Cloudflare account ID and token in `.env`) and write the results here
 - [ ] Check: buildings, signs and the lamp post kept; no seam behind the camera; the poles are not smeared; the night looks get lit windows and street lights, not a dark photo
 - [ ] Pick the model and write a prompt per preset (instruction style, e.g. "make it a snowy winter day, snow on the ground and roofs, keep every building and sign"). Prompt changes bump `STYLIZE_VERSION`
 
@@ -369,8 +370,9 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 - [ ] The owner's approval on the sheet is the final check; loop the prompt and viewer defaults until it passes
 
 **2. Backend**
-- [ ] `pipeline/hosted.py`: a `LooksProvider` interface with `CloudflareProvider` (default) and `LocalProvider` (the current SD + ControlNet loop, offline only). Picked by `CHRONOS_LOOKS_PROVIDER`; `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env` and `.env.example`. Tests use a fake provider (`create_app(load_models=…)`)
-- [ ] **Equirect handling:** send the pano at the largest size the model takes (2:1 inside its limit); fix the seam with a second call on the pano rolled by 180° and a cosine blend in a band around the seam (skip it if the spike shows no seam). The low-resolution look is fine: the viewer uses the look's tones and the photo's detail (**Photo detail**)
+- [x] `pipeline/hosted.py` client (11-29): `CloudflareEditor` (multipart `prompt` + `input_image_0…3` under 512², `width`/`height` 256–1920, `seed`, `guidance`; base64 image back), retries on 429/5xx, `QuotaLedger` (Neurons per UTC day in `data/eval/quota.json`), typed `MissingCredentials` / `QuotaExceeded`; `hosted_look` sends the pano at 496×240 and joins the seam with a second call on the pano rolled by half (cosine blend near the edges); the three instruction prompts (`PROMPTS`). Tests: `tests/test_hosted.py` (mock transport)
+- [ ] Wire it in: a `LooksProvider` interface with `CloudflareProvider` (default) and `LocalProvider` (the current SD + ControlNet loop, offline only). Picked by `CHRONOS_LOOKS_PROVIDER`; `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env` and `.env.example`. Tests use a fake provider (`create_app(load_models=…)`)
+- [x] **Equirect handling:** send the pano at the largest size the model takes (2:1 inside its limit); fix the seam with a second call on the pano rolled by 180° and a cosine blend in a band around the seam *(built in `hosted_look`; the spike decides whether the two calls match well enough, or whether the second call should get the first result as a reference)*. The low-resolution look is fine: the viewer uses the look's tones and the photo's detail (**Photo detail**)
 - [ ] **Regions for Snow and Rainy night:** keep `region_strengths` (depth normals + sky) but apply it after the API call as a per-pixel blend between the photo and the result, so facades stay close to the photo. Cyberpunk is whole-picture
 - [ ] Cache key: `sha1(image bytes, op, params, provider + model + STYLIZE_VERSION)`; every look `.json` keeps the source pano, attribution and the provider/model used
 - [ ] Jobs: the call runs in the job worker with `ctx.progress()` (upload → generate → seam → save) and `ctx.cancelled()`; retries with backoff on 429/5xx
