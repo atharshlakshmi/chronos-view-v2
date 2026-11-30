@@ -36,7 +36,7 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 **6c: shared street tours**
 4. (After the Snow fix, once the demo Snow tours are remade, shared street and independent.) Tour (`T`) → Route → **Helsinki Market Square (demo)** → Look: **Snow · shared street**. Prev/Next through stops 1–6: the same buildings, trees, cars and sky keep the same snow from stop to stop; only the ground right under the camera differs a little.
 5. Compare with **Snow · independent**: the market side, trees and sky change from stop to stop. The look list shows each one's warp error (lower is steadier).
-6. A new route (**Follow street**, 6–8 stops) → **Make Snow for all stops** with **Shared street**: keyframes first, then every stop; finished stops turn amber.
+6. A new route (**Follow street**, 6–8 stops): pick Look **Snow** and Consistency **Shared street**; the card says it isn't made yet → **Make Snow for all stops**: keyframes first, then every stop; finished stops turn amber, and the card then says "20/20 stops" (or N/N) with the warp error. Switching Consistency or Look shows that combination at once if it exists, else offers to make it.
 
 **5b: looks**
 7. `L` → **Snow**, **Rainy night**, **Cyberpunk night** on demo stops 3, 8 and 14: each in ~10–20 s, no seam behind you, buildings and signs kept; Cyberpunk shows neon signs (not a tint) and starts at Photo detail 0%.

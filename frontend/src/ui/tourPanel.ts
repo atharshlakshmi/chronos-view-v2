@@ -1,4 +1,5 @@
 import type { Consistency } from '../backend/client';
+import { LOOK_PRESETS } from '../looks/params';
 import type { Place } from '../map/search';
 import { MAX_STOPS, type TourState, type TourView } from '../tour/TourController';
 
@@ -9,24 +10,19 @@ export interface TourPanelHandlers {
   onRecord: (on: boolean) => void;
   onFollow: () => void;
   onClear: () => void;
-  onUseLook: (id: string | null) => void;
-  onGenerate: (c: Consistency) => void;
+  onPickLook: (preset: string | null) => void;
+  onConsistency: (c: Consistency) => void;
+  onGenerate: () => void;
   onCancel: () => void;
   onStep: (dir: 1 | -1) => void;
   onPlay: () => void;
 }
 
-// Hosted looks ignore the older warp-and-refine layers, so only these two are offered;
-// stored tours made with them still show their names in the look list.
-const LAYERS: { value: string; label: string }[] = [
-  { value: 'shared', label: 'Shared street (one look for all stops)' },
-  { value: '', label: 'Independent (each stop on its own)' },
+// Hosted looks ignore the older warp-and-refine layers, so only these two are offered.
+const LAYERS: { value: string; label: string; title: string }[] = [
+  { value: 'shared', label: 'Shared street', title: 'One look for the whole street: a building looks the same from every stop' },
+  { value: '', label: 'Independent', title: 'Each stop gets its own look' },
 ];
-
-function layerName(c: Consistency): string {
-  if (c === 'shared') return 'shared street';
-  return c === 'warp+colour' ? 'smooth + colour' : c === 'warp' ? 'smooth' : 'independent';
-}
 
 /**
  * The Tour card (route icon in the top bar): find a place, build or open a route, make the
@@ -76,10 +72,10 @@ export class TourPanel implements TourView {
       </div>
       <div class="tour__section tour__make">
         <label class="field"><span>Look</span>
-          <select class="tour__look"></select>
+          <select class="tour__look"><option value="">Photo</option>${LOOK_PRESETS.map((p) => `<option value="${p.id}">${p.label}</option>`).join('')}</select>
         </label>
         <label class="field"><span>Consistency</span>
-          <select class="tour__layer">${LAYERS.map((l) => `<option value="${l.value}">${l.label}</option>`).join('')}</select>
+          <select class="tour__layer">${LAYERS.map((l) => `<option value="${l.value}" title="${l.title}">${l.label}</option>`).join('')}</select>
         </label>
         <div class="tour__row">
           <button type="button" class="btn btn--primary tour__gen">Make for all stops</button>
@@ -122,10 +118,11 @@ export class TourPanel implements TourView {
     this.recordBtn.addEventListener('click', () => h.onRecord(!this.last?.recording));
     this.followBtn.addEventListener('click', () => h.onFollow());
     this.clearBtn.addEventListener('click', () => h.onClear());
-    this.lookSelect.addEventListener('change', () => h.onUseLook(this.lookSelect.value || null));
-    this.genBtn.addEventListener('click', () =>
-      this.last?.job ? h.onCancel() : h.onGenerate((this.layer.value || null) as Consistency),
+    this.lookSelect.addEventListener('change', () => h.onPickLook(this.lookSelect.value || null));
+    this.layer.addEventListener('change', () =>
+      h.onConsistency((this.layer.value || null) as Consistency),
     );
+    this.genBtn.addEventListener('click', () => (this.last?.job ? h.onCancel() : h.onGenerate()));
     this.prev.addEventListener('click', () => h.onStep(-1));
     this.next.addEventListener('click', () => h.onStep(1));
     this.play.addEventListener('click', () => h.onPlay());
@@ -209,29 +206,31 @@ export class TourPanel implements TourView {
     this.el.querySelector<HTMLElement>('.tour__make')!.hidden = !s.route;
     this.el.querySelector<HTMLElement>('.tour__play')!.hidden = !s.route;
 
-    // Looks on this route
-    const looks = s.route?.looks.filter((l) => l.id !== 'pending') ?? [];
-    this.lookSelect.innerHTML = '<option value="">Photo</option>';
-    for (const l of looks) {
-      const o = document.createElement('option');
-      o.value = l.id;
-      const err = l.meanWarpError !== null ? ` · warp error ${l.meanWarpError}` : '';
-      o.textContent = `${l.label} · ${layerName(l.consistency)}${err}`;
-      this.lookSelect.append(o);
-    }
-    this.lookSelect.value = s.activeLook && s.activeLook.id !== 'pending' ? s.activeLook.id : '';
-    this.lookSelect.disabled = looks.length === 0;
-
-    this.genBtn.textContent = s.job ? 'Cancel' : `Make ${s.vibeLabel || 'a look'} for all stops`;
-    this.genBtn.classList.toggle('btn--primary', !s.job);
-    this.genBtn.disabled = !s.job && !s.canGenerate;
+    // The picked look and consistency, and whether this route has it yet
+    this.lookSelect.value = s.preset ?? '';
+    this.layer.value = s.consistency ?? '';
+    this.layer.title = LAYERS.find((l) => l.value === this.layer.value)?.title ?? '';
+    const ready = s.readyStops;
+    const made = s.activeLook && s.activeLook.id !== 'pending' ? s.activeLook : null;
+    const what = `${s.vibeLabel} · ${s.consistency === 'shared' ? 'shared street' : 'independent'}`;
+    this.genBtn.textContent = s.job
+      ? 'Cancel'
+      : ready === 0
+        ? `Make ${s.vibeLabel || 'a look'} for all stops`
+        : ready < n
+          ? `Finish ${s.vibeLabel} for all stops`
+          : 'Made for all stops';
+    this.genBtn.classList.toggle('btn--primary', !s.job && ready < n);
+    this.genBtn.disabled = !s.job && (!s.canGenerate || ready >= n);
     this.genNote.textContent = s.job
       ? `${s.job.done}/${n} stops ready${s.job.message === 'queued' ? ' (queued)' : ''}. Walk ahead: finished stops show their look.`
-      : !s.online
-        ? 'Stored route looks show without the backend; start it to make new ones.'
-        : !s.vibeLabel
-          ? 'Pick a look in the Looks card (wand) first.'
-          : '';
+      : !s.preset
+        ? 'Pick a look to show or make it for this route.'
+        : ready > 0
+          ? `${what}: ${ready}/${n} stops${made?.meanWarpError != null ? ` · warp error ${made.meanWarpError}` : ''}.`
+          : !s.online
+            ? `${what} isn't made for this route yet; start the backend to make it.`
+            : `${what} isn't made for this route yet.`;
     this.bar.parentElement!.hidden = !s.job;
     this.bar.style.width = `${Math.round((s.job?.progress ?? 0) * 100)}%`;
 

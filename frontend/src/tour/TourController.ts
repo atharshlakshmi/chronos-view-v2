@@ -22,6 +22,7 @@ import type { SunPosition } from '../weather/sun';
 export const MAX_STOPS = 25;
 const ROUTES_ROUTE = '/__chronos/routes';
 const AUTOPLAY_PAUSE_MS = 2500;
+const CONSISTENCY_KEY = 'chronos.tour.consistency';
 
 export interface RouteSummary {
   id: string;
@@ -42,6 +43,11 @@ export interface TourState {
   online: boolean;
   canGenerate: boolean;
   vibeLabel: string;
+  /** The look picked for the tour (a preset id), or null for the photo. */
+  preset: string | null;
+  consistency: Consistency;
+  /** Stops of the route that have the active look. */
+  readyStops: number;
 }
 
 export interface TourView {
@@ -86,24 +92,29 @@ export function routeLength(stops: readonly LatLng[]): number {
   return m;
 }
 
-function sameVibe(l: RouteLook, v: Vibe): boolean {
+function sameVibe(l: RouteLook, v: Vibe, consistency: Consistency): boolean {
   return (
     (l.vibe.preset ?? null) === (v.preset ?? null) &&
     (l.vibe.prompt ?? '') === v.prompt.trim() &&
     // Stage 5b: only looks from the hosted model (older local tour looks are not reused).
-    (l.vibe.engine ?? null) === LOOK_ENGINE
+    (l.vibe.engine ?? null) === LOOK_ENGINE &&
+    (l.consistency ?? null) === (consistency ?? null)
   );
 }
 
-/** Route look for the vibe picked in the Looks card: the chosen one, else the newest. */
-export function lookForVibe(
-  route: Route,
-  v: Vibe,
-  chosenId: string | null = null,
-): RouteLook | null {
-  const chosen = route.looks.find((l) => l.id === chosenId);
-  if (chosen && sameVibe(chosen, v)) return chosen;
-  return route.looks.find((l) => sameVibe(l, v)) ?? null;
+/** The route's look for the picked look and consistency (newest first; a running job's
+ * partial look comes first). */
+export function lookForVibe(route: Route, v: Vibe, consistency: Consistency): RouteLook | null {
+  return route.looks.find((l) => sameVibe(l, v, consistency)) ?? null;
+}
+
+function loadConsistency(): Consistency {
+  try {
+    const c = localStorage.getItem(CONSISTENCY_KEY);
+    return c === 'none' ? null : 'shared';
+  } catch {
+    return 'shared';
+  }
 }
 
 /**
@@ -125,7 +136,8 @@ export class TourController {
   } | null = null;
   /** Stops the last tour job couldn't make (no image, etc.). */
   private failed = new Set<string>();
-  private chosenLookId: string | null = null;
+  /** How the next tour look is made, and which made look is shown. */
+  private consistency: Consistency = loadConsistency();
   /** The user stopped the running tour (its "cancelled" status is not an error). */
   private cancelled = false;
   private playing = false;
@@ -150,7 +162,7 @@ export class TourController {
   // ---------------------------------------------------------------- looks on the route
 
   get activeLook(): RouteLook | null {
-    return this.route ? lookForVibe(this.route, this.d.vibe(), this.chosenLookId) : null;
+    return this.route ? lookForVibe(this.route, this.d.vibe(), this.consistency) : null;
   }
 
   /** For LooksController: this stop's look on the active route look (undefined = no tour). */
@@ -177,23 +189,23 @@ export class TourController {
     };
   }
 
-  /** Pick one of the route's looks (sets the Looks card to its vibe). */
-  useLook(id: string | null): void {
-    this.chosenLookId = id;
-    const look = this.route?.looks.find((l) => l.id === id);
-    if (!look) {
-      this.d.setVibe({ preset: null, prompt: '' });
-      return;
+  /** Pick the tour's look (a preset id, or null for the photo); also sets the Looks card. */
+  pickLook(preset: string | null): void {
+    this.d.setVibe({ preset, prompt: '' });
+    this.vibeChanged();
+    this.d.looksChanged();
+  }
+
+  /** Pick how tour looks are made and which one is shown. */
+  setConsistency(c: Consistency): void {
+    this.consistency = c;
+    try {
+      localStorage.setItem(CONSISTENCY_KEY, c ?? 'none');
+    } catch {
+      // private mode: the choice lasts for the session
     }
-    this.d.setVibe({
-      preset: look.vibe.preset,
-      prompt: look.vibe.prompt,
-      size: look.vibe.size,
-      seed: look.vibe.seed,
-      ...(look.vibe.sun
-        ? { light: 'custom', customSun: { ...look.vibe.sun } }
-        : { light: 'photo' as const }),
-    });
+    this.vibeChanged();
+    this.d.looksChanged();
   }
 
   // ---------------------------------------------------------------- routes
@@ -244,9 +256,11 @@ export class TourController {
     try {
       const route = await this.fetchRoute(id);
       this.setRoute(route);
-      // Show a stored look straight away if the route has one and nothing is picked yet.
-      if (!this.activeLook && route.looks[0] && !hasLook(this.d.vibe())) {
-        this.useLook(route.looks[0].id);
+      // Nothing picked yet: show the route's newest hosted look, if it has one.
+      const stored = route.looks.find((l) => (l.vibe.engine ?? null) === LOOK_ENGINE);
+      if (!hasLook(this.d.vibe()) && stored) {
+        this.consistency = stored.consistency === 'shared' ? 'shared' : null;
+        this.pickLook(stored.vibe.preset);
       }
       if (this.indexOf(this.d.current()) < 0) await this.d.goTo(route.stops[0]!.panoId, false);
     } catch (err) {
@@ -363,8 +377,8 @@ export class TourController {
     };
   }
 
-  /** Make the Looks card's vibe for every stop, in walking order. */
-  async generate(consistency: Consistency): Promise<void> {
+  /** Make the picked look for every stop, in walking order. */
+  async generate(consistency: Consistency = this.consistency): Promise<void> {
     const backend = this.d.backend();
     const route = this.route;
     if (!backend || !route || this.job || !hasLook(this.d.vibe())) return;
@@ -387,7 +401,6 @@ export class TourController {
           this.onTourProgress(j, route, label, n, activityId),
       });
       this.mergeStops(route, vibe, consistency, label, result);
-      if (result.lookId) this.chosenLookId = result.lookId;
       for (const id of Object.keys(result.failed ?? {})) this.failed.add(id);
       // Reload the manifest the backend wrote (ids, mean warp error).
       this.route = await backend.getRoute(route.id).catch(() => this.route);
@@ -445,7 +458,6 @@ export class TourController {
     let look = this.route.looks.find((l) => l.id === 'pending') ?? null;
     if (!look) {
       look = { id: 'pending', label, vibe, consistency, stops: {}, meanWarpError: null };
-      this.chosenLookId = 'pending';
       this.route = { ...this.route, looks: [look, ...this.route.looks] };
     }
     Object.assign(look.stops, result.stops ?? {});
@@ -532,19 +544,24 @@ export class TourController {
 
   render(): void {
     const v = this.d.vibe();
+    const look = this.activeLook;
+    const ids = new Set(this.route?.stops.map((s) => s.panoId));
     this.view.render({
       route: this.route,
       routes: this.routes,
       recording: this.recording,
       index: this.indexOf(this.d.current()),
       lengthM: this.route ? routeLength(this.route.stops) : 0,
-      activeLook: this.activeLook,
+      activeLook: look,
       job: this.job,
       playing: this.playing,
       online: this.online,
       canGenerate:
         this.online && !!this.route && this.route.stops.length > 0 && hasLook(v) && !this.job,
       vibeLabel: hasLook(v) ? vibeLabel(v) : '',
+      preset: hasLook(v) ? v.preset : null,
+      consistency: this.consistency,
+      readyStops: look ? Object.keys(look.stops).filter((id) => ids.has(id)).length : 0,
     });
   }
 

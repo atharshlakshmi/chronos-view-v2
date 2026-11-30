@@ -4,7 +4,9 @@ import type { PanoLink, PanoMetadata } from '../core/types';
 import { PlaceSearch } from '../map/search';
 import { DEFAULT_VIBE, type Vibe } from '../looks/params';
 import type { PanoSource } from '../sources/PanoSource';
-import { lookForVibe, routeLength, TourController, type TourState } from './TourController';
+import { lookForVibe, routeLength, toStop, TourController, type TourState } from './TourController';
+
+const toStopOf = (i: number) => toStop(meta(i));
 
 const meta = (i: number): PanoMetadata =>
   ({
@@ -23,7 +25,7 @@ const look = (over: Partial<RouteLook> = {}): RouteLook => ({
   id: 'L1',
   label: 'Snow',
   vibe: { preset: 'snow', prompt: '', seed: 7, size: 'standard', sun: null, engine: 'hosted' },
-  consistency: 'warp+colour',
+  consistency: 'shared',
   stops: { p0: { key: 'k0', url: '/panos/p0/looks/k0.jpg' } },
   meanWarpError: 12,
   ...over,
@@ -96,34 +98,47 @@ describe('TourController', () => {
     expect(at().panoId).toBe('p0');
   });
 
-  it('shows a route look only for the vibe picked in the Looks card', () => {
-    const { tour, vibe } = setup();
-    tour.route = { id: 'demo', name: 'Demo', stops: [], looks: [look()] };
-    expect(tour.resolveLook(meta(0))).toBeUndefined(); // no vibe chosen
-    tour.useLook('L1');
+  it('shows the route look for the picked look and consistency, or offers to make it', () => {
+    const { tour, vibe, states } = setup();
+    tour.route = { id: 'demo', name: 'Demo', stops: [toStopOf(0), toStopOf(1)], looks: [look()] };
+    expect(tour.resolveLook(meta(0))).toBeUndefined(); // no look picked
+    tour.setConsistency('shared');
+    tour.pickLook('snow');
     expect(vibe().preset).toBe('snow');
     expect(tour.resolveLook(meta(0))?.key).toBe('k0');
     expect(tour.resolveLook(meta(5))).toBeUndefined(); // not on this route look
+    let s = states.at(-1)!;
+    expect([s.preset, s.consistency, s.readyStops]).toEqual(['snow', 'shared', 1]);
+    // Independent Snow isn't made for this route: nothing shows, and it can be made.
+    tour.setConsistency(null);
+    s = states.at(-1)!;
+    expect(tour.resolveLook(meta(0))).toBeUndefined();
+    expect([s.consistency, s.readyStops, s.activeLook]).toEqual([null, 0, null]);
+    // Back to the photo.
+    tour.pickLook(null);
+    expect(vibe().preset).toBeNull();
+    expect(states.at(-1)!.preset).toBeNull();
   });
 });
 
 describe('lookForVibe and routeLength', () => {
-  it('prefers the chosen look, else the newest with the same vibe', () => {
+  it('matches the look and the consistency, newest first', () => {
     const route: Route = {
       id: 'r',
       name: 'r',
       stops: [],
-      looks: [look({ id: 'new' }), look({ id: 'old', consistency: null })],
+      looks: [look({ id: 'new' }), look({ id: 'old' }), look({ id: 'ind', consistency: null })],
     };
     const v = { ...DEFAULT_VIBE, preset: 'snow' };
-    expect(lookForVibe(route, v)?.id).toBe('new');
-    expect(lookForVibe(route, v, 'old')?.id).toBe('old');
+    expect(lookForVibe(route, v, 'shared')?.id).toBe('new');
+    expect(lookForVibe(route, v, null)?.id).toBe('ind');
+    expect(lookForVibe(route, { ...v, preset: 'cyberpunk' }, 'shared')).toBeNull();
     // Tour looks made by the local model (Stage 5) are not reused for hosted looks.
     const local = {
       ...route,
       looks: [look({ id: 'local', vibe: { ...route.looks[0]!.vibe, engine: null } })],
     };
-    expect(lookForVibe(local, v)).toBeNull();
+    expect(lookForVibe(local, v, 'shared')).toBeNull();
     expect(routeLength([meta(0), meta(1), meta(3)])).toBeCloseTo(15, 0);
   });
 });

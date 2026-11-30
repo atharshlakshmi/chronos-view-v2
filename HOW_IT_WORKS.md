@@ -77,8 +77,8 @@ Open with the route button or `T`.
 |---|---|
 | Find a place | Searches OpenStreetMap (press Enter) and flies there. |
 | Build a route | **Follow street** (along the street you face) or **Record my walk** (up to 25 stops). The **Helsinki Market Square** demo route (20 stops) ships with the app. |
-| Make … for all stops | Makes the Looks card's current look for the whole route; finished stops turn amber on the map and can be walked while the rest are made. |
-| Consistency | **Shared street** (default): the whole route gets one look, so the same building looks the same from every stop. **Independent**: each stop on its own. |
+| Look and Consistency | Pick a look (**Photo**, **Snow**, **Rainy night**, **Cyberpunk night**) and how it's made: **Shared street** (default; one look for the whole street, so a building looks the same from every stop) or **Independent** (each stop on its own). If the route already has that combination, it shows straight away, with how many stops are ready; if not, the card offers to make it. |
+| Make … for all stops | Makes the picked combination for the whole route; finished stops turn amber on the map and can be walked while the rest are made. |
 | Prev / Play / Next | Walks the route for you. |
 
 ### Saving and credits
