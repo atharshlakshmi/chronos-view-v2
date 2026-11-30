@@ -40,7 +40,8 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 
 **5b: looks**
 7. `L` → **Snow**, **Rainy night**, **Cyberpunk night** on demo stops 3, 8 and 14: each in ~10–20 s, no seam behind you, buildings and signs kept; Cyberpunk shows neon signs (not a tint) and starts at Photo detail 0%.
-8. Without the Cloudflare keys the card explains that new looks need them; with the quota used up it says so; stored looks still show.
+8. Without the Cloudflare keys the card explains that new looks need them; with the quota used up it says so (and when it resets); otherwise it shows how many looks are left today. Stored looks still show.
+9. Start a tour (or depth for a new spot), then pick a look: the look still arrives in ~10 s.
 
 **Checks:** `pytest`; `cd frontend && npm test && npm run lint && npm run typecheck && npm run build`.
 
@@ -73,7 +74,7 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 - Objects present in only one year ghost in Compare; yaw nudges last only for the session.
 
 **Looks and tours**
-- Free quota ≈ 85 looks a day (≈ 115 Neurons each). A shared-street tour still needs one call per stop (keyframes plus each stop's own look for its near ground). Hosted looks share the single job queue with GPU depth and tour jobs, so a 10 s look can wait behind them.
+- Free quota ≈ 85 looks a day (≈ 115 Neurons each). A shared-street tour still needs one call per stop (keyframes plus each stop's own look for its near ground). Our Neuron ledger undercounts: on 11-30 Cloudflare reported its daily limit reached while the ledger showed 6,296 / 10,000, so the "looks left" count is optimistic late in the day.
 - Shared street: some mid-distance things seen at a slant stretch (a red streak from a car, a teal patch on a roof), and a lamp post right beside the camera can look semi-transparent.
 - Looks are soft up close (the model sees 496×240); small things (signs, people) can change between stops; the rider is restyled too (hidden while walking).
 - Shared street: the ground right under each stop is that stop's own look, so it can differ slightly between neighbours; a keyframe's errors are copied to every stop that uses it. Single looks from the Looks card are not shared.
@@ -107,10 +108,11 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 | 11-29 | 6c A: no fused mesh, geometry warp mode or pose refinement | Fusing halved depth disagreement but not the doubling; exact positions gave the same numbers |
 | 11-30 | 6c B: shared street = keyframes (each shown the street so far) + every stop baked from them, closest keyframe per surface, own look (with the shared view as reference) where keyframes saw the surface poorly | Owner's "one appearance map" idea. Baking only from keyframes smeared the near ground and copied riders, so each stop keeps one call for what only it sees well |
 | 11-30 | Docs reorganised: PLAN summarises approved stages, HANDOFF tests only open stages plus one regression checklist, README is setup only | Owner: simpler, shorter, no repetition |
+| 11-30 | 5b: hosted looks get their own job lane; viewer defaults stay in the frontend (offline); no procedural snow on top of hosted Snow; CLIP review check per preset (Snow judged on realism) | A 10 s look waited minutes behind GPU jobs; the hosted Snow already covers up-facing surfaces; Snow's complaint was realism, and "white paint" vs snow was not separable for CLIP |
 
 ## Next steps
 
 1. Owner checks 6c (steps 1–6) and 5b (steps 7–8); tag `stage-5b` / `stage-6c` on approval.
-2. 5b open items: the review sheet with the CLIP tint check, per-preset viewer defaults via `/looks/presets`, a light queue for hosted calls, quota/status messages, demo-route Rainy night and Cyberpunk in shared-street mode (≈ 2,500 Neurons per preset).
+2. 5b open items: demo-route Rainy night and Cyberpunk in shared-street mode, one per day after 00:00 UTC (≈ 2,500 Neurons each; POST /tours with the demo route, `consistency: "shared"`); then `python -m backend.eval.looks_sheet --make` for the owner's review sheet (stops 3, 8, 14).
 3. Stage 7: change highlighting (reuse Compare's depth re-projection).
 4. Push `main` and the tags when wanted.

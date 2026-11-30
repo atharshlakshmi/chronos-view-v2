@@ -85,10 +85,14 @@ Not done from these stages, by decision: IC-Light (shading composite instead), I
 - [x] Viewer: glow on bright lights (Cyberpunk 1, Rainy night 0.45); snow flakes vary in size, drift in gusts and soften near the lens; fainter rain; the viewer's wet ground is off for hosted looks (the model paints its own); fog colour blurred ~45° and capped at 120 m (no hard sky edge); textures wrap at the equirect seam. 60 fps held (p95 16.7 ms).
 - [x] Tours with hosted looks: through 6c's shared street (below).
 
+- [x] Own job lane for hosted looks (`JobQueue` lanes: `gpu` and `light`), so a 10 s look never waits behind depth or a tour; tours still call `make()` inside their own job.
+- [x] The Looks card says how many free looks are left today and why a new one can't be made (no keys; quota used up, with the reset time in local time) instead of failing on click.
+- [x] Review sheet + CLIP check (`backend/eval/looks_sheet.py` → `data/eval/looks_sheet.jpg`): Cyberpunk and Rainy night must beat "daylight street with a tint", Snow must read as a photo, not a painting, and be snowier than the photo. Stop 8: 3/3 pass (Snow 0.90 photo / 0.91 snowy; Rainy night 1.00; Cyberpunk 0.88; photos ≤ 0.01 on the tint checks). The first Snow caption ("white paint on the ground") could not tell paint from snow and was replaced.
+- Decided, not built: per-preset viewer defaults stay in the frontend (`LOOK_PRESETS`, `looks/effects.ts`) so they work offline, not in `GET /looks/presets`; no procedural snow cover or Snow grade (the hosted Snow already covers up-facing surfaces and is overcast; a second snow layer would not line up with it).
+
 **Open**
-- [ ] Owner's review of the three looks on demo stops 3, 8 and 14 (loop prompts and viewer defaults until approved); review sheet + CLIP "not just a tint" check (`backend/eval/looks_sheet.py`).
-- [ ] Per-preset viewer defaults served by `GET /looks/presets`; Snow grade and procedural snow cover on up-facing surfaces.
-- [ ] A separate light queue for hosted calls (today a 10 s look can wait behind GPU depth or tour jobs); activity pill states and the quota message; demo-route looks for Rainy night and Cyberpunk (Snow is done, shared street).
+- [ ] Owner's review of the three looks on demo stops 3, 8 and 14 (`python -m backend.eval.looks_sheet --make` makes the missing ones); loop prompts and viewer defaults until approved.
+- [ ] Demo-route looks for Rainy night and Cyberpunk in shared-street mode (Snow is done). Tried 11-30: Cloudflare refused with its daily limit while our ledger showed 6,296 of 10,000, so the ledger undercounts (reference images or Cloudflare's rounding); run after 00:00 UTC, one preset a day.
 
 **Done when:** each preset is made in ≤ 20 s with no seam and keeps the buildings, signs and lamp post; the owner approves all three; no keys / no network / empty quota fail soft; attribution (Mapillary + model) is on screen and in every look `.json`.
 
