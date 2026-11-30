@@ -115,3 +115,4 @@ def test_route_save_keeps_the_sequence(env) -> None:  # noqa: ANN001
     assert client.put("/routes/r9", json={"id": "r9", "name": "T", "stops": stops}).status_code in (200, 201)
     saved = json.loads((data / "routes" / "r9.json").read_text())
     assert [s["sequence"] for s in saved["stops"]] == ["seqA"] * 3
+    assert list(saved["stops"][0]).index("sequence") == list(saved["stops"][0]).index("attribution") - 1  # file order kept

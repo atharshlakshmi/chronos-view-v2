@@ -106,6 +106,7 @@ def normalise_stops(stops: Any) -> list[dict[str, Any]]:
                 "heading": float(s.get("heading") or 0.0),
                 "rotation": [float(x) for x in s["rotation"]] if s.get("rotation") else None,
                 "capturedAt": s.get("capturedAt"),
+                **({"sequence": str(s["sequence"])} if s.get("sequence") else {}),
                 "attribution": str(s.get("attribution") or ""),
             }
         except (KeyError, TypeError, ValueError) as err:
@@ -114,8 +115,6 @@ def normalise_stops(stops: Any) -> list[dict[str, Any]]:
             raise BadTour(f"Bad pano id {pid!r}")
         if stop["rotation"] is not None and len(stop["rotation"]) != 3:
             raise BadTour("rotation must be an axis-angle triple")
-        if s.get("sequence"):
-            stop["sequence"] = str(s["sequence"])  # kept so re-saving a route doesn't drop it
         out.append(stop)
     return out
 
