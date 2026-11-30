@@ -143,6 +143,26 @@ describe('LooksController', () => {
   });
 });
 
+describe('hosted looks (Stage 5b)', () => {
+  it('says why a new look cannot be made, and makes none', async () => {
+    const { looks, requestLook, renders } = setup();
+    looks.setHosted(false);
+    looks.setVibe({ preset: 'snow' });
+    await vi.waitFor(() => expect(renders.at(-1)!.status.kind).toBe('missing'));
+    expect(renders.at(-1)!.status).toMatchObject({ canGenerate: false });
+    expect((renders.at(-1)!.status as { reason?: string }).reason).toMatch(/Cloudflare keys/);
+
+    looks.setHosted(true, { neurons: 9990, daily: 10000 });
+    expect(renders.at(-1)!.hosted.left).toBe(0);
+    expect((renders.at(-1)!.status as { reason?: string }).reason).toMatch(/used up/);
+    expect(requestLook).not.toHaveBeenCalled();
+
+    looks.setHosted(true, { neurons: 1150, daily: 10000 });
+    expect(renders.at(-1)!.hosted.left).toBe(76);
+    expect(renders.at(-1)!.status).toMatchObject({ canGenerate: true });
+  });
+});
+
 describe('look scope', () => {
   it('weather presets ask for regions, Cyberpunk for the whole picture', () => {
     const rot = panoRotation(0);

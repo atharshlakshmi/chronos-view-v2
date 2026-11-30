@@ -116,7 +116,7 @@ export class LooksPanel implements LooksView {
 
   render(state: Parameters<LooksView['render']>[0]): void {
     this.last = state;
-    const { vibe, status, online, showLook, blend } = state;
+    const { vibe, status, online, showLook, blend, hosted } = state;
     if (document.activeElement !== this.amount) {
       this.amount.value = String(Math.round(blend.amount * 100));
     }
@@ -142,9 +142,13 @@ export class LooksPanel implements LooksView {
     let progress: number | null = null;
     switch (status.kind) {
       case 'none':
-        text = online
-          ? 'Pick a look. New looks take about 10 s.'
-          : 'Start the backend to make new looks.';
+        if (!online) text = 'Start the backend to make new looks.';
+        else if (!hosted.available)
+          text = 'New looks need the Cloudflare keys in .env (see README).';
+        else {
+          const left = hosted.left === null ? '' : ` ${hosted.left} left today.`;
+          text = `Pick a look. A new one takes about 10 s.${left}`;
+        }
         break;
       case 'ready':
         text =

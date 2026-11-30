@@ -826,6 +826,7 @@ export async function startApp(): Promise<void> {
       const h = await backend.health();
       toolbar.setBackend(true, h.device);
       looks.setOnline(h.features?.looks === true);
+      looks.setHosted(h.features?.hostedLooks !== false, h.quota);
       tour.setOnline(h.features?.tours === true);
       if (!backendOnline) {
         backendOnline = true;

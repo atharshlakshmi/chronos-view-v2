@@ -1,4 +1,8 @@
-"""Single-worker job queue: one model on the GPU at a time, progress, cooperative cancel.
+"""Job queue: one model on the GPU at a time, progress, cooperative cancel.
+
+Each lane has its own worker. "gpu" (the default) runs one job at a time, so models never
+share the GPU; "light" (Stage 5b) is for jobs that only wait on the network (hosted looks),
+so a 10 s look doesn't queue behind a minute of depth or a tour.
 
 Jobs are kept in memory (they're cheap to redo; results live in the disk cache). Submitting
 a job whose key is already queued or running returns that job instead of a duplicate.
@@ -31,6 +35,7 @@ class JobCancelled(Exception):
 class Job:
     op: str
     key: str
+    lane: str = "gpu"
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     status: Status = "queued"
     progress: float = 0.0
@@ -47,6 +52,7 @@ class Job:
             "id": self.id,
             "op": self.op,
             "key": self.key,
+            "lane": self.lane,
             "status": self.status,
             "progress": round(self.progress, 3),
             "message": self.message,
@@ -88,24 +94,27 @@ class JobQueue:
     def __init__(self, max_history: int = 200) -> None:
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._fns: dict[str, JobFn] = {}
-        self._queue: queue.Queue[str | None] = queue.Queue()
+        self._queues: dict[str, queue.Queue[str | None]] = {}
+        self._workers: dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
         self._max_history = max_history
-        self._worker: threading.Thread | None = None
 
-    def submit(self, op: str, key: str, fn: JobFn) -> Job:
+    def submit(self, op: str, key: str, fn: JobFn, lane: str = "gpu") -> Job:
         with self._lock:
             for job in self._jobs.values():
                 if job.key == key and job.status in ACTIVE:
                     return job
-            job = Job(op=op, key=key)
+            job = Job(op=op, key=key, lane=lane)
             self._jobs[job.id] = job
             self._fns[job.id] = fn
             self._trim()
-            if self._worker is None or not self._worker.is_alive():
-                self._worker = threading.Thread(target=self._run, name="job-worker", daemon=True)
-                self._worker.start()
-        self._queue.put(job.id)
+            q = self._queues.setdefault(lane, queue.Queue())
+            worker = self._workers.get(lane)
+            if worker is None or not worker.is_alive():
+                worker = threading.Thread(target=self._run, args=(q,), name=f"job-{lane}", daemon=True)
+                self._workers[lane] = worker
+                worker.start()
+        q.put(job.id)
         return job
 
     def get(self, job_id: str) -> Job | None:
@@ -141,7 +150,8 @@ class JobQueue:
         raise TimeoutError(job_id)
 
     def shutdown(self) -> None:
-        self._queue.put(None)
+        for q in self._queues.values():
+            q.put(None)
 
     def _trim(self) -> None:
         finished = [j for j in self._jobs.values() if j.status not in ACTIVE]
@@ -149,9 +159,9 @@ class JobQueue:
             self._jobs.pop(job.id, None)
             self._fns.pop(job.id, None)
 
-    def _run(self) -> None:
+    def _run(self, q: queue.Queue[str | None]) -> None:
         while True:
-            job_id = self._queue.get()
+            job_id = q.get()
             if job_id is None:
                 return
             job = self._jobs.get(job_id)

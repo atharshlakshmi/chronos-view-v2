@@ -43,6 +43,17 @@ export type LookStatus =
   | { kind: 'missing'; label: string; canGenerate: boolean; reason?: string }
   | { kind: 'working'; label: string; progress: number; message: string };
 
+/** Stage 5b: can the backend make hosted looks, and how many are left today. */
+export interface HostedState {
+  /** The backend has the Cloudflare keys. */
+  available: boolean;
+  /** Looks left in today's free allowance (null: unknown). */
+  left: number | null;
+}
+
+/** Neurons for one hosted look with its seam pass (pipeline/hosted.py, klein-4b, 1024×512). */
+export const NEURONS_PER_LOOK = 115;
+
 export interface LooksView {
   render(state: {
     vibe: Vibe;
@@ -50,7 +61,14 @@ export interface LooksView {
     online: boolean;
     showLook: boolean;
     blend: LookBlend;
+    hosted: HostedState;
   }): void;
+}
+
+/** When the free allowance resets (00:00 UTC), in the viewer's local time. */
+export function quotaResetTime(now = new Date()): string {
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  return reset.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 export interface LooksDeps {
@@ -105,6 +123,7 @@ export class LooksController {
   showLook = true;
   blend: LookBlend;
   private online = false;
+  private hosted: HostedState = { available: true, left: null };
   private readonly lists = new Map<string, Listing>();
   private readonly blobs = new Lru<string, Blob>(24);
   private readonly running = new Map<string, Running>();
@@ -156,6 +175,26 @@ export class LooksController {
     if (online === this.online) return;
     this.online = online;
     this.render();
+  }
+
+  /** From /health: hosted looks available, and Neurons used of today's allowance. */
+  setHosted(available: boolean, quota?: { neurons: number; daily: number }): void {
+    const left = quota
+      ? Math.max(0, Math.floor((quota.daily - quota.neurons) / NEURONS_PER_LOOK))
+      : null;
+    if (available === this.hosted.available && left === this.hosted.left) return;
+    this.hosted = { available, left };
+    this.render();
+  }
+
+  /** Why a new look can't be made now, or null if it can. */
+  private blocked(): string | null {
+    if (!this.online) return 'Start the backend to make new looks.';
+    if (!this.hosted.available) return 'New looks need the Cloudflare keys in .env (see README).';
+    if (this.hosted.left === 0) {
+      return `Today's free looks are used up; more after ${quotaResetTime()}.`;
+    }
+    return null;
   }
 
   paramsFor(meta: PanoMetadata, vibe: Vibe = this.vibe): LookParams {
@@ -252,7 +291,7 @@ export class LooksController {
     if (this.d.current()?.panoId !== meta.panoId) return;
     if (info && this.showLook) await this.showOn(meta, info, reveal);
     else this.showOriginal(meta);
-    if (!info && generate && this.active && this.online) void this.generate();
+    if (!info && generate && this.active && !this.blocked()) void this.generate();
     this.render();
   }
 
@@ -457,15 +496,11 @@ export class LooksController {
         label,
         showing: this.isShowingLook(meta.panoId),
         legacy: !this.resolver?.(meta) && !!found?.legacy,
-        canGenerate: this.online,
+        canGenerate: !this.blocked(),
       };
     }
-    return {
-      kind: 'missing',
-      label,
-      canGenerate: this.online,
-      reason: this.online ? undefined : 'Start the backend to make new looks.',
-    };
+    const reason = this.blocked();
+    return { kind: 'missing', label, canGenerate: !reason, reason: reason ?? undefined };
   }
 
   render(): void {
@@ -475,6 +510,7 @@ export class LooksController {
       online: this.online,
       showLook: this.showLook,
       blend: this.blend,
+      hosted: this.hosted,
     });
   }
 

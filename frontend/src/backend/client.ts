@@ -5,7 +5,9 @@ export interface Health {
   status: 'ok';
   device: string;
   torch: string | null;
-  features?: { depth?: boolean; looks?: boolean; tours?: boolean };
+  features?: { depth?: boolean; looks?: boolean; tours?: boolean; hostedLooks?: boolean };
+  /** Stage 5b: Neurons used today (UTC) of the hosted model's free daily allowance. */
+  quota?: { neurons: number; daily: number };
 }
 
 export type JobState = 'queued' | 'running' | 'done' | 'error' | 'cancelled';

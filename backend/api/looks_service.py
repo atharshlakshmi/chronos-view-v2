@@ -153,6 +153,9 @@ class LooksService:
             "look",
             f"look:{pano_id}:{key}",
             lambda ctx: self.make(ctx, pano_id, rgb, image_sha1, params, key)[0],
+            # Hosted looks only wait on the network: their own lane, so they never queue
+            # behind depth or a tour on the GPU (tours call make() inside their own job).
+            lane="light" if params.engine == "hosted" else "gpu",
         )
         return job, None
 

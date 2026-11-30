@@ -94,7 +94,7 @@ class QuotaLedger:
 
     def check(self, cost: float) -> None:
         if self.spent() + cost > self.daily:
-            raise QuotaExceeded("Daily free limit reached; try again after 00:00 UTC")
+            raise QuotaExceeded("Today's free looks are used up (more after 00:00 UTC); stored looks still show")
 
     def add(self, cost: float) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -181,7 +181,7 @@ class CloudflareEditor:
                 break
             text = res.text[:400]
             if res.status_code == 429 and ("daily" in text.lower() or "neuron" in text.lower()):
-                raise QuotaExceeded("Daily free limit reached; try again after 00:00 UTC")
+                raise QuotaExceeded("Today's free looks are used up (more after 00:00 UTC); stored looks still show")
             if res.status_code in (401, 403):
                 raise MissingCredentials(f"Cloudflare refused the token ({res.status_code})")
             if res.status_code not in (429, 500, 502, 503, 504) or attempt == self.retries:

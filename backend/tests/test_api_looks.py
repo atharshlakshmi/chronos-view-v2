@@ -178,3 +178,20 @@ def test_hosted_look_without_keys_or_quota(tmp_path: Path) -> None:
     app = create_app(settings, load_models=lambda: (FlatModel(), None), load_editor=FakeEditor)
     QuotaLedger(tmp_path / "eval" / "quota.json").add(9999)
     assert _post(TestClient(app), {"preset": "snow", "engine": "hosted"}).status_code == 429
+
+
+def test_hosted_look_does_not_wait_behind_gpu_jobs(env) -> None:  # noqa: ANN001
+    client, app, *_ = env
+    gate = threading.Event()
+
+    def slow_gpu_job(ctx):  # noqa: ANN001, ANN202
+        gate.wait(10)
+        return {}
+
+    blocker = app.state.jobs.submit("depth", "depth:slow", slow_gpu_job)
+    res = _post(client, {"preset": "cyberpunk", "engine": "hosted"})
+    job = app.state.jobs.wait(res.json()["job"]["id"], 5)
+    assert job.status == "done" and job.lane == "light"
+    assert app.state.jobs.get(blocker.id).status == "running"
+    gate.set()
+    assert app.state.jobs.wait(blocker.id, 5).status == "done"
