@@ -344,6 +344,30 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 - [ ] Check: buildings, signs and the lamp post kept; no seam behind the camera; the poles are not smeared; the night looks get lit windows and street lights, not a dark photo
 - [ ] Pick the model and write a prompt per preset (instruction style, e.g. "make it a snowy winter day, snow on the ground and roofs, keep every building and sign"). Prompt changes bump `STYLIZE_VERSION`
 
+**1b. Make each look convincing** (owner, 11-29: Cyberpunk "just adds pink and purple lights to the streets", and Snow does not look realistic)
+
+*Why they look wrong now:* every look is made at a moderate strength with the depth ControlNet holding the photo's shapes. The viewer then draws it with **Photo detail**, which takes only the look's colours and tones and keeps the photo's own detail. So nothing new can appear. Cyberpunk turns into a colour tint over a daytime street, and Snow becomes white paint over a sunny summer street, with hard shadows, green trees and blue sky still showing through.
+
+*Cyberpunk night: make it a different city, not a tint*
+- [ ] **Add things, not just colour:** the edit prompt asks for new content on the facades: neon signs and kanji/shop boards at storefront height, holographic billboards, cables and LED strips, steam. Strength is high enough for real changes, with only the edges control keeping the street layout. In the spike, compare against the old look
+- [ ] **Real night first:** the scene is turned into night before the neon goes on: a dark, smoggy sky, unlit facades and no sunlight shadows. Neon then reads as light *sources* against the dark, not as a pink wash over daylight
+- [ ] **Viewer:** Cyberpunk defaults to Photo detail **0** (the look's own detail shows, since the new signs exist only in the look) and Strength 1. An **emissive glow** comes from the look's brightest saturated pixels (bloom in `postShader.ts`, still frames only). The neon is reflected in the wet ground (`effects.ts` reflects the look, not the photo). Rain stays, and the haze picks up the neon colours
+- [ ] **Style reference:** one cyberpunk style image (made by us, our own licence) sent as an extra reference image so all panos share one palette and sign style. Kept only if it helps in the spike
+
+*Snow: make it a real winter day*
+- [ ] **Change the whole day, not only the ground:** overcast grey sky (replace the blue sky in the sky region, not just tint it), soft light with no hard sun shadows, a cooler white balance, lower contrast and some haze in the distance. The prompt asks for bare trees and people in winter coats. All of this is done in the look, with a matching grade on the photo layer underneath
+- [ ] **Snow where it settles:** thick on the ground, roofs, ledges, window sills, parked cars and branches. It stays off walls and doorways, with kerb edges and piles, and tyre tracks and footprints on the street. Up-facing surfaces from depth normals set the per-pixel strength (existing regions); the model makes the texture
+- [ ] **Procedural snow cover** (moved here from 6c D): snow on up-facing surfaces in `lookShader.ts` from depth normals with a world-space noise texture, the same at every pano, so the ground snow lines up across panos and the model's own ground snow can be lighter
+- [ ] **Falling snow that looks real:** flake size and speed by distance, a slight motion blur on near flakes, gusts that vary density, out-of-focus big flakes close to the camera, and flakes that fade into the fog (`particles.ts`)
+- [ ] **Real winter reference:** Helsinki Market Square has winter captures on Mapillary (CC-BY-SA, credited). Use one as a realism check side by side, and try it as a reference image for the snow colour and light
+
+*Rainy night* (no complaint yet; same checks): a real night sky, lit windows and street lights as light sources, and reflections of the look in wet ground
+
+*How we judge "good"*
+- [ ] A fixed review sheet: stops 3, 8 and 14 × 3 presets, old local look vs new hosted look vs, for Snow, a real winter capture (`backend/eval/looks_sheet.py` → one image per preset)
+- [ ] CLIP check per preset: the look must score higher for "a cyberpunk city at night with neon signs" than for "a normal street with pink lights", and higher for "a snowy street on an overcast winter day" than for "a sunny street with white paint". This flags looks that are only a tint
+- [ ] The owner's approval on the sheet is the final check; loop the prompt and viewer defaults until it passes
+
 **2. Backend**
 - [ ] `pipeline/hosted.py`: a `LooksProvider` interface with `CloudflareProvider` (default) and `LocalProvider` (the current SD + ControlNet loop, offline only). Picked by `CHRONOS_LOOKS_PROVIDER`; `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env` and `.env.example`. Tests use a fake provider (`create_app(load_models=…)`)
 - [ ] **Equirect handling:** send the pano at the largest size the model takes (2:1 inside its limit); fix the seam with a second call on the pano rolled by 180° and a cosine blend in a band around the seam (skip it if the spike shows no seam). The low-resolution look is fine: the viewer uses the look's tones and the photo's detail (**Photo detail**)
@@ -360,11 +384,11 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **4. Frontend**
 - [ ] Looks card: three preset buttons with thumbnails from the current pano once made, the status line and **Options** (Strength, Photo detail, Weather effects). Prompt, Light and Quality controls removed
 - [ ] Activity pill shows the hosted job (uploading / generating / finishing) with Cancel; the quota message when the limit is hit; offline or no token → the card explains and stored looks still show
-- [ ] Per preset, tune the viewer side: default Strength and Photo detail, and the effects (`looks/effects.ts`): snow particles + fog for Snow, rain + wet ground for Rainy night, wet ground + neon-tinted fog for Cyberpunk
+- [ ] Per-preset viewer defaults stored with the preset (`GET /looks/presets`): Strength, Photo detail, glow and effects (`looks/effects.ts`): snow particles + overcast fog for Snow, rain + wet ground for Rainy night, rain + wet neon reflections + coloured haze + glow for Cyberpunk (see 1b)
 
 **Done when:**
 - On the demo street, each of the three presets is made in **≤ 20 s** per pano (vs 26–65 s locally), with no visible seam, and keeps the buildings, signs and lamp post.
-- The owner looks at all three on stops 3, 8 and 14 and approves each one. This is the "perfected" check, so tweaks loop here until they pass.
+- The owner looks at all three on stops 3, 8 and 14 and approves each one. This is the "perfected" check, so tweaks loop here until they pass. Cyberpunk shows new neon signs on a night street, not a tint over daylight; Snow shows an overcast winter day with snow settled on horizontal surfaces and no sunny shadows or blue sky; both pass the CLIP "not just a tint" check.
 - A 10-stop tour in one preset generates in ≤ 5 min with warp error ≤ 12.3.
 - No token, no network or an empty quota each fail soft with a clear message, and stored looks still work offline.
 - Attribution (Mapillary creator + CC-BY-SA, plus the model used) is on screen and in every look `.json`.
@@ -490,7 +514,7 @@ The idea: a look is given to the **street's surfaces once**, then projected back
 
 **D. Quick wins** (cheap; done after A and B, where they still help)
 - [ ] **Chain looks while walking:** a look made from the Looks card anchors itself to a neighbour's look with the same params, if there is one; looks for the next 2–3 panos in the walking direction are prefetched in the background (after `depth.setWalking(false)`)
-- [ ] **Procedural snow cover** in `lookShader.ts`: snow on up-facing surfaces from depth normals with a world-space noise texture (the same at every pano by construction); the hosted look gets less weight on the ground for Snow
+- [ ] *Procedural snow cover: moved into Stage 5b (1b)*
 - [ ] **One palette per route:** colour lock every keyframe to the route's first keyframe, so segments match where they meet
 
 **Done when:**
