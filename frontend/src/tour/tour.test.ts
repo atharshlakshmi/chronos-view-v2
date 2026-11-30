@@ -22,7 +22,7 @@ const meta = (i: number): PanoMetadata =>
 const look = (over: Partial<RouteLook> = {}): RouteLook => ({
   id: 'L1',
   label: 'Snow',
-  vibe: { preset: 'snow', prompt: '', seed: 7, size: 'standard', sun: null },
+  vibe: { preset: 'snow', prompt: '', seed: 7, size: 'standard', sun: null, engine: 'hosted' },
   consistency: 'warp+colour',
   stops: { p0: { key: 'k0', url: '/panos/p0/looks/k0.jpg' } },
   meanWarpError: 12,
@@ -118,7 +118,12 @@ describe('lookForVibe and routeLength', () => {
     const v = { ...DEFAULT_VIBE, preset: 'snow' };
     expect(lookForVibe(route, v)?.id).toBe('new');
     expect(lookForVibe(route, v, 'old')?.id).toBe('old');
-    expect(lookForVibe(route, { ...v, light: 'capture' })).toBeNull(); // looks have no sun
+    // Tour looks made by the local model (Stage 5) are not reused for hosted looks.
+    const local = {
+      ...route,
+      looks: [look({ id: 'local', vibe: { ...route.looks[0]!.vibe, engine: null } })],
+    };
+    expect(lookForVibe(local, v)).toBeNull();
     expect(routeLength([meta(0), meta(1), meta(3)])).toBeCloseTo(15, 0);
   });
 });

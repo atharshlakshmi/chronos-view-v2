@@ -64,17 +64,11 @@ class Preset:
     edges_scale: float = 0.0
 
 
+# Stage 5b (11-29): three presets only, made by the hosted model (pipeline/hosted.py, which
+# holds their instruction prompts); these prompts are for the offline local fallback.
 PRESETS: dict[str, Preset] = {
     p.id: p
     for p in (
-        Preset(
-            "sunlight",
-            "Sunlight",
-            "the same city street on a clear day, warm direct sunlight, crisp shadows, "
-            "photorealistic, high detail",
-            strength=0.42,
-            control_scale=1.0,
-        ),
         Preset(
             "snow",
             "Snow",
@@ -93,49 +87,6 @@ PRESETS: dict[str, Preset] = {
             edges_scale=0.5,
         ),
         Preset(
-            "autumn",
-            "Autumn",
-            "the same city street in autumn, golden and red leaves on the trees and the "
-            "ground, warm low sun, photorealistic",
-            strength=0.55,
-            regions=(0.55, 0.45, 0.4),
-            edges_scale=0.45,
-        ),
-        Preset(
-            "watercolour",
-            "Watercolour",
-            "a loose watercolour painting of a city street, soft washes, paper texture, "
-            "ink outlines",
-            strength=0.62,
-        ),
-        Preset(
-            "ukiyo-e",
-            "Ukiyo-e",
-            "ukiyo-e woodblock print of a city street, flat colours, bold outlines, "
-            "Hokusai style",
-            strength=0.68,
-        ),
-        Preset(
-            "pixel-art",
-            "Pixel art",
-            "pixel art of a city street, 16-bit video game style, limited palette, crisp pixels",
-            strength=0.7,
-        ),
-        Preset(
-            "film-noir",
-            "Film noir",
-            "film noir photograph of a city street at night, black and white, high contrast, "
-            "dramatic shadows, fog, 1940s",
-            strength=0.55,
-        ),
-        Preset(
-            "oil-painting",
-            "Oil painting",
-            "impressionist oil painting of a city street, thick brush strokes, rich colour, "
-            "canvas texture",
-            strength=0.62,
-        ),
-        Preset(
             "cyberpunk",
             "Cyberpunk night",
             "the same city street as a cyberpunk city at night, neon signs, magenta and cyan "
@@ -148,6 +99,9 @@ PRESETS: dict[str, Preset] = {
 
 # Look scopes: None = the whole picture at one strength; "regions" = per-pixel strength.
 SCOPES = ("regions",)
+# Who makes the look: None = the local SD + ControlNet loop; "hosted" = the image-edit model
+# behind the free API (Stage 5b). Part of the params, so the two never stand in for each other.
+ENGINES = ("hosted",)
 
 
 def default_scope(preset: str | None, prompt: str) -> str | None:
@@ -189,6 +143,7 @@ class LookParams:
     consistency: str | None = None
     anchor: str | None = None
     scope: str | None = None
+    engine: str | None = None
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> LookParams:
@@ -239,15 +194,21 @@ class LookParams:
             raise BadParams(f"scope must be one of {SCOPES}")
         if scope == "regions" and (preset is None or PRESETS[preset].regions is None):
             raise BadParams("scope 'regions' needs a weather preset")
+        engine = d.get("engine") or None
+        if engine is not None and engine not in ENGINES:
+            raise BadParams(f"engine must be one of {ENGINES}")
+        if engine == "hosted" and preset is None:
+            raise BadParams("Hosted looks need a preset")
         return LookParams(
-            preset, prompt, seed, strength, sun, steps, size, consistency, anchor, scope
+            preset, prompt, seed, strength, sun, steps, size, consistency, anchor, scope, engine
         )
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         # Older looks have no scope: leave it out when unset, so their cache keys hold.
-        if d["scope"] is None:
-            del d["scope"]
+        for k in ("scope", "engine"):
+            if d[k] is None:
+                del d[k]
         return d
 
     @property

@@ -10,7 +10,7 @@ describe('look effects', () => {
     const rain = effectsFor({ ...DEFAULT_VIBE, preset: 'rainy-night' });
     expect(rain.particles).toBe('rain');
     expect(rain.wet).toBe(1);
-    expect(hasEffects(effectsFor({ ...DEFAULT_VIBE, preset: 'watercolour' }))).toBe(false);
+    expect(hasEffects(effectsFor({ ...DEFAULT_VIBE, preset: null }))).toBe(false);
     expect(hasEffects(effectsFor(DEFAULT_VIBE))).toBe(false);
   });
 

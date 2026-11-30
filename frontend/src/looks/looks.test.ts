@@ -36,8 +36,11 @@ describe('sunInImage', () => {
     expect(sameParams(a, b)).toBe(true);
     // The backend echoes floats (e.g. 90.0 -> 90) and nulls; still the same look.
     expect(sameParams(a, JSON.parse(JSON.stringify(a)) as LookParams)).toBe(true);
-    expect(sameParams(a, { ...a, preset: 'autumn' })).toBe(false);
-    expect(sameParams(a, { ...a, sun: null })).toBe(false);
+    expect(sameParams(a, { ...a, preset: 'cyberpunk' })).toBe(false);
+    // Hosted looks (Stage 5b) take no sun, and never match a local look.
+    expect(a.sun).toBeNull();
+    expect(a.engine).toBe('hosted');
+    expect(sameParams(a, { ...a, engine: null })).toBe(false);
   });
 });
 
@@ -111,7 +114,8 @@ describe('LooksController', () => {
     await vi.waitFor(() => expect(display).toHaveBeenCalledTimes(1));
     const [, params, image] = requestLook.mock.calls[0]!;
     expect((params as LookParams).preset).toBe('snow');
-    expect((params as LookParams).sun).toEqual({ azimuth: 180, elevation: 40 });
+    expect((params as LookParams).sun).toBeNull();
+    expect((params as LookParams).engine).toBe('hosted');
     expect(image).toBeInstanceOf(Blob);
     expect(renders.at(-1)!.status).toMatchObject({ kind: 'ready', showing: true });
   });
@@ -140,11 +144,12 @@ describe('LooksController', () => {
 });
 
 describe('look scope', () => {
-  it('weather presets ask for regions, styles and prompts for the whole picture', () => {
+  it('weather presets ask for regions, Cyberpunk for the whole picture', () => {
     const rot = panoRotation(0);
     expect(lookParams({ ...DEFAULT_VIBE, preset: 'snow' }, null, rot).scope).toBe('regions');
-    expect(lookParams({ ...DEFAULT_VIBE, preset: 'watercolour' }, null, rot).scope).toBeNull();
-    expect(lookParams({ ...DEFAULT_VIBE, preset: 'snow', prompt: 'x' }, null, rot).scope).toBeNull();
+    expect(lookParams({ ...DEFAULT_VIBE, preset: 'cyberpunk' }, null, rot).scope).toBeNull();
+    // No typed prompts since Stage 5b: an old saved prompt is ignored.
+    expect(lookParams({ ...DEFAULT_VIBE, preset: 'snow', prompt: 'x' }, null, rot).prompt).toBe('');
   });
 
   it('a look made before scopes existed is not taken for a weather look', () => {
@@ -153,7 +158,7 @@ describe('look scope', () => {
     const old = { ...now };
     delete old.scope;
     expect(sameParams(now, old)).toBe(false);
-    const style = lookParams({ ...DEFAULT_VIBE, preset: 'watercolour' }, null, rot);
+    const style = lookParams({ ...DEFAULT_VIBE, preset: 'cyberpunk' }, null, rot);
     const oldStyle = { ...style };
     delete oldStyle.scope;
     expect(sameParams(style, oldStyle)).toBe(true);
@@ -169,7 +174,7 @@ describe('older weather looks', () => {
     const fresh = { key: 'new', params } as unknown as LookInfo;
     expect(findLookOrLegacy([old], params)).toEqual({ info: old, legacy: true });
     expect(findLookOrLegacy([old, fresh], params)).toEqual({ info: fresh, legacy: false });
-    const style = lookParams({ ...DEFAULT_VIBE, preset: 'watercolour' }, null, rot);
+    const style = lookParams({ ...DEFAULT_VIBE, preset: 'cyberpunk' }, null, rot);
     expect(findLookOrLegacy([old], style)).toBeNull();
   });
 });

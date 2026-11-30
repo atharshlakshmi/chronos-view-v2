@@ -104,12 +104,12 @@ def test_weather_scope_validates_and_keeps_old_keys() -> None:
     # Looks made before scopes existed keep the same params dict (and cache key).
     assert "scope" not in LookParams.from_dict({"preset": "snow"}).to_dict()
     with pytest.raises(BadParams):
-        LookParams.from_dict({"preset": "watercolour", "scope": "regions"})
+        LookParams.from_dict({"preset": "cyberpunk", "scope": "regions"})
     with pytest.raises(BadParams):
         LookParams.from_dict({"preset": "snow", "scope": "everything"})
     assert default_scope("snow", "") == "regions"
     assert default_scope("snow", "at dusk") is None
-    assert default_scope("watercolour", "") is None
+    assert default_scope("cyberpunk", "") is None
     assert default_scope(None, "rain") is None
 
 
@@ -149,3 +149,15 @@ def test_edges_image_marks_outlines() -> None:
     e = edges_image(rgb)
     assert e.shape == (64, 64, 3) and e[:, :, 0].max() == 255
     assert e[32, 32, 0] == 0 and e[0, 0, 0] == 0
+
+
+def test_engine_param() -> None:
+    p = LookParams.from_dict({"preset": "snow", "engine": "hosted"})
+    assert p.engine == "hosted" and p.to_dict()["engine"] == "hosted"
+    # Local looks keep their old params dict (and cache key).
+    assert "engine" not in LookParams.from_dict({"preset": "snow"}).to_dict()
+    with pytest.raises(BadParams):
+        LookParams.from_dict({"preset": "snow", "engine": "elsewhere"})
+    with pytest.raises(BadParams):
+        LookParams.from_dict({"prompt": "a street on Mars", "engine": "hosted"})
+    assert set(PRESETS) == {"snow", "rainy-night", "cyberpunk"}

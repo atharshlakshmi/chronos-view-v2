@@ -14,7 +14,7 @@ import { isAbortError } from '../core/http';
 import type { PanoMetadata } from '../core/types';
 import type { RouteStop } from '../map/MapView';
 import type { Vibe } from '../looks/params';
-import { hasLook, vibeLabel } from '../looks/params';
+import { hasLook, LOOK_ENGINE, vibeLabel } from '../looks/params';
 import type { PanoSource } from '../sources/PanoSource';
 import type { SunPosition } from '../weather/sun';
 
@@ -90,8 +90,8 @@ function sameVibe(l: RouteLook, v: Vibe): boolean {
   return (
     (l.vibe.preset ?? null) === (v.preset ?? null) &&
     (l.vibe.prompt ?? '') === v.prompt.trim() &&
-    l.vibe.size === v.size &&
-    (l.vibe.sun === null) === (v.light === 'photo')
+    // Stage 5b: only looks from the hosted model (older local tour looks are not reused).
+    (l.vibe.engine ?? null) === LOOK_ENGINE
   );
 }
 
@@ -172,6 +172,7 @@ export class TourController {
         sun: null,
         steps: 25,
         size: look.vibe.size,
+        engine: look.vibe.engine ?? null,
       },
     };
   }
@@ -349,16 +350,17 @@ export class TourController {
   // ---------------------------------------------------------------- generating
 
   private async tourVibe(route: Route): Promise<TourVibe> {
+    // Stage 5b: hosted looks take only the preset and seed (no light or quality).
+    void route;
     const v = this.d.vibe();
-    let sun: TourVibe['sun'] = null;
-    if (v.light === 'custom') sun = { ...v.customSun };
-    else if (v.light === 'capture') {
-      // One sun for the whole route: the first stop's, at its (corrected) capture time.
-      const first = await this.d.source().getMetadata(route.stops[0]!.panoId);
-      const s = this.d.captureSun(first);
-      sun = { bearing: Math.round(s.bearing), altitude: Math.round(s.altitude) };
-    }
-    return { preset: v.preset, prompt: v.prompt.trim(), seed: v.seed, size: v.size, sun };
+    return {
+      preset: v.preset,
+      prompt: '',
+      seed: v.seed,
+      size: 'standard',
+      sun: null,
+      engine: LOOK_ENGINE,
+    };
   }
 
   /** Make the Looks card's vibe for every stop, in walking order. */

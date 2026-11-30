@@ -10,6 +10,8 @@ import {
   findLook,
   findLookOrLegacy,
   hasLook,
+  isPreset,
+  LOOK_PRESETS,
   lookParams,
   vibeLabel,
   type Vibe,
@@ -119,6 +121,9 @@ export class LooksController {
   ) {
     this.fetchImpl = d.fetchImpl ?? ((...a) => fetch(...a));
     this.vibe = { ...DEFAULT_VIBE, ...this.readPref(PREF_KEY) };
+    // Stage 5b: presets cut to three and no typed prompts; an older saved choice falls back.
+    if (!isPreset(this.vibe.preset)) this.vibe.preset = null;
+    this.vibe.prompt = '';
     this.blend = { ...DEFAULT_BLEND, ...this.readPref(BLEND_KEY) };
   }
 
@@ -216,7 +221,14 @@ export class LooksController {
   }
 
   setVibe(v: Partial<Vibe>, generate = true): void {
+    const preset = v.preset !== undefined && v.preset !== this.vibe.preset ? v.preset : undefined;
     this.vibe = { ...this.vibe, ...v };
+    // A newly chosen preset starts at its own Photo detail (the slider still changes it).
+    const start = LOOK_PRESETS.find((p) => p.id === preset);
+    if (start) {
+      this.blend = { ...this.blend, detail: start.detail };
+      this.writePref(BLEND_KEY, this.blend);
+    }
     this.writePref(PREF_KEY, this.vibe);
     this.showLook = true;
     this.d.onBlend?.(this.blend, this.effects);

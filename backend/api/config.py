@@ -25,6 +25,7 @@ class Settings:
     style_model: str = "stable-diffusion-v1-5/stable-diffusion-v1-5"
     style_controlnet: str = "lllyasviel/control_v11f1p_sd15_depth"
     style_edges_controlnet: str = "lllyasviel/control_v11p_sd15_canny"
+    looks_model: str = "klein-4b"  # Stage 5b hosted looks (pipeline/hosted.py MODELS)
 
 
 def load_settings() -> Settings:
@@ -42,4 +43,5 @@ def load_settings() -> Settings:
         style_controlnet=os.getenv("CHRONOS_STYLE_CONTROLNET") or Settings.style_controlnet,
         style_edges_controlnet=os.getenv("CHRONOS_STYLE_EDGES_CONTROLNET")
         or Settings.style_edges_controlnet,
+        looks_model=os.getenv("CHRONOS_LOOKS_MODEL") or Settings.looks_model,
     )

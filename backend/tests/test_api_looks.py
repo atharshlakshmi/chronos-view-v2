@@ -45,6 +45,20 @@ class FakeStylizer:
         return 255 - init_rgb
 
 
+class FakeEditor:
+    """Hosted model stand-in: a flat grey image of the asked size."""
+
+    model_id = "fake-hosted"
+    last_neurons = 1.0
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def edit(self, prompt, images, width, height, seed, guidance=None):  # noqa: ANN001, ANN201
+        self.calls.append(prompt)
+        return np.full((height, width, 3), 128, np.uint8)
+
+
 def _jpeg(w: int = 512, h: int = 256) -> bytes:
     img = np.random.default_rng(0).integers(0, 255, (h, w, 3), dtype=np.uint8)
     return cv2.imencode(".jpg", img)[1].tobytes()
@@ -60,7 +74,12 @@ def env(tmp_path: Path):  # noqa: ANN201
         loads.append(1)
         return fake
 
-    app = create_app(settings, load_models=lambda: (FlatModel(), None), load_stylizer=load_stylizer)
+    app = create_app(
+        settings,
+        load_models=lambda: (FlatModel(), None),
+        load_stylizer=load_stylizer,
+        load_editor=FakeEditor,
+    )
     return TestClient(app), app, tmp_path, fake, loads
 
 
@@ -98,7 +117,7 @@ def test_sun_changes_the_init_image(env) -> None:  # noqa: ANN001
     client, app, *_ = env
     keys = set()
     for az in (90, -90):
-        res = _post(client, {"preset": "sunlight", "size": "preview", "sun": {"azimuth": az, "elevation": 30}})
+        res = _post(client, {"preset": "cyberpunk", "size": "preview", "sun": {"azimuth": az, "elevation": 30}})
         keys.add(app.state.jobs.wait(res.json()["job"]["id"], 30).result["key"])
     assert len(keys) == 2
 
@@ -110,7 +129,7 @@ def test_bad_requests(env) -> None:  # noqa: ANN001
     assert _post(client, {"preset": "snow"}, pano="../x").status_code == 400
     assert client.get("/panos/abc123/looks/..%2Fmeta.jpg").status_code in (400, 404)
     presets = client.get("/looks/presets").json()
-    assert {"snow", "sunlight", "watercolour"} <= {p["id"] for p in presets}
+    assert {p["id"] for p in presets} == {"snow", "rainy-night", "cyberpunk"}
     assert client.get("/health").json()["features"]["looks"] is True
 
 
@@ -123,3 +142,39 @@ def test_cancel_a_running_look(env) -> None:  # noqa: ANN001
     fake.gate.set()
     assert app.state.jobs.wait(job_id, 30).status == "cancelled"
     assert client.get("/looks/abc123").json()["looks"] == []
+
+
+def test_hosted_look_needs_no_depth_and_has_its_own_cache(env) -> None:  # noqa: ANN001
+    client, app, data, fake, loads = env
+    res = _post(client, {"preset": "snow", "engine": "hosted"})
+    assert res.status_code == 202
+    job = app.state.jobs.wait(res.json()["job"]["id"], 30).to_dict()
+    assert job["status"] == "done", job
+    look = job["result"]
+    assert look["params"]["engine"] == "hosted" and look["model"] == "fake-hosted"
+    assert look["stats"]["width"] == 1024 and look["stats"]["seamPass"] is True
+    assert look["modelVersion"].startswith("hosted-v1|")
+    assert not (data / "panos/abc123/depth.png").exists() and fake.calls == [] and loads == []
+    # The local look with the same preset is a different look.
+    local = _post(client, {"preset": "snow"})
+    assert local.status_code == 202
+    listed = client.get("/looks/abc123").json()["looks"]
+    assert look["key"] in {i["key"] for i in listed}
+
+
+def test_hosted_look_without_keys_or_quota(tmp_path: Path) -> None:
+    from backend.pipeline.hosted import MissingCredentials, QuotaLedger
+
+    settings = Settings(data_dir=tmp_path, device_pref="cpu", cors_origins=[])
+
+    def no_keys():  # noqa: ANN202
+        raise MissingCredentials("Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN")
+
+    app = create_app(settings, load_models=lambda: (FlatModel(), None), load_editor=no_keys)
+    client = TestClient(app)
+    assert _post(client, {"preset": "snow", "engine": "hosted"}).status_code == 503
+    assert client.get("/health").json()["features"]["hostedLooks"] is False
+
+    app = create_app(settings, load_models=lambda: (FlatModel(), None), load_editor=FakeEditor)
+    QuotaLedger(tmp_path / "eval" / "quota.json").add(9999)
+    assert _post(TestClient(app), {"preset": "snow", "engine": "hosted"}).status_code == 429

@@ -1,5 +1,5 @@
 import type { LookBlend, LooksView } from '../looks/LooksController';
-import { LOOK_PRESETS, type LightMode, type Vibe } from '../looks/params';
+import { LOOK_PRESETS, type Vibe } from '../looks/params';
 
 export interface LooksPanelHandlers {
   onVibe: (v: Partial<Vibe>, generate?: boolean) => void;
@@ -10,20 +10,14 @@ export interface LooksPanelHandlers {
 }
 
 /**
- * The Looks card (opened from the top bar's wand): preset chips, a free-text prompt, the
- * light to use, the before/after toggle and the state of the look for the pano on screen.
+ * The Looks card (opened from the top bar's wand): the three preset chips (Stage 5b), the
+ * before/after toggle and the state of the look for the pano on screen; Options holds how
+ * the look is drawn (strength, photo detail, weather effects).
  * It sits in the left column under the bar, like the settings menu.
  */
 export class LooksPanel implements LooksView {
   readonly el: HTMLElement;
   private readonly chips: HTMLElement;
-  private readonly prompt: HTMLInputElement;
-  private readonly light: HTMLSelectElement;
-  private readonly custom: HTMLElement;
-  private readonly bearing: HTMLInputElement;
-  private readonly altitude: HTMLInputElement;
-  private readonly sunText: HTMLElement;
-  private readonly size: HTMLSelectElement;
   private readonly amount: HTMLInputElement;
   private readonly detail: HTMLInputElement;
   private readonly effects: HTMLInputElement;
@@ -48,9 +42,6 @@ export class LooksPanel implements LooksView {
         </div>
       </div>
       <div class="looks__chips" role="listbox" aria-label="Presets"></div>
-      <form class="looks__prompt">
-        <input type="text" maxlength="300" placeholder="Or describe a look…" aria-label="Describe a look" />
-      </form>
       <div class="looks__foot">
         <div class="looks__status" role="status"></div>
         <span class="looks__bar"><i></i></span>
@@ -59,21 +50,6 @@ export class LooksPanel implements LooksView {
       <details class="fold">
         <summary>Options</summary>
         <div class="fold__body">
-      <label class="field"><span>Light</span>
-        <select class="looks__light">
-          <option value="photo">As photographed</option>
-          <option value="capture">Sun at capture time</option>
-          <option value="custom">Choose the sun…</option>
-        </select>
-      </label>
-      <div class="looks__custom" hidden>
-        <label class="field field--stack"><span>Sun direction <b class="looks__sun"></b></span>
-          <input type="range" class="looks__bearing" min="0" max="355" step="5" />
-        </label>
-        <label class="field field--stack"><span>Sun height</span>
-          <input type="range" class="looks__altitude" min="5" max="70" step="5" />
-        </label>
-      </div>
       <label class="field field--stack" title="How strongly the look shows over the photo"><span>Strength <b class="looks__amount-val"></b></span>
         <input type="range" class="looks__amount" min="0" max="100" step="5" />
       </label>
@@ -83,23 +59,10 @@ export class LooksPanel implements LooksView {
       <label class="check" title="Fog by real distance, wet ground with reflections, falling snow or rain (from depth)">
         <input type="checkbox" class="looks__effects" /> Weather effects
       </label>
-      <label class="field"><span>Quality</span>
-        <select class="looks__size">
-          <option value="standard">Standard · ~1 min</option>
-          <option value="preview">Quick · ~30 s</option>
-        </select>
-      </label>
         </div>
       </details>`;
     anchor.after(this.el);
     this.chips = this.el.querySelector('.looks__chips')!;
-    this.prompt = this.el.querySelector('.looks__prompt input')!;
-    this.light = this.el.querySelector('.looks__light')!;
-    this.custom = this.el.querySelector('.looks__custom')!;
-    this.bearing = this.el.querySelector('.looks__bearing')!;
-    this.altitude = this.el.querySelector('.looks__altitude')!;
-    this.sunText = this.el.querySelector('.looks__sun')!;
-    this.size = this.el.querySelector('.looks__size')!;
     this.amount = this.el.querySelector('.looks__amount')!;
     this.detail = this.el.querySelector('.looks__detail')!;
     this.effects = this.el.querySelector('.looks__effects')!;
@@ -136,30 +99,6 @@ export class LooksPanel implements LooksView {
       });
       this.chips.append(b);
     }
-    this.el.querySelector('form')!.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const text = this.prompt.value.trim();
-      if (text) h.onVibe({ preset: null, prompt: text });
-    });
-    this.light.addEventListener('change', () => h.onVibe({ light: this.light.value as LightMode }));
-    const sun = (): void => {
-      this.sunText.textContent = `${this.bearing.value}°`;
-      h.onVibe(
-        {
-          customSun: { bearing: Number(this.bearing.value), altitude: Number(this.altitude.value) },
-        },
-        false,
-      );
-    };
-    this.bearing.addEventListener('change', sun);
-    this.altitude.addEventListener('change', sun);
-    this.bearing.addEventListener(
-      'input',
-      () => (this.sunText.textContent = `${this.bearing.value}°`),
-    );
-    this.size.addEventListener('change', () =>
-      h.onVibe({ size: this.size.value as Vibe['size'] }, false),
-    );
     this.before.addEventListener('click', () => h.onShowLook(false));
     this.after.addEventListener('click', () => h.onShowLook(true));
     this.action.addEventListener('click', () =>
@@ -192,13 +131,6 @@ export class LooksPanel implements LooksView {
       b.classList.toggle('is-on', on);
       b.setAttribute('aria-selected', String(on));
     }
-    if (document.activeElement !== this.prompt) this.prompt.value = vibe.prompt;
-    this.light.value = vibe.light;
-    this.custom.hidden = vibe.light !== 'custom';
-    this.bearing.value = String(vibe.customSun.bearing);
-    this.altitude.value = String(vibe.customSun.altitude);
-    this.sunText.textContent = `${vibe.customSun.bearing}°`;
-    this.size.value = vibe.size;
 
     const hasLook = status.kind !== 'none';
     this.before.disabled = this.after.disabled = !hasLook;
@@ -210,7 +142,9 @@ export class LooksPanel implements LooksView {
     let progress: number | null = null;
     switch (status.kind) {
       case 'none':
-        text = online ? '' : 'Start the backend to make new looks.';
+        text = online
+          ? 'Pick a look. New looks take about 10 s.'
+          : 'Start the backend to make new looks.';
         break;
       case 'ready':
         text =

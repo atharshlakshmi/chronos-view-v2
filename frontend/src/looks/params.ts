@@ -3,22 +3,27 @@ import type { SunPosition } from '../weather/sun';
 import { sunDirection } from '../weather/sun';
 import type { Mat3 } from '../viewer/viewMath';
 
-/** Same ids as PRESETS in backend/pipeline/stylize.py (labels shown offline too). */
-export const LOOK_PRESETS: readonly { id: string; label: string }[] = [
-  { id: 'sunlight', label: 'Sunlight' },
-  { id: 'snow', label: 'Snow' },
-  { id: 'rainy-night', label: 'Rainy night' },
-  { id: 'autumn', label: 'Autumn' },
-  { id: 'watercolour', label: 'Watercolour' },
-  { id: 'ukiyo-e', label: 'Ukiyo-e' },
-  { id: 'pixel-art', label: 'Pixel art' },
-  { id: 'film-noir', label: 'Film noir' },
-  { id: 'oil-painting', label: 'Oil painting' },
-  { id: 'cyberpunk', label: 'Cyberpunk night' },
+/**
+ * Same ids as PRESETS in backend/pipeline/stylize.py (labels shown offline too). Stage 5b
+ * (11-29): three presets, made by the hosted model; `detail` is the Photo detail they start
+ * with (the hosted look adds snow texture, reflections and neon signs that only exist in the
+ * look, so it keeps more of its own detail; Cyberpunk keeps all of it).
+ */
+export const LOOK_PRESETS: readonly { id: string; label: string; detail: number }[] = [
+  { id: 'snow', label: 'Snow', detail: 0.3 },
+  { id: 'rainy-night', label: 'Rainy night', detail: 0.25 },
+  { id: 'cyberpunk', label: 'Cyberpunk night', detail: 0 },
 ];
 
+/** Who makes new looks (backend LookParams.engine). */
+export const LOOK_ENGINE = 'hosted' as const;
+
+export function isPreset(id: string | null | undefined): boolean {
+  return LOOK_PRESETS.some((p) => p.id === id);
+}
+
 /** Weather presets change regions (same rule as stylize.default_scope). */
-const WEATHER_PRESETS = new Set(['snow', 'rainy-night', 'autumn']);
+const WEATHER_PRESETS = new Set(['snow', 'rainy-night']);
 
 export function lookScope(v: Pick<Vibe, 'preset' | 'prompt'>): 'regions' | null {
   return v.preset && WEATHER_PRESETS.has(v.preset) && !v.prompt.trim() ? 'regions' : null;
@@ -71,16 +76,23 @@ export function sunInImage(sun: SunPosition, m: Mat3): LookSun {
   return { azimuth: az === -180 ? 180 : az, elevation: el };
 }
 
+/**
+ * Params for a look. Hosted looks (Stage 5b) take only the preset and seed: no prompt, light
+ * or quality, so those are fixed here whatever an older saved vibe says.
+ */
 export function lookParams(v: Vibe, worldSun: SunPosition | null, rotation: Mat3): LookParams {
+  void worldSun;
+  void rotation;
   return {
     preset: v.preset,
-    prompt: v.prompt.trim(),
+    prompt: '',
     seed: v.seed,
     strength: null,
-    sun: worldSun ? sunInImage(worldSun, rotation) : null,
+    sun: null,
     steps: 25,
-    size: v.size,
-    scope: lookScope(v),
+    size: 'standard',
+    scope: lookScope({ preset: v.preset, prompt: '' }),
+    engine: LOOK_ENGINE,
   };
 }
 
@@ -94,6 +106,7 @@ export function sameParams(a: LookParams, b: LookParams): boolean {
     a.steps === b.steps &&
     a.size === b.size &&
     (a.scope ?? null) === (b.scope ?? null) &&
+    (a.engine ?? null) === (b.engine ?? null) &&
     (a.sun === null || b.sun === null
       ? a.sun === b.sun
       : a.sun.azimuth === b.sun.azimuth && a.sun.elevation === b.sun.elevation)

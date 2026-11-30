@@ -71,9 +71,12 @@ def normalise_vibe(v: dict[str, Any]) -> dict[str, Any]:
         "size": str(v.get("size") or "standard"),
         "sun": sun,
     }
+    # Stage 5b: hosted looks (left out when unset, so older tour ids hold).
+    if v.get("engine"):
+        out["engine"] = str(v["engine"])
     # Validate through LookParams (same rules as single looks).
     try:
-        LookParams.from_dict({k: out[k] for k in ("preset", "prompt", "seed", "size")})
+        LookParams.from_dict({k: out.get(k) for k in ("preset", "prompt", "seed", "size", "engine")})
     except BadParams as err:
         raise BadTour(str(err)) from err
     return out
@@ -256,6 +259,7 @@ class TourService:
                     "consistency": consistency,
                     "anchor": prev["key"] if (consistency and prev) else None,
                     "scope": default_scope(vibe["preset"], vibe["prompt"]),
+                    "engine": vibe.get("engine"),
                 }
             )
             key = self.looks.key_for(image_sha1, params)

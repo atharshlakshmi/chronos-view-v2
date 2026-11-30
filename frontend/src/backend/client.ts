@@ -49,6 +49,8 @@ export interface LookParams {
   size: 'preview' | 'standard';
   /** "regions": a weather look that changes ground, roofs and sky more than facades. */
   scope?: 'regions' | null;
+  /** Stage 5b: "hosted" = made by the image-edit model behind the free API (absent = local). */
+  engine?: 'hosted' | null;
 }
 
 export interface LookInfo {
@@ -79,6 +81,7 @@ export interface TourVibe {
   size: LookParams['size'];
   /** One world sun for the whole route (compass bearing, degrees up), or none. */
   sun: { bearing: number; altitude: number } | null;
+  engine?: 'hosted' | null;
 }
 
 export type Consistency = 'warp' | 'warp+colour' | null;

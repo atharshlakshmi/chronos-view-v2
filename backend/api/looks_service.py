@@ -4,6 +4,10 @@ A look is data/panos/<id>/looks/<key>.jpg plus <key>.json (params, provenance, t
 key = cache_key(image sha1, "look", params, model version). looks/index.json lists a pano's
 looks so the frontend (or the Vite dev store, with the backend offline) can find one by its
 params without uploading the image. Depth is computed first, in the same job, if missing.
+
+Stage 5b: params with engine "hosted" are made by the image-edit model behind the free API
+(pipeline/hosted.py) in ~10 s, with no depth or GPU needed; their model version is the hosted
+one, so they never mix with local looks in the cache.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ from backend.api.cache import cache_key, pano_dir, sha1_bytes, write_json_atomic
 from backend.api.depth_service import DepthService, decode_equirect
 from backend.api.jobs import Job, JobCancelled, JobContext, JobQueue
 from backend.eval.timing import TimingSink, timed
+from backend.pipeline import hosted
 from backend.pipeline.depth import load_depth_png
 from backend.pipeline.stylize import (
     PRESETS,
@@ -28,6 +33,7 @@ from backend.pipeline.stylize import (
     Cancelled,
     LookParams,
     Stylizer,
+    LookResult,
     stylize_pano,
 )
 
@@ -44,6 +50,8 @@ class LooksService:
         load_model: Callable[[], Stylizer],
         model_version: str,
         timings: TimingSink | None = None,
+        load_editor: Callable[[], hosted.EditModel] | None = None,
+        hosted_model: str = hosted.DEFAULT_MODEL,
     ) -> None:
         self.data_dir = data_dir
         self.jobs = jobs
@@ -53,11 +61,39 @@ class LooksService:
         self._model_lock = threading.Lock()
         self._index_lock = threading.Lock()
         self.model_version = f"{STYLIZE_VERSION}|{model_version}"
+        self.hosted_version = f"{hosted.HOSTED_VERSION}|{hosted.MODELS.get(hosted_model, hosted_model)}"
         self.timings = timings
+        self._load_editor = load_editor
+        self._editor: hosted.EditModel | None = None
+        self._ledger = hosted.QuotaLedger(data_dir / "eval" / "quota.json")
 
     @property
     def model_loaded(self) -> bool:
         return self._model is not None
+
+    def version_for(self, params: LookParams) -> str:
+        return self.hosted_version if params.engine == "hosted" else self.model_version
+
+    @property
+    def ledger(self) -> hosted.QuotaLedger:
+        return self._ledger
+
+    def editor(self) -> hosted.EditModel:
+        """The hosted model; raises MissingCredentials when .env has no Cloudflare keys."""
+        with self._model_lock:
+            if self._editor is None:
+                if self._load_editor is not None:
+                    self._editor = self._load_editor()
+                else:
+                    self._editor = hosted.CloudflareEditor.from_env(ledger=self._ledger)
+            return self._editor
+
+    def hosted_available(self) -> bool:
+        try:
+            self.editor()
+        except hosted.MissingCredentials:
+            return False
+        return True
 
     @staticmethod
     def presets() -> list[dict[str, Any]]:
@@ -76,7 +112,7 @@ class LooksService:
         return [
             info
             for info in looks
-            if info.get("modelVersion") == self.model_version
+            if info.get("modelVersion") in (self.model_version, self.hosted_version)
             and (self.looks_dir(pano_id) / f"{info.get('key')}.jpg").exists()
         ]
 
@@ -105,6 +141,10 @@ class LooksService:
         rgb = decode_equirect(image)
         image_sha1 = sha1_bytes(image)
         key = self.key_for(image_sha1, params)
+        if params.engine == "hosted":
+            # Fail before queueing: no keys, or today's free quota is used up.
+            self.editor()
+            self._ledger.check(hosted.neurons_for(self.hosted_version, [(496, 240)] * 2, *hosted.HOSTED_SIZE))
         if not force:
             info = self.stored(pano_id, key)
             if info is not None:
@@ -117,7 +157,7 @@ class LooksService:
         return job, None
 
     def key_for(self, image_sha1: str, params: LookParams) -> str:
-        return cache_key(image_sha1, "look", params.to_dict(), self.model_version)
+        return cache_key(image_sha1, "look", params.to_dict(), self.version_for(params))
 
     def stored(self, pano_id: str, key: str) -> dict[str, Any] | None:
         """A finished look by key (re-indexed if index.json lost it)."""
@@ -172,23 +212,41 @@ class LooksService:
         Returns (info, rgb). `post` adjusts the result (tour colour lock)."""
         a, b = span
         t0 = time.perf_counter()
-        depth_m = self.depth_for(
-            ctx, pano_id, rgb, image_sha1, lambda f, m: ctx.progress(a + (b - a) * 0.2 * f, m)
-        )
-        model = self._model_ready(ctx)
-        ctx.progress(a + (b - a) * 0.22, "styling")
         try:
-            with timed("look.pano", self.timings, panoId=pano_id, preset=params.preset or "custom"):
-                result = stylize_pano(
-                    rgb,
-                    depth_m,
-                    params,
-                    model,
-                    progress=lambda f, m: ctx.progress(a + (b - a) * (0.22 + 0.76 * f), m),
-                    cancelled=ctx.cancelled,
-                    warped=warped,
+            if params.engine == "hosted":
+                assert params.preset is not None
+                editor = self.editor()
+                model_id = getattr(editor, "model_id", "hosted")
+                ctx.progress(a + (b - a) * 0.05, "sending to the model")
+                with timed("look.hosted", self.timings, panoId=pano_id, preset=params.preset):
+                    res = hosted.hosted_look(
+                        rgb,
+                        hosted.PROMPTS[params.preset],
+                        editor,
+                        out_size=hosted.HOSTED_SIZE,
+                        seed=params.seed,
+                        progress=lambda f, m: ctx.progress(a + (b - a) * (0.05 + 0.93 * f), m),
+                        cancelled=ctx.cancelled,
+                    )
+                result = LookResult(res.rgb, res.stats)
+            else:
+                depth_m = self.depth_for(
+                    ctx, pano_id, rgb, image_sha1, lambda f, m: ctx.progress(a + (b - a) * 0.2 * f, m)
                 )
-        except Cancelled as err:
+                model = self._model_ready(ctx)
+                model_id = getattr(model, "model_id", "unknown")
+                ctx.progress(a + (b - a) * 0.22, "styling")
+                with timed("look.pano", self.timings, panoId=pano_id, preset=params.preset or "custom"):
+                    result = stylize_pano(
+                        rgb,
+                        depth_m,
+                        params,
+                        model,
+                        progress=lambda f, m: ctx.progress(a + (b - a) * (0.22 + 0.76 * f), m),
+                        cancelled=ctx.cancelled,
+                        warped=warped,
+                    )
+        except (Cancelled, hosted.Cancelled) as err:
             raise JobCancelled() from err
         ctx.raise_if_cancelled()
         if post is not None:
@@ -206,8 +264,8 @@ class LooksService:
             "url": f"/panos/{pano_id}/looks/{key}.jpg",
             "params": params.to_dict(),
             "label": PRESETS[params.preset].label if params.preset else params.prompt[:40],
-            "modelVersion": self.model_version,
-            "model": getattr(model, "model_id", "unknown"),
+            "modelVersion": self.version_for(params),
+            "model": model_id,
             "imageSha1": image_sha1,
             "stats": result.stats,
             "seconds": round(time.perf_counter() - t0, 2),

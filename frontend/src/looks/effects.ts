@@ -23,8 +23,6 @@ export const NO_EFFECTS: LookEffects = { fog: 0, fogTint: [1, 1, 1], wet: 0, par
 const PRESET_EFFECTS: Record<string, Partial<LookEffects>> = {
   snow: { fog: 0.009, fogTint: [1.02, 1.03, 1.06], particles: 'snow' },
   'rainy-night': { fog: 0.014, fogTint: [0.9, 0.95, 1.05], wet: 1, particles: 'rain' },
-  autumn: { fog: 0.0035, fogTint: [1.05, 1.0, 0.92] },
-  'film-noir': { fog: 0.012, wet: 0.6 },
   cyberpunk: { fog: 0.016, fogTint: [1.0, 0.9, 1.1], wet: 0.8, particles: 'rain' },
 };
 

@@ -10,7 +10,9 @@ Routes
   GET  /panos/{panoId}/rig.png     camera rig mask (8-bit, 255 = rig); ?optional=1 -> 204 if none
   GET  /looks/presets              preset ids and labels
   POST /looks                      form: panoId, params (JSON), image?, force?
-                                   200 {status: "done", look} when cached, else 202 {status, job}
+                                   200 {status: "done", look} when cached, else 202 {status, job};
+                                   params.engine "hosted": 503 without Cloudflare keys, 429 when
+                                   today's free quota is used up
   GET  /looks/{panoId}             looks made for this pano (current model)
   GET  /panos/{panoId}/looks/{key}.jpg   a look image
   GET  /routes                     saved routes (data/routes/*.json)
@@ -46,6 +48,7 @@ from backend.api.tour_service import BadTour, TourService
 from backend.eval.timing import TimingSink
 from backend.pipeline.depth import DEPTH_PIPELINE_VERSION
 from backend.pipeline.device import available_devices, select_device
+from backend.pipeline.hosted import EditModel, MissingCredentials, QuotaExceeded
 from backend.pipeline.stylize import BadParams, LookParams, Stylizer
 
 MAX_UPLOAD = 60 * 1024 * 1024
@@ -75,6 +78,7 @@ def create_app(
     settings: Settings | None = None,
     load_models: Callable[[], Models] | None = None,
     load_stylizer: Callable[[], Stylizer] | None = None,
+    load_editor: Callable[[], EditModel] | None = None,
 ) -> FastAPI:
     settings = settings or load_settings()
     device = select_device(settings.device_pref)
@@ -96,6 +100,8 @@ def create_app(
         load_stylizer or _hf_stylizer(settings, device),
         f"{settings.style_model}|{settings.style_controlnet}",
         depth.timings,
+        load_editor=load_editor,
+        hosted_model=settings.looks_model,
     )
 
     tours = TourService(settings.data_dir, jobs, looks)
@@ -131,7 +137,14 @@ def create_app(
             "preferred_device": settings.device_pref,
             "available_devices": available_devices(),
             "torch": torch.__version__,
-            "features": {"depth": True, "looks": True, "tours": True},
+            "features": {
+                "depth": True,
+                "looks": True,
+                "tours": True,
+                # Stage 5b: new looks need the hosted model's keys in .env.
+                "hostedLooks": looks.hosted_available(),
+            },
+            "quota": {"neurons": round(looks.ledger.spent()), "daily": looks.ledger.daily},
             "models": {
                 "depth": settings.depth_model,
                 "sky": settings.sky_model,
@@ -216,6 +229,10 @@ def create_app(
             raise HTTPException(422, str(err)) from err
         except FileNotFoundError as err:
             raise HTTPException(404, str(err)) from err
+        except MissingCredentials as err:
+            raise HTTPException(503, str(err)) from err
+        except QuotaExceeded as err:
+            raise HTTPException(429, str(err)) from err
         if job is None:
             return JSONResponse({"status": "done", "look": info})
         return JSONResponse({"status": job.status, "job": job.to_dict()}, status_code=202)

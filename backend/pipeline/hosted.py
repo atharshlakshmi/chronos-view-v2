@@ -284,8 +284,11 @@ def hosted_look(
     )
 
 
-# Instruction prompts for the three presets (Stage 5b, fixes from PLAN 1b). Changing one
-# changes the looks: bump STYLIZE_VERSION when they move into PRESETS.
+# Instruction prompts for the three presets (Stage 5b, fixes from PLAN 1b). Changing a prompt
+# changes the looks: bump HOSTED_VERSION (part of the cache key).
+HOSTED_VERSION = "hosted-v1"
+# Output size of a hosted look (2 tiles: ~115 Neurons with the seam pass, ~85 looks a day).
+HOSTED_SIZE = (1024, 512)
 KEEP = (
     "Keep every building, window, sign, the street layout and the camera view exactly the same."
 )
@@ -294,8 +297,10 @@ PROMPTS: dict[str, str] = {
         "Turn this street photo into an overcast winter day after heavy snowfall. Thick fresh "
         "snow covers the ground, roofs, ledges, window sills, parked cars and tree branches; "
         "snow piled along the kerbs, tyre tracks and footprints in the street. Flat grey "
-        "overcast sky, soft diffuse light, no sunlight and no shadows, bare trees, people in "
-        f"winter coats, a little falling snow and haze in the distance. {KEEP} Photorealistic."
+        "overcast sky, soft diffuse light, no sunlight and no shadows, people in winter coats, "
+        "a little falling snow and haze in the distance. Do not add anything new: keep the "
+        "market stalls, tents, monuments, vehicles, people and open spaces where they are, and "
+        f"only trees that are already there lose their leaves. {KEEP} Photorealistic."
     ),
     "rainy-night": (
         "Turn this street photo into a rainy night. Dark night sky, no daylight. Street lamps "

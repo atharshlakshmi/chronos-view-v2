@@ -1,7 +1,7 @@
 """Generate a route's looks ahead of time, so the demo walks instantly and offline.
 
     python -m backend.scripts.precompute_route --make-demo                # data/routes/demo.json
-    python -m backend.scripts.precompute_route demo --presets snow autumn
+    python -m backend.scripts.precompute_route demo --presets snow rainy-night
     python -m backend.scripts.precompute_route demo --presets all --layers all --shard 1/2
 
 Each (preset, layer) pair is one tour job (layers: baseline, warp, warp+colour). Resumable:
