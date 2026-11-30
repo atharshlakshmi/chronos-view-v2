@@ -479,9 +479,21 @@ Coordinate, orientation, timestamp and cache-key conventions are in [CLAUDE.md](
 **Goal:** the owner's report from 11-29: neighbouring panos look unrelated once a look is on (each Snow is made on its own), and walking shows objects fading in and popping instead of moving like the real world. Both have one cause: **every pano is its own little world.** It has its own monocular depth and its own diffusion run, so the same lamp post sits in two places and gets two different coats of snow. The fix is to give neighbouring panos shared things: **one geometry for a stretch of street, and looks that see each other.** The big pieces come first (A shared geometry, B shared looks, C splats if needed); the quick wins (D) come last because they don't fix the cause.
 
 **Measure first** (so every part is judged by numbers, not by eye alone)
-- [ ] `backend/eval/walk_consistency.py`: for each step of the demo route, render the midpoint view from A and from B separately, then take the masked L1 + LPIPS where both see (**midpoint disagreement**: the ghosting the user sees) and the share of pixels that disagree by more than a threshold (**pop area**). Uses the same projection as the viewer (`pipeline/geo.py`, `consistency.warp_to`)
-- [ ] Baseline for photos (current depth) and for Snow: independent vs warp-and-refine (`warp_error`, already logged). Results go to `data/eval/consistency.jsonl` and a table here
-- [ ] Six A/B frame pairs at fixed midpoints on the demo street, saved for side-by-side checks
+- [x] `backend/eval/walk_consistency.py`: for each step of the demo route, both panos are rendered from the walk's midpoint through their own depth (`consistency.splat_to`, a new forward splat with a z-buffer, camera rig removed, cracks filled). Where both see a surface it measures:
+  - **doubling**: the shift between the two renders (dense optical flow, degrees), i.e. the ghost a fade shows; split above the horizon (facades, poles, signs) and below it (ground);
+  - **pop area**: the share of pixels shifted by more than 1°;
+  - **slide**: how far surfaces slide during the step because the two depths disagree, (step/2)·|1/dA − 1/dB|;
+  - colour L1 for reference.
+
+  *Changed from the plan:* no LPIPS (not installed, and flow measures the doubling directly); a per-pixel distance gap was tried first and dropped, because it overstates ground seen at a shallow angle. Runs append to `data/eval/consistency.jsonl`.
+- [x] **Baseline, photos with current depth** (19 steps, 1024×512, 11-29):
+
+  | Run | Doubling | Above horizon | Ground | Pop area | Slide | Colour L1 |
+  |---|---|---|---|---|---|---|
+  | baseline | 4.42° | 2.60° | 5.18° | 88% | 6.66° | 16.8 |
+
+  Patch checks (phase correlation) agree with the flow: on step 16→17 the facades line up within 0.1 px, while the near ground and the crosswalk are shifted by about 4–5°. On 3 m steps the slide is only 1–1.5°, yet the doubling is still about 3.3°. So **position and rotation errors between panos matter as much as depth**: on ground 4 m away, 4.5° is a 0.3 m position error. That makes A3 (pose refinement) as important as A2. The Snow look baseline stays the logged tour numbers (independent 18.3, warp-and-refine 14.3 on 6 stops; 12.3 over all 20); the looks are not on this machine.
+- [x] Six A/B frame pairs (`data/eval/walk/frames/baseline_*.jpg`: render from A, render from B, shift heat map)
 
 **A. Shared geometry** (fixes the popping; the base for B; the appearance map needs a good mesh)
 1. [ ] **Spike: Mapillary's own reconstruction.** Image fields `sfm_cluster` (an OpenSfM reconstruction with 3D points) and `mesh` (per image) for the 20 demo stops: download, decode, check point counts and how well the points land on the photos through `computed_rotation`. Go/no-go written up here. *Fallback:* triangulate our own points from SuperPoint/LightGlue matches between neighbours (Stage 9's pose refinement, moved here)

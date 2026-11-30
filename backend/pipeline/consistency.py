@@ -104,6 +104,82 @@ def warp_to(
     return out, valid
 
 
+@dataclass(frozen=True)
+class Splat:
+    rgb: np.ndarray  # (H, W, 3) uint8
+    dist: np.ndarray  # (H, W) metres from the camera; SKY_M for sky; inf where nothing landed
+    covered: np.ndarray  # (H, W) bool
+
+
+def splat_to(
+    src_rgb: np.ndarray,
+    src_depth: np.ndarray,
+    src: Pose,
+    cam: Pose,
+    width: int,
+    height: int,
+    exclude: np.ndarray | None = None,
+    oversample: int = 2,
+    fill: int = 0,
+) -> Splat:
+    """Forward-project a pano through its depth into an equirect camera at another pose
+    (nearest surface wins; sky keeps its direction). Unlike `warp_to`, the target needs no
+    depth of its own, so this renders in-between views (the viewer's walk midpoint).
+    `exclude` (source-shaped, truthy = drop) removes e.g. the camera rig; `fill` passes close
+    small cracks (each pass grows surfaces by one pixel into empty space)."""
+    sw, sh = width * oversample, height * oversample
+    rgb = cv2.resize(src_rgb, (sw, sh), interpolation=cv2.INTER_AREA)
+    depth = cv2.resize(src_depth.astype(np.float32), (sw, sh), interpolation=cv2.INTER_NEAREST)
+    keep = np.ones((sh, sw), bool)
+    if exclude is not None:
+        keep &= cv2.resize(exclude.astype(np.float32), (sw, sh), interpolation=cv2.INTER_NEAREST) < 0.5
+    sky = depth >= SKY_M * 0.99
+    world_dirs = equirect_directions(sw, sh) @ src.world_to_cam
+    pts = src.position + world_dirs * depth[..., None]
+    q = (pts - cam.position) @ cam.world_to_cam.T
+    q = np.where(sky[..., None], world_dirs @ cam.world_to_cam.T, q)
+    dist = np.where(sky, SKY_M, np.linalg.norm(q, axis=-1))
+    u, v = directions_to_uv(q)
+    col = np.minimum((u * width).astype(np.int64), width - 1)
+    row = np.minimum((v * height).astype(np.int64), height - 1)
+    idx = (row * width + col)[keep]
+    d = dist[keep]
+    order = np.argsort(d, kind="stable")
+    first_idx, first = np.unique(idx[order], return_index=True)
+    pick = order[first]
+    out_rgb = np.zeros((height * width, 3), np.uint8)
+    out_dist = np.full(height * width, np.inf, np.float32)
+    out_rgb[first_idx] = rgb[keep][pick]
+    out_dist[first_idx] = d[pick]
+    out_rgb, out_dist = out_rgb.reshape(height, width, 3), out_dist.reshape(height, width)
+    for _ in range(fill):
+        _fill_from_nearest(out_rgb, out_dist)
+    return Splat(out_rgb, out_dist, np.isfinite(out_dist))
+
+
+def _fill_from_nearest(rgb: np.ndarray, dist: np.ndarray) -> None:
+    """One pass: each empty pixel takes its nearest-surface 8-neighbour (wraps horizontally),
+    closing the cracks a forward splat leaves where a surface is magnified."""
+    empty = ~np.isfinite(dist)
+    if not empty.any():
+        return
+    best_d = np.full(dist.shape, np.inf, np.float32)
+    best_rgb = np.zeros_like(rgb)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy == 0 and dx == 0:
+                continue
+            nd = np.roll(dist, (dy, dx), axis=(0, 1))
+            if dy:  # no wrap across the poles
+                nd[0 if dy > 0 else -1] = np.inf
+            better = nd < best_d
+            best_d = np.where(better, nd, best_d)
+            best_rgb = np.where(better[..., None], np.roll(rgb, (dy, dx), axis=(0, 1)), best_rgb)
+    take = empty & np.isfinite(best_d)
+    dist[take] = best_d[take]
+    rgb[take] = best_rgb[take]
+
+
 def refine_mask(valid: np.ndarray, feather_px: int = 6) -> np.ndarray:
     """Where diffusion may change freely (1) vs keep the warped look (0), feathered."""
     free = (~valid).astype(np.uint8)

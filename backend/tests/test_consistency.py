@@ -9,6 +9,7 @@ from backend.pipeline.consistency import (
     colour_lock,
     refine_mask,
     rodrigues,
+    splat_to,
     stop_pose,
     sun_in_image,
     warp_error,
@@ -85,6 +86,33 @@ def test_warp_reproduces_the_scene_from_another_stop() -> None:
     # Same pose: an identity warp.
     same, ok = warp_to(a_rgb, a_depth, a, a_depth, a, W, H)
     assert ok.mean() > 0.99 and np.abs(same.astype(int) - a_rgb.astype(int)).mean() < 2
+
+
+def test_splat_renders_the_midpoint_from_both_stops() -> None:
+    a = stop_pose((60.0, 25.0), 60.0, 25.0, 0.0, None)
+    b = stop_pose((60.0, 25.0), 60.0, 25.0 + 4 / 55_600, 70.0, None)
+    mid = Pose((a.position + b.position) / 2, a.world_to_cam)
+    a_rgb, a_depth = texture(a)
+    b_rgb, b_depth = texture(b)
+    truth, truth_depth = texture(mid)
+    sa = splat_to(a_rgb, a_depth, a, mid, W, H)
+    sb = splat_to(b_rgb, b_depth, b, mid, W, H)
+    above = int(H * (0.5 + 55 / 180))  # rows above -55°, as warp_error
+    for s in (sa, sb):
+        assert s.covered[:above].mean() > 0.97
+        err = np.abs(s.rgb.astype(float) - truth.astype(float)).mean(-1)
+        assert np.median(err[s.covered]) < 8
+        solid = s.covered & (truth_depth < SKY_M * 0.99)
+        assert np.median(np.abs(s.dist[solid] - truth_depth[solid]) / truth_depth[solid]) < 0.03
+    # Same pose: identity, and an excluded region leaves a hole.
+    same = splat_to(a_rgb, a_depth, a, a, W, H)
+    assert same.covered.mean() > 0.99 and np.abs(same.rgb.astype(int) - a_rgb.astype(int)).mean() < 2
+    rig = np.zeros((H, W), bool)
+    rig[-20:] = True
+    holed = splat_to(a_rgb, a_depth, a, a, W, H, exclude=rig)
+    assert not holed.covered[-10:].any() and holed.covered[:-25].mean() > 0.99
+    filled = splat_to(a_rgb, a_depth, a, mid, W, H, fill=2)
+    assert filled.covered.mean() > sa.covered.mean()
 
 
 def test_refine_mask_and_colour_lock() -> None:
