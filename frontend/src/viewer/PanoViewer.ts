@@ -246,6 +246,7 @@ export class PanoViewer {
     uFogTint: { value: new Vector3(1, 1, 1) },
     uNadir: { value: 1 },
     uOrigin: { value: new Vector3() },
+    uGlow: { value: 0 },
   };
 
   constructor(private readonly container: HTMLElement) {
@@ -500,6 +501,9 @@ export class PanoViewer {
     tex.generateMipmaps = true;
     tex.minFilter = LinearMipmapLinearFilter;
     tex.magFilter = LinearFilter;
+    // u wraps around the pano: the blurred levels the look effects read (fog colour, glow,
+    // detail) then join across the seam instead of jumping there.
+    tex.wrapS = RepeatWrapping;
     tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
   }
 
@@ -609,6 +613,7 @@ export class PanoViewer {
     v.y = fx.wet;
     v.w = fx.particles === 'rain' ? 1 : 0;
     this.shared.uFogTint.value.set(...fx.fogTint);
+    this.shared.uGlow.value = fx.glow;
     this.particles.set(fx.particles);
     this.requestRender();
   }

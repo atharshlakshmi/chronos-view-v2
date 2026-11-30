@@ -16,14 +16,30 @@ export interface LookEffects {
   wet: number;
   /** Falling particles. */
   particles: ParticleKind | null;
+  /** Glow around the look's bright lights (neon, lamps, lit windows), 0..1. */
+  glow: number;
 }
 
-export const NO_EFFECTS: LookEffects = { fog: 0, fogTint: [1, 1, 1], wet: 0, particles: null };
+export const NO_EFFECTS: LookEffects = {
+  fog: 0,
+  fogTint: [1, 1, 1],
+  wet: 0,
+  particles: null,
+  glow: 0,
+};
 
+// Stage 5b: the hosted looks paint their own wet, reflecting streets, so the viewer's wet
+// ground is off for them (added on top it speckled the ground).
 const PRESET_EFFECTS: Record<string, Partial<LookEffects>> = {
   snow: { fog: 0.009, fogTint: [1.02, 1.03, 1.06], particles: 'snow' },
-  'rainy-night': { fog: 0.014, fogTint: [0.9, 0.95, 1.05], wet: 1, particles: 'rain' },
-  cyberpunk: { fog: 0.016, fogTint: [1.0, 0.9, 1.1], wet: 0.8, particles: 'rain' },
+  'rainy-night': {
+    fog: 0.01,
+    fogTint: [0.9, 0.95, 1.05],
+    wet: 0,
+    particles: 'rain',
+    glow: 0.45,
+  },
+  cyberpunk: { fog: 0.007, fogTint: [1.0, 0.9, 1.1], wet: 0, particles: 'rain', glow: 1 },
 };
 
 /** Effects for what the user picked (none for the plain photo). */

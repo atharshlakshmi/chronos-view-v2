@@ -3,6 +3,10 @@
  * Each particle has a fixed place in a box that wraps around the camera, so flakes keep their
  * place in the world while you walk (real parallax), and a particle behind a building, by
  * the current pano's depth, is not drawn.
+ *
+ * Snow (Stage 5b): flakes vary in size and speed, drift in slow gusts and swirl a little, and
+ * the ones right in front of the lens are big, soft and out of focus. Rain is faint, since
+ * the hosted looks already paint rain into the picture.
  */
 import {
   BufferAttribute,
@@ -34,20 +38,20 @@ interface KindParams {
 
 const KINDS: Record<ParticleKind, KindParams> = {
   snow: {
-    count: 4500,
-    velocity: [0.15, -0.9, 0.05],
+    count: 6000,
+    velocity: [0.15, -0.85, 0.05],
     sway: 0.35,
-    size: 16,
-    colour: [0.92, 0.94, 0.97],
+    size: 13,
+    colour: [0.93, 0.95, 0.98],
     opacity: 0.85,
   },
   rain: {
-    count: 7000,
+    count: 5000,
     velocity: [0.4, -7.5, 0.15],
     sway: 0,
     size: 42,
     colour: [0.62, 0.66, 0.72],
-    opacity: 0.38,
+    opacity: 0.24,
   },
 };
 
@@ -67,23 +71,43 @@ uniform float uSize;
 uniform float uScreenH;
 uniform float uRain;
 varying float vFade;
+varying float vSoft;
 varying vec3 vWorld;
 
 void main() {
   float speed = 0.75 + 0.5 * seed.w;
   vec3 p = seed.xyz * uBox + uVel * speed * uTime;
-  p.x += sin(uTime * 0.8 + seed.w * 23.0) * uSway;
-  p.z += cos(uTime * 0.6 + seed.w * 17.0) * uSway;
+  float size = uSize;
+  vSoft = 0.0;
+  if (uRain < 0.5) {
+    // Flakes: mostly small, a few large (which also fall a little faster).
+    float big = seed.w * seed.w;
+    size *= 0.55 + 1.5 * big;
+    p.y -= big * 0.25 * uTime;
+    // Slow gusts push all flakes together, and each flake swirls on its own.
+    float gust = sin(uTime * 0.17) * 1.6 + sin(uTime * 0.071 + 1.3) * 2.4;
+    p.x += gust * (0.8 + 0.4 * seed.w);
+    p.z += gust * 0.35;
+    p.x += sin(uTime * (0.6 + seed.w) + seed.w * 23.0) * uSway;
+    p.z += cos(uTime * (0.45 + seed.y) + seed.w * 17.0) * uSway;
+  }
   vec3 centre = uCamPos + vec3(0.0, uCentreY, 0.0);
   vec3 rel = mod(p - centre + uBox * 0.5, uBox) - uBox * 0.5;
   vec3 world = centre + rel;
   vec4 mv = viewMatrix * vec4(world, 1.0);
   gl_Position = projectionMatrix * mv;
   float dist = max(-mv.z, 0.05);
-  gl_PointSize = clamp(uSize * uScreenH / 1000.0 / dist, 1.0, uRain > 0.5 ? 96.0 : 28.0);
-  // Fade at the box edge (no popping as particles wrap) and right at the lens.
   float edge = 1.0 - smoothstep(uBox.x * 0.32, uBox.x * 0.48, length(rel.xz));
-  vFade = edge * smoothstep(0.25, 0.9, dist);
+  if (uRain > 0.5) {
+    gl_PointSize = clamp(size * uScreenH / 1000.0 / dist, 1.0, 96.0);
+    // Fade at the box edge (no popping as particles wrap) and right at the lens.
+    vFade = edge * smoothstep(0.25, 0.9, dist);
+  } else {
+    // Out of focus close to the lens: bigger, softer and fainter, not cut off.
+    vSoft = 1.0 - smoothstep(0.5, 1.8, dist);
+    gl_PointSize = clamp(size * uScreenH / 1000.0 / dist, 1.0, 72.0);
+    vFade = edge * smoothstep(0.1, 0.35, dist) * mix(1.0, 0.35, vSoft);
+  }
   vWorld = world;
 }
 `;
@@ -98,6 +122,7 @@ uniform vec3 uColour;
 uniform float uOpacity;
 uniform float uRain;
 varying float vFade;
+varying float vSoft;
 varying vec3 vWorld;
 
 void main() {
@@ -107,7 +132,7 @@ void main() {
     // A thin vertical streak (rain falls nearly straight down on a level view).
     a = (1.0 - smoothstep(0.015, 0.06, abs(pc.x))) * (1.0 - smoothstep(0.25, 0.5, abs(pc.y)));
   } else {
-    a = 1.0 - smoothstep(0.18, 0.5, length(pc));
+    a = 1.0 - smoothstep(mix(0.18, 0.0, vSoft), 0.5, length(pc));
   }
   if (uHasDepth > 0.5) {
     vec3 rel = vWorld - uPanoPos;
@@ -140,7 +165,7 @@ export class WeatherParticles {
     const seeds = new Float32Array(k.count * 4);
     // Deterministic (a look's rain looks the same each time).
     let s = 12345;
-    const rnd = (): number => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const rnd = (): number => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
     for (let i = 0; i < seeds.length; i++) seeds[i] = rnd();
     const geometry = new BufferGeometry();
     geometry.setAttribute('seed', new BufferAttribute(seeds, 4));

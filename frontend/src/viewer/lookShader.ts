@@ -7,6 +7,8 @@
  *  - Depth effects, faded with the look: fog by real distance (towards the look's own
  *    horizon colour in that direction) and wet ground (darker, with puddles reflecting the
  *    street above them).
+ *  - Glow (Stage 5b): bright, saturated light in the look (neon, lamps, lit windows) bleeds
+ *    into its surroundings, from two blurred levels of the look (a cheap bloom in pano space).
  *  - Nadir: the camera rig (car, cyclist) under each pano is blurred away.
  *
  * Needs equirectGlsl and equirectSampleGlsl first (panoShader.ts). Fragment shaders only.
@@ -17,6 +19,7 @@ uniform vec4 uFx;        // x = fog density (1/m), y = wet ground 0..1, z = time
 uniform vec3 uFogTint;   // multiplies the look's horizon colour
 uniform float uNadir;    // 1 = blur the camera rig below the pano
 uniform vec3 uOrigin;    // world position of the current pano (keeps puddles in place)
+uniform float uGlow;     // glow around the look's bright lights, 0..1
 
 float lodFor(sampler2D t, float targetWidth) {
   return max(0.0, log2(float(textureSize(t, 0).x) / targetWidth));
@@ -34,6 +37,14 @@ float noise2(vec2 p) {
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
              mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
+/** The part of a (blurred) colour that is bright light: neon and lamps, not white walls. */
+vec3 lightPart(vec3 c) {
+  float hi = max(c.r, max(c.g, c.b));
+  float lo = min(c.r, min(c.g, c.b));
+  float sat = (hi - lo) / max(hi, 1e-3);
+  return c * smoothstep(0.22, 0.6, hi) * mix(0.45, 1.0, smoothstep(0.2, 0.6, sat));
 }
 
 /** 0..1: how much of this texel is the camera rig (v near 1 = straight down in the pano). */
@@ -66,6 +77,11 @@ vec3 panoColour(sampler2D photo, sampler2D look, float hasLook, float k, vec2 uv
     vec3 detailed = lowL * mix(vec3(lumRatio), ratio, 0.4);
     l = mix(l, detailed, uDetail);
   }
+  if (uGlow > 0.0) {
+    vec3 near = textureLod(look, uv, lodFor(look, 384.0)).rgb;
+    vec3 wide = textureLod(look, uv, lodFor(look, 96.0)).rgb;
+    l += (lightPart(near) * 0.5 + lightPart(wide) * 0.35) * uGlow;
+  }
   return mix(p, l, k);
 }
 
@@ -96,8 +112,11 @@ vec3 weatherFx(vec3 col, sampler2D photo, sampler2D look, float hasLook, float k
   }
   if (uFx.x > 0.0) {
     vec3 h = normalize(vec3(dir.x, 0.06, dir.z));
-    vec3 horizon = textureLod(look, equirectUv(rot, h), lodFor(look, 32.0)).rgb * uFogTint;
-    float f = 1.0 - exp(-uFx.x * min(dist, 350.0));
+    // The horizon colour blurred over ~45° (lod for 8 px): a sharp column (a billboard on the
+    // horizon) would otherwise tint the whole sky above it in a hard vertical strip.
+    vec3 horizon = textureLod(look, equirectUv(rot, h), lodFor(look, 8.0)).rgb * uFogTint;
+    // Capped at 120 m: the sky (and anything far) is veiled, never replaced by the fog.
+    float f = (1.0 - exp(-uFx.x * min(dist, 120.0))) * 0.85;
     col = mix(col, horizon, f * k);
   }
   return col;
