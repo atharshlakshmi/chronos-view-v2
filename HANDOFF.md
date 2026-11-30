@@ -113,6 +113,7 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 
 1. **Snow quality** (owner, 11-30): flat white, no snow on the ground or buildings, poor quality. Cause and fix plan in PLAN 5b Open: more pixels per degree (tiled views), the photo kept on facades, real snow texture and shading. Then remake the demo Snow tour and re-review.
 2. Owner reviews Rainy night and Cyberpunk (step 7); tag `stage-5b` / `stage-6c` on approval.
-3. 5b open items: demo-route Rainy night and Cyberpunk in shared-street mode, one per day after 00:00 UTC (≈ 2,500 Neurons each; POST /tours with the demo route, `consistency: "shared"`); then `python -m backend.eval.looks_sheet --make` for the owner's review sheet (stops 3, 8, 14).
-4. Stage 7: change highlighting (reuse Compare's depth re-projection).
-5. Push `main` and the tags when wanted.
+3. The demo route still lists the Snow tours cleared on 11-30: the Tour card says they're made, but the stops show the photo. Remove those entries from `demo.json` (or remake the tours) before testing tours.
+4. 5b open items: demo-route Rainy night and Cyberpunk in shared-street mode, one per day after 00:00 UTC (≈ 2,500 Neurons each; POST /tours with the demo route, `consistency: "shared"`); then `python -m backend.eval.looks_sheet --make` for the owner's review sheet (stops 3, 8, 14).
+5. Stage 7: change highlighting (reuse Compare's depth re-projection).
+6. Push `main` and the tags when wanted.

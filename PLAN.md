@@ -1,5 +1,13 @@
 # chronos-view-v2: Plan
 
+## ▶ Start here (next session, written 11-30)
+
+- **Where we are:** walking is good (6c depth fit accepted). Looks, shared-street tours and the new Tour card pickers (Look + Consistency) are built.
+- **First job: fix Snow.** Today it reads as flat white, with no snow on the ground or buildings, and it's low quality. Plan: [5b Open](#stage-5b-hosted-looks-three-presets).
+- **Before testing:** cached data was cleared on 11-30. Run `python -m backend.scripts.precompute_depth --demo-route`, restart the backend, and remake the demo looks as tours (free quota resets 00:00 UTC; ~2,500 Neurons per preset).
+- **Decide:** `data/routes/demo.json` has an uncommitted field-order change (restore with `git checkout -- data/routes/demo.json`) and lists Snow tours whose images were cleared. Remove those entries, or remake the tours.
+- Then: review Rainy night and Cyberpunk, approve and tag 5b/6c, start Stage 7.
+
 > **Status:** Stages 0–6b approved (tags `stage-0`…`stage-6b`). **6c** walking accepted by the owner (11-30). **Next session: fix the Snow look** (5b Open, first item); it also decides how 6c's shared Snow tours look. Then 5b/6c approval and Stage 7. Live status, test steps and decisions: [HANDOFF.md](HANDOFF.md). Conventions: [CLAUDE.md](CLAUDE.md).
 
 One stage at a time: at the end of each stage we stop, test by hand, and wait for a go-ahead.
