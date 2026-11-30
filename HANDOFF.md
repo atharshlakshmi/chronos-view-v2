@@ -1,17 +1,17 @@
 # HANDOFF: current status
 
-Living document, updated at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-11-30.
+Living document, updated at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-11-30 (owner feedback: walking good, Snow not).
 
 ## Status
 
 | Stage | Status |
 |---|---|
 | 0–4, 5, 6, 6b | approved (local tags `stage-0` … `stage-6b`, not pushed) |
-| **5b** Hosted looks, three presets | built; waiting for the owner's review of the three looks (open items in [PLAN.md](PLAN.md#stage-5b-hosted-looks-three-presets)) |
-| **6c** One shared street | built; waiting for the owner's check (steps below) |
+| **5b** Hosted looks, three presets | built; owner (11-30): **Snow doesn't look like snow and is low quality**: first task next session ([PLAN.md](PLAN.md#stage-5b-hosted-looks-three-presets), Open) |
+| **6c** One shared street | built; walking accepted by the owner ("good for now"); shared Snow tours judged again after the Snow fix |
 | 7–9 | not started |
 
-City: **Helsinki Market Square**; demo route `data/routes/demo.json` (20 stops). 5b and 6c were built by two Claude sessions working on `main` in the same folder (see CLAUDE.md hard rules).
+City: **Helsinki Market Square**; demo route `data/routes/demo.json` (20 stops). **Cached data was cleared on 11-30** (depth, looks, eval outputs, downloaded models): rebuild with `python -m backend.scripts.precompute_depth --demo-route` (calibrates too; models re-download), and remake demo looks as tours. The numbers in these docs were measured before the clear. 5b and 6c were built by two Claude sessions working on `main` in the same folder (see CLAUDE.md hard rules).
 
 ## What exists
 
@@ -20,7 +20,7 @@ City: **Helsinki Market Square**; demo route `data/routes/demo.json` (20 stops).
 - **Time travel:** year chips in the capture card, Compare (blend/wipe) aligned by gradient matching and depth re-projection.
 - **Weather and sun:** Open-Meteo at the capture hour, local time, sun marker, per-sequence capture-time check.
 - **Looks:** Snow, Rainy night, Cyberpunk night in ~10 s from FLUX.2 [klein] on Cloudflare Workers AI (free quota ledger); drawn over the photo with Strength, Photo detail and depth weather effects (glow on bright lights, gusting snow, fainter rain, fog capped at 120 m; no viewer wet ground on hosted looks). The old local SD looks stay on disk, unused.
-- **Tours:** search, Follow street / Record my walk, one job per route; **Shared street** (default) gives the route one look, Independent makes each stop separately; Prev/Play/Next. The demo route has Snow in both (warp error 5.17 shared vs 12.79 independent; plain photos 9.6).
+- **Tours:** search, Follow street / Record my walk, one job per route; **Shared street** (default) gives the route one look, Independent makes each stop separately; Prev/Play/Next. Snow on the demo route measured 5.17 shared vs 12.79 independent (plain photos 9.6); those looks were cleared and are remade after the Snow fix.
 - **Backend:** FastAPI, single-worker job queue: `/depth`, `/looks`, `/routes`, `/tours`, `/jobs`, `/health` (with quota). Logs in `data/eval/` (timings, tours, consistency, quota).
 - **Tests:** 142 Vitest, 69 pytest (fake models and editor, no network).
 
@@ -30,11 +30,11 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 
 **6c: walking**
 1. Hold ↑ from demo stop 1 for ~10 s. Facades, the far square and road markings stay single mid-step instead of sliding apart into two copies; a lamp post right beside the path may still double a little.
-2. `python -m backend.eval.walk_consistency` prints doubling ≈ 0.75° and pop area ≈ 29% (`--depth-file depth_raw.png` shows the old 3.9° / 86%).
+2. After `precompute_depth --demo-route`, `python -m backend.eval.walk_consistency` prints doubling ≈ 0.75° and pop area ≈ 29% (`--depth-file depth_raw.png` shows the old 3.9° / 86%).
 3. A new street off the route: its depth job ends with "fitting depth to Mapillary's reconstruction", and **Details → Photo** says depth is ready.
 
 **6c: shared street tours**
-4. Tour (`T`) → Route → **Helsinki Market Square (demo)** → Look: **Snow · shared street**. Prev/Next through stops 1–6: the same buildings, trees, cars and sky keep the same snow from stop to stop; only the ground right under the camera differs a little.
+4. (After the Snow fix, once the demo Snow tours are remade, shared street and independent.) Tour (`T`) → Route → **Helsinki Market Square (demo)** → Look: **Snow · shared street**. Prev/Next through stops 1–6: the same buildings, trees, cars and sky keep the same snow from stop to stop; only the ground right under the camera differs a little.
 5. Compare with **Snow · independent**: the market side, trees and sky change from stop to stop. The look list shows each one's warp error (lower is steadier).
 6. A new route (**Follow street**, 6–8 stops) → **Make Snow for all stops** with **Shared street**: keyframes first, then every stop; finished stops turn amber.
 
@@ -65,7 +65,6 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 - Where Mapillary has no reconstruction, depth keeps the 2.2 m ground scale (≈ 1.5× too short for facades). Objects right next to the camera can still double mid-step (remaining walking doubling ≈ 0.75°).
 - Depth isn't computed while walking (jobs wait for 1.2 s standing still), so a first walk off the precomputed route can use the proxy warp.
 - Rider mask: AI-made, can miss a bag or an arm; a little rider can show just under the path.
-- Experiment leftovers `depth_cal.png`, `depth_calg.png`, `depth_fused.png` sit in the demo stops' folders (unused, safe to delete).
 
 **Weather**
 - ERA5 weather (~25 km, hourly) can disagree with the photo; without Open-Meteo the time zone is a longitude guess. `suncalc` pinned to 1.9.0.
@@ -76,7 +75,7 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 **Looks and tours**
 - Free quota ≈ 85 looks a day (≈ 115 Neurons each). A shared-street tour still needs one call per stop (keyframes plus each stop's own look for its near ground). Our Neuron ledger undercounts: on 11-30 Cloudflare reported its daily limit reached while the ledger showed 6,296 / 10,000, so the "looks left" count is optimistic late in the day.
 - Shared street: some mid-distance things seen at a slant stretch (a red streak from a car, a teal patch on a roof), and a lamp post right beside the camera can look semi-transparent.
-- Looks are soft up close (the model sees 496×240); small things (signs, people) can change between stops; the rider is restyled too (hidden while walking).
+- Looks are low quality up close: the model sees the whole pano at 496×240 and the result is upscaled ~14× on screen. Snow is the worst: flat white, facades repainted soft, no settled-snow detail (next session's first fix). Small things (signs, people) can change between stops; the rider is restyled too (hidden while walking).
 - Shared street: the ground right under each stop is that stop's own look, so it can differ slightly between neighbours; a keyframe's errors are copied to every stop that uses it. Single looks from the Looks card are not shared.
 - Tour stops not exported locally are fetched from Mapillary by the backend (token in `.env`). A tour's "sun at capture time" is the first stop's.
 
@@ -112,7 +111,8 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 
 ## Next steps
 
-1. Owner checks 6c (steps 1–6) and 5b (steps 7–8); tag `stage-5b` / `stage-6c` on approval.
-2. 5b open items: demo-route Rainy night and Cyberpunk in shared-street mode, one per day after 00:00 UTC (≈ 2,500 Neurons each; POST /tours with the demo route, `consistency: "shared"`); then `python -m backend.eval.looks_sheet --make` for the owner's review sheet (stops 3, 8, 14).
-3. Stage 7: change highlighting (reuse Compare's depth re-projection).
-4. Push `main` and the tags when wanted.
+1. **Snow quality** (owner, 11-30): flat white, no snow on the ground or buildings, poor quality. Cause and fix plan in PLAN 5b Open: more pixels per degree (tiled views), the photo kept on facades, real snow texture and shading. Then remake the demo Snow tour and re-review.
+2. Owner reviews Rainy night and Cyberpunk (step 7); tag `stage-5b` / `stage-6c` on approval.
+3. 5b open items: demo-route Rainy night and Cyberpunk in shared-street mode, one per day after 00:00 UTC (≈ 2,500 Neurons each; POST /tours with the demo route, `consistency: "shared"`); then `python -m backend.eval.looks_sheet --make` for the owner's review sheet (stops 3, 8, 14).
+4. Stage 7: change highlighting (reuse Compare's depth re-projection).
+5. Push `main` and the tags when wanted.

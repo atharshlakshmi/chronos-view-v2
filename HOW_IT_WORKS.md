@@ -165,6 +165,6 @@ Weather comes from **Open-Meteo**'s historical records for that place and hour; 
 | Rider mask | Comes from an AI model, so a bag or bit of arm can be missed. |
 | Weather | Historical weather covers a ~25 km area, so it can disagree with the photo; the time check needs a visible sun. |
 | Compare | Things present in only one year (cars, people) show as ghosts. |
-| Looks | About 85 a day on the free tier. The model sees the panorama at low resolution, so looks are soft up close. Single looks from the Looks card are made per spot; only tours share one look along the street. |
+| Looks | About 85 a day on the free tier. The model sees the whole panorama at low resolution, so looks are soft up close, and Snow currently reads as flat white rather than real snow (being fixed next). Single looks from the Looks card are made per spot; only tours share one look along the street. |
 
 **Coming next:** highlighting what changed between years. See [PLAN.md](PLAN.md).

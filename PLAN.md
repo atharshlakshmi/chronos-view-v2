@@ -1,6 +1,6 @@
 # chronos-view-v2: Plan
 
-> **Status:** Stages 0–6b approved (tags `stage-0`…`stage-6b`). **5b** (hosted looks) and **6c** (one shared street) are built and waiting for approval. Next: 7 (change highlighting). Live status, test steps and decisions: [HANDOFF.md](HANDOFF.md). Conventions: [CLAUDE.md](CLAUDE.md).
+> **Status:** Stages 0–6b approved (tags `stage-0`…`stage-6b`). **6c** walking accepted by the owner (11-30). **Next session: fix the Snow look** (5b Open, first item); it also decides how 6c's shared Snow tours look. Then 5b/6c approval and Stage 7. Live status, test steps and decisions: [HANDOFF.md](HANDOFF.md). Conventions: [CLAUDE.md](CLAUDE.md).
 
 One stage at a time: at the end of each stage we stop, test by hand, and wait for a go-ahead.
 
@@ -48,11 +48,11 @@ Key interfaces: `PanoSource` (`findNearest`, fast `getMetadata`, background `get
 | 3 | Weather and sun at capture time | ✅ approved (built after 4) |
 | 4 | Backend, depth, smooth walking | ✅ approved |
 | 5 | Looks (local ML) | ✅ approved |
-| 5b | Hosted looks, three presets | built, awaiting approval |
+| 5b | Hosted looks, three presets | built; **Snow needs a quality pass (next session)** |
 | 6 | Tours | ✅ approved |
 | 6b | Realism pass | ✅ approved |
-| 6c | One shared street | built, awaiting approval |
-| 7 | Change highlighting | next |
+| 6c | One shared street | built; walking accepted, shared looks wait on the Snow fix |
+| 7 | Change highlighting | after 5b/6c |
 | 8 | Evaluation and user study | |
 | 9 | Extras | |
 
@@ -91,6 +91,14 @@ Not done from these stages, by decision: IC-Light (shading composite instead), I
 - Decided, not built: per-preset viewer defaults stay in the frontend (`LOOK_PRESETS`, `looks/effects.ts`) so they work offline, not in `GET /looks/presets`; no procedural snow cover or Snow grade (the hosted Snow already covers up-facing surfaces and is overcast; a second snow layer would not line up with it).
 
 **Open**
+- [ ] **Next session: Snow quality** (owner, 11-30: "it doesn't look like snow, it just looks white; the snow on the ground and on the buildings isn't there; the picture looks poor quality").
+  - *Why:* the model sees the whole pano at 496×240 (~1.4 px per degree) while the viewer shows ~19 px per degree, so the look is upscaled ~14×: facades come back soft and repainted, and the ground is flat white with no settled-snow detail (piles, edges, tracks, shading).
+  - *Fix, in order (measure each on the review sheet, stops 3, 8, 14):*
+    1. **More pixels per degree:** make the look from overlapping perspective views (e.g. 8 × 90°, each under 512 px, ~4× sharper), stitched back with feathered blends and the same seed and reference look so they agree. Costs ~4× the quota per look: weigh against fewer looks a day.
+    2. **Keep the real buildings:** use the look only where snow settles (up-facing surfaces and the sky, from depth normals), and keep the photo with a cold, overcast grade on facades, so windows and signs stay sharp.
+    3. **Snow that reads as snow:** shading from the ground's own relief and depth normals, a fine snow texture and sparkle, darker tyre tracks, softer edges and piles at kerbs and walls (in the look's prompt or as a viewer layer, whichever looks better).
+    4. Check side by side with a real winter capture of Market Square (Mapillary, credited).
+  - *Done when:* at stop 8, viewed at normal zoom, the facades are as sharp as the photo, the ground and roofs show textured settled snow, and the owner approves. Then remake the demo Snow tour (shared street).
 - [ ] Owner's review of the three looks on demo stops 3, 8 and 14 (`python -m backend.eval.looks_sheet --make` makes the missing ones); loop prompts and viewer defaults until approved.
 - [ ] Demo-route looks for Rainy night and Cyberpunk in shared-street mode (Snow is done). Tried 11-30: Cloudflare refused with its daily limit while our ledger showed 6,296 of 10,000, so the ledger undercounts (reference images or Cloudflare's rounding); run after 00:00 UTC, one preset a day.
 
@@ -129,7 +137,7 @@ Not done from these stages, by decision: IC-Light (shading composite instead), I
 
 Side by side, the shared tour keeps the same bare trees, buildings, parked cars and grey sky at every stop, where the independent one adds and removes trees and reshapes the market side. Left: a few mid-distance things seen at a slant still stretch (a red car streak, a teal roof patch), and a lamp post right beside the camera can look semi-transparent.
 
-**Done when:** walking doubling and pop area ≥ 40% below baseline (**met**: −81% / −66%); neighbouring stops of a shared Snow tour look like one snowy street, with warp error well below the independent tour's; walking still holds 60 fps (no viewer code changed); everything fails soft to raw depth and independent looks. Owner to check both in the app.
+**Done when:** walking doubling and pop area ≥ 40% below baseline (**met**: −81% / −66%; owner: walking "good for now", 11-30); neighbouring stops of a shared Snow tour look like one snowy street, with warp error well below the independent tour's; walking still holds 60 fps (no viewer code changed); everything fails soft to raw depth and independent looks. Shared tours are judged again after the Snow fix.
 
 ### Stage 7: Change highlighting
 
