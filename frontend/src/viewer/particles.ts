@@ -34,10 +34,10 @@ interface KindParams {
 
 const KINDS: Record<ParticleKind, KindParams> = {
   snow: {
-    count: 4500,
+    count: 7000,
     velocity: [0.15, -0.9, 0.05],
     sway: 0.35,
-    size: 16,
+    size: 26,
     colour: [0.92, 0.94, 0.97],
     opacity: 0.85,
   },
@@ -67,6 +67,7 @@ uniform float uSize;
 uniform float uScreenH;
 uniform float uRain;
 varying float vFade;
+varying float vSize;
 varying vec3 vWorld;
 
 void main() {
@@ -84,6 +85,7 @@ void main() {
   // Fade at the box edge (no popping as particles wrap) and right at the lens.
   float edge = 1.0 - smoothstep(uBox.x * 0.32, uBox.x * 0.48, length(rel.xz));
   vFade = edge * smoothstep(0.25, 0.9, dist);
+  vSize = gl_PointSize;
   vWorld = world;
 }
 `;
@@ -98,6 +100,7 @@ uniform vec3 uColour;
 uniform float uOpacity;
 uniform float uRain;
 varying float vFade;
+varying float vSize;
 varying vec3 vWorld;
 
 void main() {
@@ -105,7 +108,11 @@ void main() {
   float a;
   if (uRain > 0.5) {
     // A thin vertical streak (rain falls nearly straight down on a level view).
-    a = (1.0 - smoothstep(0.015, 0.06, abs(pc.x))) * (1.0 - smoothstep(0.25, 0.5, abs(pc.y)));
+    // At least ~1.5 px wide, so far streaks fade instead of flickering below a pixel.
+    float w = max(0.06, 1.6 / vSize);
+    float thin = clamp(vSize * 0.06 / 1.6, 0.0, 1.0);
+    a = (1.0 - smoothstep(w * 0.3, w, abs(pc.x))) * (1.0 - smoothstep(0.25, 0.5, abs(pc.y)))
+      * mix(0.5, 1.0, thin);
   } else {
     a = 1.0 - smoothstep(0.18, 0.5, length(pc));
   }
