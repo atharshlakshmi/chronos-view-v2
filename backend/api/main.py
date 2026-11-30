@@ -38,6 +38,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 
 from backend.api.cache import valid_pano_id
 from backend.api.config import Settings, load_settings
+from backend.api.calibration import SfmCalibrator
 from backend.api.depth_service import BadImage, DepthService, Models
 from backend.api.jobs import Job, JobQueue
 from backend.api.looks_service import LooksService
@@ -85,6 +86,7 @@ def create_app(
         load_models or _hf_models(settings, device),
         model_version,
         TimingSink(settings.data_dir / "eval" / "timings.jsonl", device.type),
+        calibrator=None if load_models else SfmCalibrator(settings.data_dir),
     )
 
     looks = LooksService(

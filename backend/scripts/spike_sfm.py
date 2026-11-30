@@ -15,7 +15,6 @@ Writes data/eval/sfm/spike.json and overlay images in data/eval/sfm/overlays/.
 from __future__ import annotations
 
 import json
-import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +23,7 @@ import numpy as np
 
 from backend.api.cache import pano_dir
 from backend.api.config import load_settings
-from backend.api.mapillary import GRAPH, _get, token
+from backend.api.mapillary import sfm_cluster
 from backend.eval.walk_consistency import load_photo
 from backend.pipeline.consistency import Pose, stop_pose
 from backend.pipeline.depth import SKY_M, load_depth_png
@@ -36,16 +35,10 @@ OVERLAYS = (0, 7, 13)
 
 
 def fetch_cluster(cache: Path, pano_id: str) -> tuple[str, bytes]:
-    q = urllib.parse.urlencode({"fields": "id,sfm_cluster", "access_token": token()})
-    meta = json.loads(_get(f"{GRAPH}/{pano_id}?{q}"))
-    cluster = meta.get("sfm_cluster") or {}
-    if not cluster:
+    got = sfm_cluster(pano_id, cache)
+    if got is None:
         raise RuntimeError(f"{pano_id}: no sfm_cluster")
-    path = cache / f"{cluster['id']}.bin"
-    if not path.exists():
-        cache.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(_get(cluster["url"]))
-    return cluster["id"], path.read_bytes()
+    return got.id, got.blob
 
 
 def project(points: np.ndarray, pose: Pose, width: int, height: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

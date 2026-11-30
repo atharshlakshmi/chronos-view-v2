@@ -11,6 +11,8 @@ import os
 import ssl
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import certifi
@@ -66,3 +68,35 @@ def stop_from_meta(m: dict[str, Any]) -> dict[str, Any]:
         "sequence": m.get("sequence"),
         "attribution": f"© {creator} / Mapillary, CC-BY-SA 4.0",
     }
+
+
+@dataclass(frozen=True)
+class SfmCluster:
+    id: str
+    blob: bytes  # zlib OpenSfM reconstruction list
+    captured_at_ms: int  # of the image asked for, to find its shot
+
+
+def sfm_cluster(pano_id: str, cache_dir: Path) -> SfmCluster | None:
+    """The image's `sfm_cluster` (Mapillary's reconstruction around it), cached in
+    `cache_dir/<cluster id>.bin`; one cluster covers many neighbouring images. Image → cluster
+    and capture time are cached in `clusters.json`, so later runs work offline. None when
+    Mapillary has no reconstruction for the image."""
+    index_path = cache_dir / "clusters.json"
+    index: dict[str, Any] = json.loads(index_path.read_text()) if index_path.exists() else {}
+    entry = index.get(pano_id)
+    if not isinstance(entry, dict):
+        q = urllib.parse.urlencode({"fields": "id,sfm_cluster,captured_at", "access_token": token()})
+        meta = json.loads(_get(f"{GRAPH}/{pano_id}?{q}"))
+        cluster = meta.get("sfm_cluster") or {}
+        cid = cluster.get("id")
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        if cid and not (cache_dir / f"{cid}.bin").exists():
+            (cache_dir / f"{cid}.bin").write_bytes(_get(cluster["url"]))
+        entry = {"cluster": cid, "capturedAt": meta.get("captured_at")}
+        index[pano_id] = entry
+        index_path.write_text(json.dumps(index, indent=1))
+    cid = entry.get("cluster")
+    if not cid or not (cache_dir / f"{cid}.bin").exists():
+        return None
+    return SfmCluster(cid, (cache_dir / f"{cid}.bin").read_bytes(), int(entry.get("capturedAt") or 0))

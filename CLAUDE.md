@@ -66,7 +66,7 @@ cd scripts && npx tsx coverage_spike.ts                  # Stage 0 tool
   - Credit Open-Meteo (CC BY 4.0) wherever weather is shown.
 - **Depth maps:**
   - `depth.png` is 16-bit, in the equirect layout, distance in cm; 65000 = sky.
-  - Calibrated so the ground is 2.2 m below the camera.
+  - Calibrated so the ground is 2.2 m below the camera, then (Stage 6c, when Mapillary has a reconstruction) fitted to its `sfm_cluster` 3D points (`pipeline/calibrate.py`, `api/calibration.py`), so neighbours agree with each other and with the poses. The model's output stays in `depth_raw.png`; `depth.json` `calibration` holds the fit or why it was skipped (then `depth.png` = raw). Calibrate stored depth with `precompute_depth --calibrate --all`.
   - `depth.json` holds provenance; a result is reused while `modelVersion` matches.
   - Decoded in the browser by `core/depthMap.ts`.
   - `rig.png` (same job, `pipeline/rig.py`): 8-bit camera rig mask (rider, bike, car under the camera; SegFormer on a view straight down, components touching the nadir). Optional: `DepthMap.rig`, versioned in `depth.json` `rig.version`; add it to older depth with `precompute_depth --rig-only --all`.

@@ -4,6 +4,7 @@
     python -m backend.scripts.precompute_depth --file ids.txt        # whitespace-separated IDs
     python -m backend.scripts.precompute_depth --demo-route          # the 20 stops in SPIKE_RESULTS.md
     python -m backend.scripts.precompute_depth --rig-only --all      # add rig.png to stored depth
+    python -m backend.scripts.precompute_depth --calibrate --all     # fit stored depth to Mapillary's reconstruction
 
 Images come from data/panos/<id>/equirect.jpg when exported, else Mapillary's 2048 px
 thumbnail (needs VITE_MAPILLARY_TOKEN in .env). Results land in data/panos/<id>/depth.png,
@@ -21,6 +22,7 @@ import time
 from pathlib import Path
 
 from backend.api.cache import pano_dir, valid_pano_id
+from backend.api.calibration import SfmCalibrator
 from backend.api.config import REPO_ROOT, load_settings
 from backend.api.depth_service import DepthService
 from backend.api.jobs import JobQueue
@@ -46,6 +48,7 @@ def main() -> int:
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--all", action="store_true", help="every pano in data/panos with depth.png")
     ap.add_argument("--rig-only", action="store_true", help="only add the camera rig mask to stored depth")
+    ap.add_argument("--calibrate", action="store_true", help="only fit stored depth to Mapillary's reconstruction")
     args = ap.parse_args()
 
     ids = list(args.ids)
@@ -68,6 +71,7 @@ def main() -> int:
         _hf_models(settings, device),
         f"{DEPTH_PIPELINE_VERSION}|{settings.depth_model}|{settings.sky_model}",
         TimingSink(settings.data_dir / "eval" / "timings.jsonl", device.type),
+        calibrator=SfmCalibrator(settings.data_dir),
     )
     token = os.getenv("VITE_MAPILLARY_TOKEN", "")
     print(f"{len(ids)} panos on {device.type}")
@@ -75,6 +79,15 @@ def main() -> int:
     for n, pano_id in enumerate(ids, 1):
         t0 = time.perf_counter()
         try:
+            if args.calibrate:
+                info = service.ensure_calibrated(pano_id, force=args.force)
+                cal = (info or {}).get("calibration") or {}
+                status = "no depth (or calibrated without depth_raw.png: use --force on depth)" if info is None else (
+                    f"skipped: {cal['skipped']}" if "skipped" in cal
+                    else f"{cal['points']} points, |log ratio| {cal['residualBefore']} → {cal['residualAfter']}"
+                )
+                print(f"[{n}/{len(ids)}] {pano_id}: {status}")
+                continue
             if args.rig_only:
                 stored = pano_dir(settings.data_dir, pano_id) / "equirect.jpg"
                 img = None if stored.exists() else image_bytes(pano_id) if token else None

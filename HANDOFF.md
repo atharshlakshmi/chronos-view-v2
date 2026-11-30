@@ -15,7 +15,7 @@ Living document; update at the end of every stage (ritual in [CLAUDE.md](CLAUDE.
 | 5b Hosted looks, three presets (Snow, Rainy night, Cyberpunk night) | planned (before 6c Part B), not started | – |
 | 6 Tours and consistency | approved | `stage-6` |
 | 6b Realism pass (walking feel, weather looks, calmer UI) | approved | `stage-6b` |
-| 6c One shared street (shared geometry, looks that see each other) | **in progress** (Part A: shared geometry) | – |
+| 6c One shared street (shared geometry, looks that see each other) | **in progress**: measurement, A1 (Mapillary reconstruction: go) and A2 (calibrated depth: mid-step doubling −70%) done; A4–A5 next | – |
 | 7–9 | not started | – |
 
 Tags are local only (not pushed). City: **Helsinki Market Square**; start location in `.env.example`.
@@ -203,11 +203,17 @@ Setup: `uvicorn backend.api.main:app --port 8000` (the first look downloads ~2.6
 | 11-29 | Stage 5b planned before 6c: looks move to Cloudflare Workers AI (FLUX.2 [klein] image editing, free daily quota, no card), cut to Snow, Rainy night and Cyberpunk night; prompt box, Light and Quality removed; the local SD loop stays only as the offline fallback; 6c's shared looks rewritten to use neighbour reference images instead of cross-frame attention | Owner: local looks take too long; keep three presets and get them right. Rejected: HF ZeroGPU (~3 calls/day), HF Inference credits (tiny), Gemini image (no dependable free API tier); Colab kept as fallback |
 | 11-29 | Stage 6c Part B rebuilt around a shared appearance map: keyframe looks painted in order onto the fused street mesh (one owner keyframe per vertex, no averaging, no UV atlas), shared sky, then baked into a normal look file per stop | Owner's idea: the same building should wear the same look at every pano; it is consistent by construction, needs API calls only for keyframes (the free quota), and baking keeps the viewer and cache unchanged |
 | 11-29 | Stages 5, 6 and 6b approved and tagged; Stage 6c Part A starts before 5b | Owner tried them and is happy with how they look; 6c is the improvement wanted most, and Part A needs no looks pipeline |
+| 11-29 | Depth fitted to Mapillary's own reconstruction (`sfm_cluster` points) in the depth job, raw kept in `depth_raw.png`; walking measured by rendering both panos at the step's midpoint and taking optical-flow shift, not LPIPS or a depth gap | The spike showed our poses are already that reconstruction's poses but our depth was ~1.5× too short in its frame (parallax of the wrong size); flow measures the doubling a viewer sees, while a per-pixel depth gap overstated ground seen at a shallow angle |
 | 11-24 | Dev store sends file contents raw (it JSON-encoded Buffers, which broke `depth.json`/`index.json` reads) | Bug found while testing offline looks |
 
 ## Next steps
 
-1. **Stage 6c (one shared street), in progress:** start with the measurements (midpoint disagreement, pop area, Snow warp error baseline), then the A1 spike on Mapillary's `sfm_cluster` for the demo route, which decides between Mapillary's points and our own LightGlue triangulation. Plan in [PLAN.md](PLAN.md#stage-6c-one-shared-street-xl).
+1. **Stage 6c (one shared street), in progress** (plan and results in [PLAN.md](PLAN.md#stage-6c-one-shared-street-xl)). Done:
+   - `backend/eval/walk_consistency.py`: mid-step doubling, pop area and slide on a route.
+   - A1: Mapillary's `sfm_cluster` reconstruction covers the demo route, and our poses already match it.
+   - A2: depth fitted to its 3D points. The depth job does it automatically (restart the backend to pick it up), and `precompute_depth --calibrate --all` upgrades stored depth.
+
+   Next: A4 (fuse neighbouring panos' calibrated depth into one mesh per segment) and A5 (render walking steps on that mesh).
 2. **Stage 5b (hosted looks, three presets), before 6c Part B:** make a free Cloudflare account and an API token, then run the spike (3 demo stops × 3 presets × 3 models) and write the go/no-go in [PLAN.md](PLAN.md#stage-5b-hosted-looks-three-presets-m) before building. The old all-presets precompute is no longer needed.
 3. Push `main` and the tags (`stage-5`, `stage-6`, `stage-6b`) when wanted.
 4. Stage 7 (change highlighting) can reuse `pipeline/consistency.py`'s warp to compare years.

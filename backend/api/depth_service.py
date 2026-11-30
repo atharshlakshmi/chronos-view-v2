@@ -5,6 +5,10 @@ Result: data/panos/<id>/depth.png (see pipeline/depth.py for the format) plus de
 The same job writes rig.png, the camera rig mask (pipeline/rig.py); `ensure_rig` adds it to
 depth computed before the mask existed.
 The source image is the uploaded one, else data/panos/<id>/equirect.jpg (an Export).
+
+With a calibrator (Stage 6c A2), the model's depth is kept as depth_raw.png and depth.png is
+fitted to Mapillary's reconstruction; depth.json `calibration` holds the fit or why it was
+skipped (then depth.png is the raw depth). `ensure_calibrated` upgrades stored depth.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ import cv2
 import numpy as np
 
 from backend.api.cache import cache_key, pano_dir, sha1_bytes, write_json_atomic
+from backend.api.calibration import Calibrator
 from backend.api.jobs import Job, JobCancelled, JobContext, JobQueue
 from backend.eval.timing import TimingSink, timed
 from backend.pipeline.depth import (
@@ -31,8 +36,10 @@ from backend.pipeline.depth import (
     DepthPredictor,
     SkySegmenter,
     compute_pano_depth,
+    load_depth_png,
     save_depth_png,
 )
+from backend.pipeline.calibrate import CALIBRATION_VERSION
 from backend.pipeline.rig import RIG_VERSION, RigSegmenter, compute_rig_mask, save_rig_png
 
 MAX_INPUT_WIDTH = 2048  # views are 518 px over 100°: more input resolution adds nothing
@@ -64,6 +71,7 @@ class DepthService:
         load_models: Callable[[], Models],
         model_version: str,
         timings: TimingSink | None = None,
+        calibrator: Calibrator | None = None,
     ) -> None:
         self.data_dir = data_dir
         self.jobs = jobs
@@ -72,6 +80,7 @@ class DepthService:
         self._models_lock = threading.Lock()
         self.model_version = model_version
         self.timings = timings
+        self.calibrator = calibrator
 
     @property
     def models_loaded(self) -> bool:
@@ -142,8 +151,15 @@ class DepthService:
             raise JobCancelled() from err
         ctx.raise_if_cancelled()
         png, meta = self.paths(pano_id)
-        save_depth_png(png, result.depth_m)
         rig = self._save_rig(pano_id, rgb, sky)
+        calibration = None
+        if self.calibrator is not None:
+            ctx.progress(0.97, "fitting depth to Mapillary's reconstruction")
+            save_depth_png(self.raw_path(pano_id), result.depth_m)
+            calibrated, calibration = self._calibrate(pano_id, result.depth_m)
+            save_depth_png(png, result.depth_m if calibrated is None else calibrated)
+        else:
+            save_depth_png(png, result.depth_m)
         info = {
             "panoId": pano_id,
             "url": f"/panos/{pano_id}/depth.png",
@@ -161,6 +177,39 @@ class DepthService:
         }
         if rig:
             info["rig"] = rig
+        if calibration is not None:
+            info["calibration"] = calibration
+        write_json_atomic(meta, info)
+        return info
+
+    def raw_path(self, pano_id: str) -> Path:
+        return pano_dir(self.data_dir, pano_id) / "depth_raw.png"
+
+    def _calibrate(self, pano_id: str, depth_m: np.ndarray) -> tuple[np.ndarray | None, dict[str, Any]]:
+        assert self.calibrator is not None
+        rig_png = self.rig_path(pano_id)
+        rig = cv2.imread(str(rig_png), cv2.IMREAD_GRAYSCALE) if rig_png.exists() else None
+        with timed("depth.calibrate", self.timings, panoId=pano_id):
+            return self.calibrator(pano_id, depth_m, None if rig is None else rig > 127)
+
+    def ensure_calibrated(self, pano_id: str, force: bool = False) -> dict[str, Any] | None:
+        """Fit stored depth to the reconstruction (synchronous; scripts). Keeps the model's
+        depth in depth_raw.png. None if there is no depth or no calibrator."""
+        info = self.info(pano_id)
+        if info is None or self.calibrator is None:
+            return None
+        done = info.get("calibration") or {}
+        if not force and done.get("version") == CALIBRATION_VERSION and "skipped" not in done:
+            return info
+        png, meta = self.paths(pano_id)
+        raw = self.raw_path(pano_id)
+        if not raw.exists():
+            if done and "skipped" not in done:
+                return None  # calibrated depth without its raw source: recompute instead
+            raw.write_bytes(png.read_bytes())
+        calibrated, calibration = self._calibrate(pano_id, load_depth_png(raw))
+        save_depth_png(png, load_depth_png(raw) if calibrated is None else calibrated)
+        info["calibration"] = calibration
         write_json_atomic(meta, info)
         return info
 
