@@ -181,6 +181,9 @@ class CloudflareEditor:
                 break
             text = res.text[:400]
             if res.status_code == 429 and ("daily" in text.lower() or "neuron" in text.lower()):
+                if self.ledger is not None:
+                    # Our estimate undercounts (11-30); Cloudflare's word is final for today.
+                    self.ledger.add(max(0.0, self.ledger.daily - self.ledger.spent()))
                 raise QuotaExceeded("Today's free looks are used up (more after 00:00 UTC); stored looks still show")
             if res.status_code in (401, 403):
                 raise MissingCredentials(f"Cloudflare refused the token ({res.status_code})")

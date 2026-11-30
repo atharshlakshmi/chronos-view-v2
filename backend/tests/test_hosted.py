@@ -79,9 +79,12 @@ def test_quota_from_ledger_and_from_api(tmp_path) -> None:  # noqa: ANN001
     ed = CloudflareEditor("a", "t", ledger=ledger, client=client(lambda r: httpx.Response(500)))
     with pytest.raises(QuotaExceeded):
         ed.edit("x", [], 1024, 512, seed=1)
-    ed = CloudflareEditor("a", "t", client=client(lambda r: httpx.Response(429, text="daily free allocation of neurons exceeded")))
+    ledger = QuotaLedger(tmp_path / "q2.json")
+    ed = CloudflareEditor("a", "t", ledger=ledger, client=client(lambda r: httpx.Response(429, text="daily free allocation of neurons exceeded")))
     with pytest.raises(QuotaExceeded):
         ed.edit("x", [], 512, 256, seed=1)
+    # Cloudflare says the day is used up: the ledger agrees from now on.
+    assert ledger.spent() == ledger.daily
 
 
 class FakeEditor:
