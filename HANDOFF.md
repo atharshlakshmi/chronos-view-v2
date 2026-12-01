@@ -1,17 +1,17 @@
 # HANDOFF: current status
 
-Living document, updated at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-11-30 (owner feedback: walking good, Snow not).
+Living document, updated at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-12-01 (Snow fix built in the viewer; Cloudflare quota refused all day).
 
 ## Status
 
 | Stage | Status |
 |---|---|
 | 0–4, 5, 6, 6b | approved (local tags `stage-0` … `stage-6b`, not pushed) |
-| **5b** Hosted looks, three presets | built; owner (11-30): **Snow doesn't look like snow and is low quality**: first task next session ([PLAN.md](PLAN.md#stage-5b-hosted-looks-three-presets), Open) |
+| **5b** Hosted looks, three presets | built; Snow fix built in the viewer (12-01): photo facades + settled snow from depth; **needs a real Snow look and the owner's review** ([PLAN.md](PLAN.md#stage-5b-hosted-looks-three-presets), Open) |
 | **6c** One shared street | built; walking accepted by the owner ("good for now"); shared Snow tours judged again after the Snow fix |
 | 7–9 | not started |
 
-City: **Helsinki Market Square**; demo route `data/routes/demo.json` (20 stops). **Cached data was cleared on 11-30** (depth, looks, eval outputs, downloaded models): rebuild with `python -m backend.scripts.precompute_depth --demo-route` (calibrates too; models re-download), and remake demo looks as tours. The numbers in these docs were measured before the clear. 5b and 6c were built by two Claude sessions working on `main` in the same folder (see CLAUDE.md hard rules).
+City: **Helsinki Market Square**; demo route `data/routes/demo.json` (20 stops). **Cached data was cleared on 11-30**; demo depth was rebuilt on 12-01 (`precompute_depth --demo-route`), but looks still have to be remade as tours. The numbers in these docs were measured before the clear. 5b and 6c were built by two Claude sessions working on `main` in the same folder (see CLAUDE.md hard rules).
 
 ## What exists
 
@@ -39,9 +39,10 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 6. A new route (**Follow street**, 6–8 stops): pick Look **Snow** and Consistency **Shared street**; the card says it isn't made yet → **Make Snow for all stops**: keyframes first, then every stop; finished stops turn amber, and the card then says "20/20 stops" (or N/N) with the warp error. Switching Consistency or Look shows that combination at once if it exists, else offers to make it.
 
 **5b: looks**
-7. `L` → **Snow**, **Rainy night**, **Cyberpunk night** on demo stops 3, 8 and 14: each in ~10–20 s, no seam behind you, buildings and signs kept; Cyberpunk shows neon signs (not a tint) and starts at Photo detail 0%.
-8. Without the Cloudflare keys the card explains that new looks need them; with the quota used up it says so (and when it resets); otherwise it shows how many looks are left today. Stored looks still show.
-9. Start a tour (or depth for a new spot), then pick a look: the look still arrives in ~10 s.
+7. **Snow (12-01 fix):** demo stop 8, `L` → **Snow** (makes one look, ~115 Neurons). At normal zoom, the facades, windows and signs are as sharp as the photo, under a grey sky. The street and pavements are covered in white snow with soft relief, a faint trace of cobbles and a few glints up close. Zoom in on the ground (scroll): it stays sharp, not a blurred upscale. Cars stay cars, sitting in a little snow at the wheels. Untick **Weather effects** to compare with the model's look alone. Hold ↑: the snow stays put on the street while walking, at 60 fps.
+8. `L` → **Snow**, **Rainy night**, **Cyberpunk night** on demo stops 3, 8 and 14: each in ~10–20 s, no seam behind you, buildings and signs kept; Cyberpunk shows neon signs (not a tint) and starts at Photo detail 0%.
+9. Without the Cloudflare keys the card explains that new looks need them; with the quota used up it says so (and when it resets); otherwise it shows how many looks are left today. Stored looks still show.
+10. Start a tour (or depth for a new spot), then pick a look: the look still arrives in ~10 s.
 
 **Checks:** `pytest`; `cd frontend && npm test && npm run lint && npm run typecheck && npm run build`.
 
@@ -73,9 +74,10 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 - Objects present in only one year ghost in Compare; yaw nudges last only for the session.
 
 **Looks and tours**
+- **Cloudflare's daily allocation does not reliably reset at 00:00 UTC:** on 12-01 at 04:00 UTC, with nothing spent that day, it answered "you have used up your daily free allocation of 10,000 neurons" (a later reset, or another user on the account). The ledger then records the day as used up.
 - Free quota ≈ 85 looks a day (≈ 115 Neurons each). A shared-street tour still needs one call per stop (keyframes plus each stop's own look for its near ground). Our Neuron ledger undercounts: on 11-30 Cloudflare reported its daily limit reached while the ledger showed 6,296 / 10,000, so the "looks left" count is optimistic late in the day.
 - Shared street: some mid-distance things seen at a slant stretch (a red streak from a car, a teal patch on a roof), and a lamp post right beside the camera can look semi-transparent.
-- Looks are low quality up close: the model sees the whole pano at 496×240 and the result is upscaled ~14× on screen. Snow is the worst: flat white, facades repainted soft, no settled-snow detail (next session's first fix). Small things (signs, people) can change between stops; the rider is restyled too (hidden while walking).
+- Looks are low quality up close: the model sees the whole pano at 496×240 and the result is upscaled ~14× on screen. For Snow, the viewer now keeps the photo's facades and draws the ground snow itself (12-01). Snow on cars, awnings and ledges is still the model's, soft up close, and depth is too coarse to draw it there. Ground snow needs depth; without it the model's look shows as before. The ground band assumes the fitted 2.2 m camera height. Small things (signs, people) can change between stops; the rider is restyled too (hidden while walking).
 - Shared street: the ground right under each stop is that stop's own look, so it can differ slightly between neighbours; a keyframe's errors are copied to every stop that uses it. Single looks from the Looks card are not shared.
 - Tour stops not exported locally are fetched from Mapillary by the backend (token in `.env`). A tour's "sun at capture time" is the first stop's.
 
@@ -106,12 +108,13 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 | 11-29 | 6c A: depth fitted to Mapillary's `sfm_cluster` points in the depth job (raw kept); walking measured by tracked corners at the step midpoint | Our poses are the reconstruction's; our depth was ~1.5× too short in its frame. Dense flow and depth gaps overstated the ground |
 | 11-29 | 6c A: no fused mesh, geometry warp mode or pose refinement | Fusing halved depth disagreement but not the doubling; exact positions gave the same numbers |
 | 11-30 | 6c B: shared street = keyframes (each shown the street so far) + every stop baked from them, closest keyframe per surface, own look (with the shared view as reference) where keyframes saw the surface poorly | Owner's "one appearance map" idea. Baking only from keyframes smeared the near ground and copied riders, so each stop keeps one call for what only it sees well |
+| 12-01 | Snow fix in the viewer, not the model: Photo detail 90%, the look's own pixels only where it added something bright, settled snow drawn from depth on the ground and wall feet only; tiled views (PLAN item 1) deferred | Owner: flat white, soft, no settled snow. Costs no quota and fixes stored looks and tours too. Snow by normals on raised surfaces stepped with the depth texels |
 | 11-30 | Docs reorganised: PLAN summarises approved stages, HANDOFF tests only open stages plus one regression checklist, README is setup only | Owner: simpler, shorter, no repetition |
 | 11-30 | 5b: hosted looks get their own job lane; viewer defaults stay in the frontend (offline); no procedural snow on top of hosted Snow; CLIP review check per preset (Snow judged on realism) | A 10 s look waited minutes behind GPU jobs; the hosted Snow already covers up-facing surfaces; Snow's complaint was realism, and "white paint" vs snow was not separable for CLIP |
 
 ## Next steps
 
-1. **Snow quality** (owner, 11-30): flat white, no snow on the ground or buildings, poor quality. Cause and fix plan in PLAN 5b Open: more pixels per degree (tiled views), the photo kept on facades, real snow texture and shading. Then remake the demo Snow tour and re-review.
+1. **Snow review:** make one real Snow look at stop 8 (step 7) once Cloudflare accepts calls again, then the owner reviews it. If it's still not enough: PLAN 5b item 1 (tiled views, ~4× quota). If approved: remake the demo Snow tour.
 2. Owner reviews Rainy night and Cyberpunk (step 7); tag `stage-5b` / `stage-6c` on approval.
 3. The demo route still lists the Snow tours cleared on 11-30: the Tour card says they're made, but the stops show the photo. Remove those entries from `demo.json` (or remake the tours) before testing tours.
 4. 5b open items: demo-route Rainy night and Cyberpunk in shared-street mode, one per day after 00:00 UTC (≈ 2,500 Neurons each; POST /tours with the demo route, `consistency: "shared"`); then `python -m backend.eval.looks_sheet --make` for the owner's review sheet (stops 3, 8, 14).
