@@ -43,6 +43,8 @@ python -m backend.scripts.spike_hosted_looks             # needs CLOUDFLARE_* in
 cd frontend && npm install && npm run dev                # http://localhost:5173
 npm test && npm run lint && npm run typecheck && npm run build
 VITE_MAPILLARY_TOKEN= npm run dev                        # no-token state
+# http://localhost:5173/?debug: frame time + pixel ratio overlay (dynamic resolution)
+.venv/bin/python scripts/visual_check.py <pano> --preset snow --out /tmp/check  # headless screenshots (never clicks Make)
 ```
 
 ## Conventions
@@ -74,7 +76,7 @@ VITE_MAPILLARY_TOKEN= npm run dev                        # no-token state
 - The app asks for `LookParams.engine = "hosted"`: `pipeline/hosted.py` (FLUX.2 [klein] on Workers AI; input under 512 px; a second call rolled by half fixes the seam). Three presets (snow, rainy-night, cyberpunk); change a prompt in `hosted.PROMPTS` → bump `HOSTED_VERSION`. Stay inside the quota (`QuotaLedger`, `data/eval/quota.json`).
 - `pipeline/stylize.py` is the local fallback (params without `engine`): SD 1.5 + ControlNet, own loop; keep `wrap_horizontally` on any model. Prompt/preset text change → bump `STYLIZE_VERSION`.
 - `LookParams` is the cache and lookup key; the sun is in the pano's image frame (`looks/params.ts` `sunInImage` ↔ `consistency.sun_in_image`), whole degrees. Fields left unset stay out of `to_dict` so older keys hold.
-- Looks live in `data/panos/<id>/looks/` with `index.json` (dev store first, then backend). A look is a **finished picture**, shown whole by the viewer (`viewer.setLook`, `lookShader.ts`; no Strength or Photo detail controls since 12-01). **Hosted Snow is put on the photo itself** in the backend (`pipeline/snow.py` via `LooksService.finish_on_photo`, at the photo's resolution up to 4096 px): the photo's own pixels toned to the look's overcast light, the model's snow only where it painted snow, the sky from the look. Shared tours finish the baked stop, not their keyframes (`finish=False`). Change the composite → bump `SNOW_VERSION` and `HOSTED_VERSION`/`APPEARANCE_VERSION`. Weather effects (fog, falling snow or rain, glow) are viewer state and exist only with a look (`looks/effects.ts` → `lookShader.ts`, `particles.ts`).
+- Looks live in `data/panos/<id>/looks/` with `index.json` (dev store first, then backend). A look is a **finished picture**, shown whole by the viewer (`viewer.setLook`, `lookShader.ts`; no Strength or Photo detail controls since 12-01). **Hosted Snow is put on the photo itself** in the backend (`pipeline/snow.py` via `LooksService.finish_on_photo`, at the photo's resolution up to 4096 px): the photo's own pixels toned to the look's overcast light, the model's snow only where it painted snow, the sky from the look. Shared tours finish the baked stop, not their keyframes (`finish=False`). Change the composite → bump `SNOW_VERSION` and `HOSTED_VERSION`/`APPEARANCE_VERSION`. Weather effects (fog, falling snow or rain, glow) and the instant grade (Stage 5c: `uAtmo*`, the preset's colour, brightness and sky on the plain photo while a look is made or when none can be) are viewer state, on only while a preset is picked and shown (not with Photo/`B`) (`looks/effects.ts` → `lookShader.ts`, `particles.ts`). Redo Snow finishes without the model: `python -m backend.scripts.refinish_snow`.
 - Shader samplers use derivatives: branch only on uniforms; per-pixel values go in as weights.
 
 **Tours**

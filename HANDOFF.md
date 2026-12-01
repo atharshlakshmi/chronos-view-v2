@@ -1,13 +1,14 @@
 # HANDOFF: current status
 
-Living document, updated at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-12-01 (viewer snow layer tried and reverted; Snow prompts v3; Cloudflare refused calls all day).
+Living document, updated at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-12-01 (Snow on the actual photo; Stage 5c built).
 
 ## Status
 
 | Stage | Status |
 |---|---|
 | 0–4, 5, 6, 6b | approved (local tags `stage-0` … `stage-6b`, not pushed) |
-| **5b** Hosted looks, three presets | built; Snow prompts v3 (12-01, model only); **needs a real Snow look and the owner's review** ([PLAN.md](PLAN.md#stage-5b-hosted-looks-three-presets), Open) |
+| **5b** Hosted looks, three presets | built; **Snow is put on the actual photo** (12-01): buildings stay the photo, the model gives the snow and sky; **owner review pending** |
+| **5c** Viewer effects (`test` branch ideas) | built 12-01: instant grade, fog without depth, rain ≥ 1.5 px, dynamic resolution, `?debug` overlay, headless checks; **owner review pending** |
 | **6c** One shared street | built; walking accepted by the owner ("good for now"); shared Snow tours judged again after the Snow fix |
 | 7–9 | not started |
 
@@ -39,10 +40,18 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 6. A new route (**Follow street**, 6–8 stops): pick Look **Snow** and Consistency **Shared street**; the card says it isn't made yet → **Make Snow for all stops**: keyframes first, then every stop; finished stops turn amber, and the card then says "20/20 stops" (or N/N) with the warp error. Switching Consistency or Look shows that combination at once if it exists, else offers to make it.
 
 **5b: looks**
-7. **Snow on the photo (12-01):** demo stop 8, `L` → **Snow** (one look, ~115 Neurons; the card sends the full-resolution photo). The buildings, windows, signs and cars are the original photo, as sharp as without the look, in grey winter light; the street, pavements, roofs, ledges and car tops carry the model's snow (trampled, with ruts and banks); the sky is flat grey. Nothing from the photo shows through the snow. `B` switches to the original: the city is the same. The card has no Strength or Photo detail sliders; Weather effects adds fog and falling snow.
+7. **Snow on the photo (12-01):** demo stop 8, `L` → **Snow** (already made, no quota). Every building, window, awning, sign and car is the original photo, as sharp as with the look off. The street and pavements carry the model's snow with tyre tracks and line up with the real kerbs and crossings (no doubled stripes). The sky is a smooth grey with nothing floating above the roofs. Posts and bollards are intact. `B` switches to the original and the city is the same. Known weak spot: a car right beside the camera can get a smeared snow patch.
 8. `L` → **Snow**, **Rainy night**, **Cyberpunk night** on demo stops 3, 8 and 14: each in ~10–20 s, no seam behind you, buildings and signs kept; Cyberpunk shows neon signs (not a tint) and starts at Photo detail 0%.
 9. Without the Cloudflare keys the card explains that new looks need them; with the quota used up it says so (and when it resets); otherwise it shows how many looks are left today. Stored looks still show.
 10. Start a tour (or depth for a new spot), then pick a look: the look still arrives in ~10 s.
+
+**5c: instant grade and viewer effects**
+11. Stop the backend, open demo stop 3, `L` → **Rainy night**: within a second the street turns to dusk-dark with a night sky, rain and fog, and the card says "showing a light version". `B` shows the original with no grade. Weather effects off removes it.
+12. Backend on, a stop with no look yet, pick **Snow** (one look, ~115 Neurons): the grey grade shows at once, then the finished look fades in over it with no jump in brightness.
+13. A pano with no depth yet (a new street, at once): Snow or Rainy night shows haze thickening towards the horizon instead of no fog.
+14. Rainy night at 1440×860: far rain streaks fade out rather than flicker.
+15. Open `http://localhost:5173/?debug`: a small overlay shows the frame time and pixel ratio. Hold ↑ to walk with Rainy night: about 16.7 ms. With DevTools → Performance → CPU 4× slowdown the ratio drops in 0.25 steps (floor 0.75) and recovers afterwards.
+16. `.venv/bin/python scripts/visual_check.py 1657815338866363 --preset snow --views 0:-10:90 --out /tmp/check` saves screenshots (stop the backend first so a missing look is not made).
 
 **Checks:** `pytest`; `cd frontend && npm test && npm run lint && npm run typecheck && npm run build`.
 
@@ -108,6 +117,8 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 | 11-29 | 6c A: depth fitted to Mapillary's `sfm_cluster` points in the depth job (raw kept); walking measured by tracked corners at the step midpoint | Our poses are the reconstruction's; our depth was ~1.5× too short in its frame. Dense flow and depth gaps overstated the ground |
 | 11-29 | 6c A: no fused mesh, geometry warp mode or pose refinement | Fusing halved depth disagreement but not the doubling; exact positions gave the same numbers |
 | 11-30 | 6c B: shared street = keyframes (each shown the street so far) + every stop baked from them, closest keyframe per surface, own look (with the shared view as reference) where keyframes saw the surface poorly | Owner's "one appearance map" idea. Baking only from keyframes smeared the near ground and copied riders, so each stop keeps one call for what only it sees well |
+| 12-01 | Snow composite v4: the model's picture registered to the photo (affine ECC), snow only on up-facing surfaces or at ground height (from depth), the sky as the look's colour only, input exactly 2:1, no footprints in the prompt; model pictures kept (`<key>.model.jpg`, `refinish_snow`) | Real looks came back squashed ~4% and shifted ~5% (doubled crossings, a ragged horizon), posts were eaten, the model's roofs floated in the sky, footprints were giant |
+| 12-01 | Stage 5c built from the `test` branch: instant grade on the plain photo (fades out under the look, stays as a light version when none can be made), fog without depth, rain ≥ 1.5 px, dynamic resolution, `?debug`, `scripts/visual_check.py` | Owner asked for the new PLAN ideas; no snow cover or wet ground (rejected 12-01) |
 | 12-01 | No overlay: a look is a finished picture (Strength and Photo detail removed). Snow is put on the actual photo in the backend (`pipeline/snow.py`): photo pixels toned to the look's light, the model's snow where it painted snow (mask snapped to photo edges), its sky; full-resolution upload, capped at 4096 px | Owner: an overlay makes no sense; the snow has to be on the actual photo and the city must look the same as the original |
 | 12-01 | Viewer snow layer (photo facades at Photo detail 90%, settled snow from depth) tried and reverted | Owner: the viewer's snow looks bad; keep the falling snow, take the snow from the model |
 | 12-01 | Hosted prompts v3: no baked falling snow, rain streaks, haze or steam; Snow asks for trampled, uneven snow with ruts, slush, footprints and banks; crisp, saturated lights at night | The viewer draws falling snow, rain, fog and glow (baked in at 496 px they smear and double up); the owner's complaint was flat white snow |

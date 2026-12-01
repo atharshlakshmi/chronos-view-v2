@@ -67,7 +67,7 @@ Open with the wand or `L`. A look takes about **10 seconds**; it grows in over t
 | **Rainy night** | Street lamps and lit windows, wet cobbles reflecting the lights, umbrellas. |
 | **Cyberpunk night** | Neon signs and shop boards on the buildings, billboards, cables overhead, steam and a smoggy sky. |
 
-**Weather effects** adds fog by real distance and 3D falling snow or rain, hidden behind buildings. **Photo / Look** (`B`) switches between the original and the look. Looks are saved, so a spot shows its look at once next time, even offline.
+The moment you pick a look, the street takes on its mood (grey winter light, or a night sky) while the real look is made; the look then fades in over it. If no look can be made (no key, the day's quota used, offline), this lighter version stays and the card says so. **Weather effects** adds fog by real distance (a haze towards the horizon where depth isn't ready yet) and 3D falling snow or rain, hidden behind buildings. **Photo / Look** (`B`) switches between the original and the look. Looks are saved, so a spot shows its look at once next time, even offline.
 
 ### Tours
 
@@ -128,7 +128,7 @@ Each panorama is drawn as a 3D shell pushed out by its depth map and placed wher
 
 ### Looks
 
-The backend sends the panorama with a written instruction ("turn this into an overcast winter day… keep every building and sign") to **FLUX.2 [klein]** on Cloudflare (free: about 85 looks a day), and asks twice (once turned halfway round) so there is no seam behind you. For **Snow**, the backend then puts the snow onto the real photo at full resolution: every building, window and sign stays the photo's own, toned to grey winter light, and only the snow the model painted (on the street, roofs, ledges and cars) and its grey sky come from the model. The viewer shows that picture as it is and adds fog and falling snow or rain live in 3D. Each look is saved with what made it, so the same request is never made twice.
+The backend sends the panorama with a written instruction ("turn this into an overcast winter day… keep every building and sign") to **FLUX.2 [klein]** on Cloudflare (free: about 85 looks a day), and asks twice (once turned halfway round) so there is no seam behind you. For **Snow**, the backend then puts the snow onto the real photo at full resolution: every building, window and sign stays the photo's own, toned to grey winter light, and only the snow the model painted on surfaces that face up (the street, roofs, ledges) and its grey sky come from the model. The model's picture is first lined up with the photo, because it comes back slightly squashed. The viewer shows that picture as it is and adds fog and falling snow or rain live in 3D. Each look is saved with what made it, so the same request is never made twice.
 
 ### Tours: one look for the whole street
 
