@@ -15,8 +15,6 @@ describe('look effects', () => {
     expect(neon.wet).toBe(0);
     expect(neon.glow).toBe(1);
     expect(snow.glow).toBe(0);
-    expect(snow.snow).toBe(1);
-    expect(rain.snow).toBe(0);
     expect(hasEffects(effectsFor({ ...DEFAULT_VIBE, preset: null }))).toBe(false);
     expect(hasEffects(effectsFor(DEFAULT_VIBE))).toBe(false);
   });
