@@ -67,7 +67,7 @@ Open with the wand or `L`. A look takes about **10 seconds**; it grows in over t
 | **Rainy night** | Street lamps and lit windows, wet cobbles reflecting the lights, umbrellas. |
 | **Cyberpunk night** | Neon signs and shop boards on the buildings, billboards, cables overhead, steam and a smoggy sky. |
 
-Under **Options**: **Strength** (photo 0% → look 100%), **Photo detail** (lays the photo's fine detail over the look; Cyberpunk starts at 0% because its signs exist only in the look) and **Weather effects** (fog by real distance, 3D snow or rain hidden behind buildings, wet ground with reflections). **Photo / Look** (`B`) fades between the two. Looks are saved, so a spot shows its look at once next time, even offline.
+Under **Options**: **Strength** (photo 0% → look 100%), **Photo detail** (lays the photo's fine detail over the look; every look starts at 0%, the model's picture as made) and **Weather effects** (fog by real distance, 3D snow or rain hidden behind buildings, wet ground with reflections). **Photo / Look** (`B`) fades between the two. Looks are saved, so a spot shows its look at once next time, even offline.
 
 ### Tours
 

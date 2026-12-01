@@ -22,7 +22,8 @@ const LOCAL_ROUTE = '/__chronos/panos';
 /** A pano's list of looks is re-read after this long (a tour may be adding to it). */
 const LIST_TTL_MS = 4000;
 const PREF_KEY = 'chronos.vibe';
-const BLEND_KEY = 'chronos.lookBlend';
+// v2 (12-01): looks start at Photo detail 0; older saved blends (30-90%) are dropped once.
+const BLEND_KEY = 'chronos.lookBlend.v2';
 
 /** How a look is shown over the photo (viewer only; not part of the look's params). */
 export interface LookBlend {
@@ -34,7 +35,7 @@ export interface LookBlend {
   effects: boolean;
 }
 
-export const DEFAULT_BLEND: LookBlend = { amount: 1, detail: 0.55, effects: true };
+export const DEFAULT_BLEND: LookBlend = { amount: 1, detail: 0, effects: true };
 
 export type LookStatus =
   | { kind: 'none' }
