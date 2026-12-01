@@ -21,6 +21,10 @@ uniform float uNadir;    // 1 = blur the camera rig below the pano
 uniform vec3 uOrigin;    // world position of the current pano (keeps puddles in place)
 uniform float uGlow;     // glow around the look's bright lights, 0..1
 
+uniform float uSnow;     // settled snow on the ground (Snow look), 0..1
+
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
 float lodFor(sampler2D t, float targetWidth) {
   return max(0.0, log2(float(textureSize(t, 0).x) / targetWidth));
 }
@@ -71,11 +75,18 @@ vec3 panoColour(sampler2D photo, sampler2D look, float hasLook, float k, vec2 uv
     vec3 lowL = textureLod(look, uv, lodFor(look, 128.0)).rgb;
     // Multiplicative detail (additive in log light): texture survives a change of brightness.
     vec3 ratio = clamp((p + 0.01) / (lowP + 0.01), 0.0, 4.0);
-    float lumP = dot(p, vec3(0.2126, 0.7152, 0.0722));
-    float lumLowP = dot(lowP, vec3(0.2126, 0.7152, 0.0722));
+    float lumP = luma(p);
+    float lumLowP = luma(lowP);
     float lumRatio = clamp((lumP + 0.01) / (lumLowP + 0.01), 0.0, 4.0);
     vec3 detailed = lowL * mix(vec3(lumRatio), ratio, 0.4);
-    l = mix(l, detailed, uDetail);
+    // Where the look is clearly brighter (~0.7° scale) than the photo's detail on the look's
+    // tones predicts, the model added something (snow on a ledge, a lit window, an overcast
+    // sky): keep the look's own pixels there.
+    float midL = luma(textureLod(look, uv, lodFor(look, 512.0)).rgb);
+    float midP = luma(textureLod(photo, uv, lodFor(photo, 512.0)).rgb);
+    float predicted = midP * (luma(lowL) + 0.01) / (lumLowP + 0.01);
+    float added = smoothstep(0.06, 0.2, midL - predicted);
+    l = mix(l, detailed, uDetail * (1.0 - added));
   }
   if (uGlow > 0.0) {
     vec3 near = textureLod(look, uv, lodFor(look, 384.0)).rgb;
@@ -83,6 +94,62 @@ vec3 panoColour(sampler2D photo, sampler2D look, float hasLook, float k, vec2 uv
     l += (lightPart(near) * 0.5 + lightPart(wide) * 0.35) * uGlow;
   }
   return mix(p, l, k);
+}
+
+/** Relief of settled snow (0..1) at ground point w (metres). */
+float snowHeight(vec2 w) {
+  return noise2(w * 0.7) * 0.6 + noise2(w * 2.3 + 17.0) * 0.3 + noise2(w * 7.1 - 5.0) * 0.1;
+}
+
+/**
+ * Settled snow (Snow look, 12-01). The hosted look is made at ~1.4 px per degree, so its
+ * ground comes back flat white once upscaled. The ground and the foot of walls get a
+ * snow surface made here, sharp at any zoom: brightness and tracks from the look, relief and
+ * shading in world space (stays put while walking), a faint trace of the paving underneath,
+ * and sparkle near the camera. Called only in uniform control flow (uSnow, hasGeo).
+ */
+vec3 settledSnow(vec3 col, sampler2D photo, sampler2D look, float k, vec2 uv, vec3 pos,
+                 vec3 centre, float dist, vec3 view, vec3 n) {
+  vec2 w = (pos + centre + uOrigin).xz;
+  // Only the ground, and a thin drift at the foot of walls, by height above the ground (depth
+  // is fitted with the ground 2.2 m below the camera). Depth (1024 px) is too coarse for cars,
+  // awnings and ledges: snow drawn on them here steps with every depth texel, so their snow
+  // stays the model's own (kept by the "added" rule in panoColour).
+  float h = pos.y + 2.2;
+  float onGround = 1.0 - smoothstep(0.35, 0.7, abs(h));
+  float level = smoothstep(0.45, 0.75, n.y + (noise2(w * 1.7) - 0.5) * 0.3);
+  float drift = (1.0 - smoothstep(0.08 + 0.2 * noise2(w * 0.9), 0.3, h)) * step(-0.3, h);
+  // Not across depth jumps (a car's edge against the street behind it).
+  float jump = smoothstep(0.02, 0.06, fwidth(log(max(dist, 0.1))));
+  float cover = max(onGround * level, drift) * (1.0 - jump) * (1.0 - step(400.0, dist));
+
+  vec3 lookMid = textureLod(look, uv, lodFor(look, 256.0)).rgb;
+  vec3 lookHere = nadirBlur(look, uv, sampleEquirect(look, uv).rgb);
+  float base = clamp(mix(0.82, luma(lookMid), 0.35), 0.6, 0.92);
+  // Tracks and slush the model painted: darker than their surroundings at its resolution.
+  float track = clamp((luma(lookHere) + 0.02) / (luma(lookMid) + 0.02), 0.55, 1.1);
+  // Relief from world-space noise, faded out where one pixel covers more than its features.
+  vec2 fw = fwidth(w);
+  float foot = max(fw.x, fw.y);
+  float fine = 1.0 - smoothstep(0.015, 0.06, foot);
+  float mid = 1.0 - smoothstep(0.08, 0.3, foot);
+  const float e = 0.03;
+  float h0 = snowHeight(w);
+  vec2 grad = vec2(snowHeight(w + vec2(e, 0.0)) - h0, snowHeight(w + vec2(0.0, e)) - h0) / e;
+  vec3 sn = normalize(vec3(-grad.x * 0.3 * mid, 1.0, -grad.y * 0.3 * mid));
+  float shade = 0.78 + 0.22 * dot(sn, normalize(vec3(0.45, 1.0, 0.3)));
+  float grain = 1.0 + (noise2(w * 38.0) - 0.5) * 0.07 * fine;
+  // The paving under the snow: only a trace of the photo's fine relief.
+  vec3 p = sampleEquirect(photo, uv).rgb;
+  vec3 lowP = textureLod(photo, uv, lodFor(photo, 256.0)).rgb;
+  float paving = pow(clamp((luma(p) + 0.02) / (luma(lowP) + 0.02), 0.3, 3.0), 0.05);
+  paving = mix(paving, 1.0, nadirWeight(uv));
+  // Sparkle: rare ~1 cm crystals that catch the light from some directions only.
+  float glint = step(0.9985, hash12(floor(w * 96.0) + floor(view.xz * 24.0) * 7.0)) * fine;
+  vec3 snow = vec3(0.93, 0.96, 1.0) * base * shade * grain * paving * mix(1.0, track, 0.85);
+  snow = mix(snow, vec3(0.42, 0.40, 0.38) * base, smoothstep(0.9, 0.65, track) * 0.5);
+  snow += glint * 0.3;
+  return mix(col, snow, cover * k * uSnow);
 }
 
 /**
@@ -94,6 +161,9 @@ vec3 panoColour(sampler2D photo, sampler2D look, float hasLook, float k, vec2 uv
 vec3 weatherFx(vec3 col, sampler2D photo, sampler2D look, float hasLook, float k, mat3 rot,
                vec3 dir, vec3 pos, vec3 centre, float dist, vec3 view, vec3 n, float hasGeo) {
   if (hasLook < 0.5 || hasGeo < 0.5) return col;
+  if (uSnow > 0.0) {
+    col = settledSnow(col, photo, look, k, equirectUv(rot, dir), pos, centre, dist, view, n);
+  }
   if (uFx.y > 0.0) {
     vec2 w = (pos + centre + uOrigin).xz;
     float ground = smoothstep(0.72, 0.9, n.y) * step(dir.y, -0.02) * uFx.y;

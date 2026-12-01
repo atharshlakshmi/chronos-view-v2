@@ -7,10 +7,12 @@ import type { Mat3 } from '../viewer/viewMath';
  * Same ids as PRESETS in backend/pipeline/stylize.py (labels shown offline too). Stage 5b
  * (11-29): three presets, made by the hosted model; `detail` is the Photo detail they start
  * with (the hosted look adds snow texture, reflections and neon signs that only exist in the
- * look, so it keeps more of its own detail; Cyberpunk keeps all of it).
+ * look, so it keeps more of its own detail; Cyberpunk keeps all of it). Snow (12-01) keeps
+ * the photo's facades: the viewer keeps the look's own pixels where it added something bright
+ * and draws the settled snow itself (effects.ts `snow`).
  */
 export const LOOK_PRESETS: readonly { id: string; label: string; detail: number }[] = [
-  { id: 'snow', label: 'Snow', detail: 0.3 },
+  { id: 'snow', label: 'Snow', detail: 0.9 },
   { id: 'rainy-night', label: 'Rainy night', detail: 0.25 },
   { id: 'cyberpunk', label: 'Cyberpunk night', detail: 0 },
 ];

@@ -247,6 +247,7 @@ export class PanoViewer {
     uNadir: { value: 1 },
     uOrigin: { value: new Vector3() },
     uGlow: { value: 0 },
+    uSnow: { value: 0 },
   };
 
   constructor(private readonly container: HTMLElement) {
@@ -614,6 +615,7 @@ export class PanoViewer {
     v.w = fx.particles === 'rain' ? 1 : 0;
     this.shared.uFogTint.value.set(...fx.fogTint);
     this.shared.uGlow.value = fx.glow;
+    this.shared.uSnow.value = fx.snow;
     this.particles.set(fx.particles);
     this.requestRender();
   }

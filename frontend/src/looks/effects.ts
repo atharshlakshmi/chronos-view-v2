@@ -18,6 +18,8 @@ export interface LookEffects {
   particles: ParticleKind | null;
   /** Glow around the look's bright lights (neon, lamps, lit windows), 0..1. */
   glow: number;
+  /** Settled snow drawn on the ground from depth (sharp at any zoom), 0..1. */
+  snow: number;
 }
 
 export const NO_EFFECTS: LookEffects = {
@@ -26,12 +28,13 @@ export const NO_EFFECTS: LookEffects = {
   wet: 0,
   particles: null,
   glow: 0,
+  snow: 0,
 };
 
 // Stage 5b: the hosted looks paint their own wet, reflecting streets, so the viewer's wet
 // ground is off for them (added on top it speckled the ground).
 const PRESET_EFFECTS: Record<string, Partial<LookEffects>> = {
-  snow: { fog: 0.009, fogTint: [1.02, 1.03, 1.06], particles: 'snow' },
+  snow: { fog: 0.009, fogTint: [1.02, 1.03, 1.06], particles: 'snow', snow: 1 },
   'rainy-night': {
     fog: 0.01,
     fogTint: [0.9, 0.95, 1.05],
@@ -50,6 +53,7 @@ export function effectsFor(v: Vibe): LookEffects {
   if (/\b(snow|snowy|snowing|blizzard|winter)\b/.test(words)) {
     fx.particles = 'snow';
     fx.fog = Math.max(fx.fog, 0.008);
+    fx.snow = 1;
   }
   if (/\b(rain|rainy|raining|storm|stormy|downpour|drizzle)\b/.test(words)) {
     fx.particles = fx.particles ?? 'rain';
