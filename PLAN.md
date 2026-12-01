@@ -2,14 +2,14 @@
 
 ## ▶ Start here (written 12-01)
 
-- **Where we are:** walking is good (6c accepted). The Snow fix is **built in the viewer** (12-01): sharp photo facades, settled snow drawn from depth on the ground. It costs no extra quota and applies to every Snow look and tour. It was checked only with a stand-in look ([5b Open](#stage-5b-hosted-looks-three-presets)) because Cloudflare refused all calls on 12-01 (below).
-- **Next:** make one real Snow look at stop 8 (`L` → Snow) and have the owner review it (HANDOFF step 7). If approved, remake the demo Snow tour.
+- **Where we are:** walking is good (6c accepted). Snow (12-01): the owner rejected a viewer snow layer, so it was reverted. The snow comes from the model only (prompts v3); the viewer adds falling snow and fog as before. Cloudflare refused all calls on 12-01 (below), so no v3 look has been made yet.
+- **Next:** make one real Snow look at stop 8 (`L` → Snow) and have the owner review it (HANDOFF step 7). If it is still flat or soft, the remaining model-side fix is tiled views (5b Open, item 1; ~4× quota per look, owner to decide). If approved, remake the demo Snow tour.
 - **Quota:** on 12-01 at 04:00 UTC, with 0 Neurons spent that day, Cloudflare answered *"you have used up your daily free allocation of 10,000 neurons"*. Its reset is not at 00:00 UTC, or another user shares the account. Check the account's usage page before planning tour runs.
 - Depth for the 20 demo stops was rebuilt on 12-01 (calibrated).
 - **Decide:** `data/routes/demo.json` lists Snow tours whose images were cleared. Remove those entries, or remake the tours.
 - Then: review Rainy night and Cyberpunk, approve and tag 5b/6c, start Stage 7.
 
-> **Status:** Stages 0–6b approved (tags `stage-0`…`stage-6b`). **6c** walking accepted by the owner (11-30). **Snow fix built in the viewer (12-01), waiting for a real look and the owner's review** (5b Open); it also decides how 6c's shared Snow tours look. Then 5b/6c approval and Stage 7. Live status, test steps and decisions: [HANDOFF.md](HANDOFF.md). Conventions: [CLAUDE.md](CLAUDE.md).
+> **Status:** Stages 0–6b approved (tags `stage-0`…`stage-6b`). **6c** walking accepted by the owner (11-30). **Snow: prompts v3 (model only), waiting for a real look and the owner's review** (5b Open); it also decides how 6c's shared Snow tours look. Then 5b/6c approval and Stage 7. Live status, test steps and decisions: [HANDOFF.md](HANDOFF.md). Conventions: [CLAUDE.md](CLAUDE.md).
 
 One stage at a time: at the end of each stage we stop, test by hand, and wait for a go-ahead.
 
@@ -57,7 +57,7 @@ Key interfaces: `PanoSource` (`findNearest`, fast `getMetadata`, background `get
 | 3 | Weather and sun at capture time | ✅ approved (built after 4) |
 | 4 | Backend, depth, smooth walking | ✅ approved |
 | 5 | Looks (local ML) | ✅ approved |
-| 5b | Hosted looks, three presets | built; Snow fix built (12-01), **owner review pending** |
+| 5b | Hosted looks, three presets | built; Snow prompts v3 (12-01), **owner review pending** |
 | 6 | Tours | ✅ approved |
 | 6b | Realism pass | ✅ approved |
 | 6c | One shared street | built; walking accepted, shared looks wait on the Snow fix |
@@ -97,7 +97,7 @@ Not done from these stages, by decision: IC-Light (shading composite instead), I
 - [x] Own job lane for hosted looks (`JobQueue` lanes: `gpu` and `light`), so a 10 s look never waits behind depth or a tour; tours still call `make()` inside their own job.
 - [x] The Looks card says how many free looks are left today and why a new one can't be made (no keys; quota used up, with the reset time in local time) instead of failing on click.
 - [x] Review sheet + CLIP check (`backend/eval/looks_sheet.py` → `data/eval/looks_sheet.jpg`): Cyberpunk and Rainy night must beat "daylight street with a tint", Snow must read as a photo, not a painting, and be snowier than the photo. Stop 8: 3/3 pass (Snow 0.90 photo / 0.91 snowy; Rainy night 1.00; Cyberpunk 0.88; photos ≤ 0.01 on the tint checks). The first Snow caption ("white paint on the ground") could not tell paint from snow and was replaced.
-- Decided, not built: per-preset viewer defaults stay in the frontend (`LOOK_PRESETS`, `looks/effects.ts`) so they work offline, not in `GET /looks/presets`. (11-30's "no procedural snow cover" was reversed on 12-01 after the owner's feedback; see Open.)
+- Decided, not built: per-preset viewer defaults stay in the frontend (`LOOK_PRESETS`, `looks/effects.ts`) so they work offline, not in `GET /looks/presets`. No procedural snow cover in the viewer (tried 12-01, rejected by the owner).
 
 **Open**
 - [ ] **Snow quality** (owner, 11-30: "it doesn't look like snow, it just looks white; the snow on the ground and on the buildings isn't there; the picture looks poor quality").
@@ -107,12 +107,8 @@ Not done from these stages, by decision: IC-Light (shading composite instead), I
     2. **Keep the real buildings:** use the look only where snow settles (up-facing surfaces and the sky, from depth normals), and keep the photo with a cold, overcast grade on facades, so windows and signs stay sharp.
     3. **Snow that reads as snow:** shading from the ground's own relief and depth normals, a fine snow texture and sparkle, darker tyre tracks, softer edges and piles at kerbs and walls (in the look's prompt or as a viewer layer, whichever looks better).
     4. Check side by side with a real winter capture of Market Square (Mapillary, credited).
-  - **Built 12-01 (viewer only, no extra quota; items 2 and 3):**
-    - *Photo facades:* Snow starts at Photo detail 90%, so facades are the photo's own pixels on the look's overcast tones. Where the look is clearly brighter than that at ~0.7° (snow on a ledge or car, the grey sky, a lit window), its own pixels stay (`added` in `lookShader.panoColour`, all presets).
-    - *Settled snow* (`settledSnow` in `lookShader.ts`, `LookEffects.snow`, uniform `uSnow`; part of Weather effects): on the ground (height from the calibrated depth, ±0.35–0.7 m, up-facing) and a 0.1–0.3 m drift at the foot of walls and cars. Brightness and tyre tracks come from the look, relief shading and grain from world-space noise (stays put while walking, sharp at any zoom), a trace of the paving, and rare sparkle. It is left out across depth jumps.
-    - *Tried and dropped:* snow by normals on raised surfaces (car roofs, awnings) buried the cars in blocks that step with every depth texel (1024 px depth); the model's own snow stays there. A stronger paving trace read as grey painted cobbles.
-    - *Checked* only with a stand-in look (the photo at 496 px, whitened ground, grey sky) in the real app, still and mid-step; shaders compile and no errors. No real look was made: Cloudflare refused every call on 12-01.
-  - **Prompts v2 (12-01, `HOSTED_VERSION = hosted-v2`):** the prompts now leave out what the viewer adds itself (falling snow, rain streaks, haze, steam). They ask for snow only on horizontal surfaces with the walls unchanged, darker tyre tracks, calm clear air, and crisp, bright, saturated lights for the glow. Wording is positive ("just after the snowfall has stopped"), because "no falling snow" tends to add it. Not yet run: Cloudflare refused all calls on 12-01.
+  - **Tried 12-01 and reverted:** a viewer layer (sharp photo facades at Photo detail 90%, plus settled snow drawn from depth on the ground). The owner said it looked bad: keep the falling snow, and take the snow from the model.
+  - **Prompts v3 (12-01, `HOSTED_VERSION = hosted-v3`):** all presets leave out what the viewer adds (falling snow, rain streaks, haze, steam), because baked in at 496 px those smear and double up. Snow now asks for deep, uneven, trampled snow with grey tyre ruts, slush, footprints and banks along the kerbs and walls, white caps on roofs, ledges, sills, car tops, lamp posts and branches, and walls in their own colours. The night looks ask for crisp, bright, saturated lights for the glow. Not run yet: Cloudflare refused all calls on 12-01.
   - *Not done:* item 1 (tiled perspective views, ~4× quota per look) is left until the owner has seen 2 + 3, because the quota is tight. Item 4 (real winter capture) is not done either.
   - *Done when:* at stop 8, viewed at normal zoom, the facades are as sharp as the photo, the ground and roofs show textured settled snow, and the owner approves. Then remake the demo Snow tour (shared street).
 - [ ] Owner's review of the three looks on demo stops 3, 8 and 14 (`python -m backend.eval.looks_sheet --make` makes the missing ones); loop prompts and viewer defaults until approved.

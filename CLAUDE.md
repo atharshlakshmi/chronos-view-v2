@@ -75,7 +75,6 @@ VITE_MAPILLARY_TOKEN= npm run dev                        # no-token state
 - `pipeline/stylize.py` is the local fallback (params without `engine`): SD 1.5 + ControlNet, own loop; keep `wrap_horizontally` on any model. Prompt/preset text change → bump `STYLIZE_VERSION`.
 - `LookParams` is the cache and lookup key; the sun is in the pano's image frame (`looks/params.ts` `sunInImage` ↔ `consistency.sun_in_image`), whole degrees. Fields left unset stay out of `to_dict` so older keys hold.
 - Looks live in `data/panos/<id>/looks/` with `index.json` (dev store first, then backend). The viewer draws a look **over** the photo (`viewer.setLook`, `lookShader.ts`); never put a look in the photo texture. Strength, Photo detail and effects are viewer state (`LookBlend`); depth weather effects exist only with a look (`looks/effects.ts` → `lookShader.ts`, `particles.ts`).
-- Snow's settled snow is a viewer layer (`settledSnow` in `lookShader.ts`, `LookEffects.snow`): ground and wall feet only, by height above the fitted ground; snow on raised things stays the model's. Detail transfer keeps the look's own pixels where it added something bright (`added`).
 - Shader samplers use derivatives: branch only on uniforms; per-pixel values go in as weights.
 
 **Tours**
