@@ -25,7 +25,7 @@ from backend.api.cache import cache_key, pano_dir, sha1_bytes, write_json_atomic
 from backend.api.depth_service import DepthService, decode_equirect
 from backend.api.jobs import Job, JobCancelled, JobContext, JobQueue
 from backend.eval.timing import TimingSink, timed
-from backend.pipeline import hosted
+from backend.pipeline import hosted, snow
 from backend.pipeline.depth import load_depth_png
 from backend.pipeline.stylize import (
     PRESETS,
@@ -212,12 +212,15 @@ class LooksService:
         extra: dict[str, Any] | None = None,
         refs: list[Any] | None = None,
         prompt_extra: str = "",
+        finish: bool = True,
     ) -> tuple[dict[str, Any], Any]:
         """Make and store one look inside a running job; progress maps into `span`.
         Returns (info, rgb). `post` adjusts the result (tour colour lock). Hosted only:
         `refs` are extra reference images (equirects in the stop's frame, under the input
         limit) and `prompt_extra` is appended to the preset's prompt; both must be reflected
-        in `params` (e.g. consistency/anchor) so the cache key changes with them."""
+        in `params` (e.g. consistency/anchor) so the cache key changes with them. `finish`
+        puts a hosted Snow look onto the photo itself (`finish_on_photo`); shared tours
+        finish only the baked stop, not the looks they bake from."""
         a, b = span
         t0 = time.perf_counter()
         try:
@@ -260,10 +263,27 @@ class LooksService:
         ctx.raise_if_cancelled()
         if post is not None:
             result.rgb = post(result.rgb)
+        if finish:
+            result.rgb, extra_stats = self.finish_on_photo(pano_id, rgb, result.rgb, params)
+            result.stats = {**result.stats, **extra_stats}
         info = self.save(
             pano_id, key, result.rgb, params, image_sha1, result.stats, model_id, time.perf_counter() - t0, extra
         )
         return info, result.rgb
+
+    def finish_on_photo(self, pano_id: str, photo: Any, look: Any, params: LookParams) -> tuple[Any, dict[str, Any]]:
+        """Hosted Snow (12-01): the look's snow and light put on the photo itself, at the
+        photo's resolution, so the city stays the original (pipeline/snow.py). Other looks
+        pass through."""
+        if params.engine != "hosted" or params.preset != "snow":
+            return look, {}
+        depth_m = None
+        if self.depth.info(pano_id) is not None:
+            try:
+                depth_m = load_depth_png(self.depth.paths(pano_id)[0])
+            except (OSError, ValueError):
+                depth_m = None
+        return snow.snow_on_photo(photo, look, depth_m)
 
     def save(
         self,

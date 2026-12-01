@@ -404,12 +404,8 @@ export async function startApp(): Promise<void> {
   const looks = new LooksController(
     {
       backend: () => (backendOnline ? backend : null),
-      image: (meta) => {
-        const source = sources[meta.source];
-        return source.getEquirectBlob(meta.panoId, {
-          size: source.hasPreview ? 'preview' : 'full',
-        });
-      },
+      // Full resolution: Snow is finished on the photo itself (backend pipeline/snow.py).
+      image: (meta) => sources[meta.source].getEquirectBlob(meta.panoId, { size: 'full' }),
       preferStored: (meta) => meta.source === 'local',
       rotation: (meta) =>
         correctedPanoRotation(meta.heading, meta.pose?.rotation, timeTravel.yawOffsetFor(meta)),

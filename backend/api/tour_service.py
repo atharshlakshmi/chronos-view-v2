@@ -409,6 +409,7 @@ class TourService:
                     span=span,
                     refs=refs,
                     prompt_extra=REFERENCE_HINT if refs else "",
+                    finish=False,  # the bake reads these at look size; the stop is finished below
                     post=(lambda x, ref=first: colour_lock(x, ref, 0.5)) if first is not None else None,
                     extra={"tour": route["id"], "attribution": stops[i]["attribution"], "role": role},
                 )
@@ -466,13 +467,14 @@ class TourService:
                 t1 = time.perf_counter()
                 baked = bake(st["rgb"], st["depth"], st["pose"], keyframes, width, height, own=own)
                 owners = sorted({int(o) for o in np.unique(baked.owner) if o >= 0})
+                final, finish_stats = self.looks.finish_on_photo(pid, st["rgb"], baked.rgb, params)
                 info = self.looks.save(
                     pid,
                     key,
-                    baked.rgb,
+                    final,
                     params,
                     st["sha1"],
-                    {"width": width, "height": height, "shared": round(float(baked.shared.mean()), 3)},
+                    {"width": width, "height": height, "shared": round(float(baked.shared.mean()), 3), **finish_stats},
                     APPEARANCE_VERSION,
                     time.perf_counter() - t1,
                     extra={

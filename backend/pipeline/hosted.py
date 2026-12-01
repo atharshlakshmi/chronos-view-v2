@@ -294,7 +294,8 @@ def hosted_look(
 # (the owner turned down a viewer snow layer): Snow asks for trampled, uneven snow with
 # ruts, slush, footprints and banks, not a plain white sheet. Night looks ask for crisp,
 # bright, saturated lights for the glow. Phrased positively: "no falling snow" tends to add it.
-HOSTED_VERSION = "hosted-v3"
+# v4 (12-01): Snow is finished on the photo itself (pipeline/snow.py, LooksService.finish_on_photo).
+HOSTED_VERSION = "hosted-v4"
 # Output size of a hosted look (2 tiles: ~115 Neurons with the seam pass, ~85 looks a day).
 HOSTED_SIZE = (1024, 512)
 KEEP = (

@@ -11,15 +11,14 @@ export interface LooksPanelHandlers {
 
 /**
  * The Looks card (opened from the top bar's wand): the three preset chips (Stage 5b), the
- * before/after toggle and the state of the look for the pano on screen; Options holds how
- * the look is drawn (strength, photo detail, weather effects).
+ * before/after toggle, the state of the look for the pano on screen and Weather effects. A
+ * look is a finished picture (12-01: Snow is put on the photo itself by the backend), so
+ * there are no Strength or Photo detail sliders.
  * It sits in the left column under the bar, like the settings menu.
  */
 export class LooksPanel implements LooksView {
   readonly el: HTMLElement;
   private readonly chips: HTMLElement;
-  private readonly amount: HTMLInputElement;
-  private readonly detail: HTMLInputElement;
   private readonly effects: HTMLInputElement;
   private readonly status: HTMLElement;
   private readonly bar: HTMLElement;
@@ -47,36 +46,12 @@ export class LooksPanel implements LooksView {
         <span class="looks__bar"><i></i></span>
         <button type="button" class="btn btn--primary looks__action" hidden></button>
       </div>
-      <details class="fold">
-        <summary>Options</summary>
-        <div class="fold__body">
-      <label class="field field--stack" title="How strongly the look shows over the photo"><span>Strength <b class="looks__amount-val"></b></span>
-        <input type="range" class="looks__amount" min="0" max="100" step="5" />
-      </label>
-      <label class="field field--stack" title="Keep the photo's own windows, signs and textures under the look's colours and light"><span>Photo detail <b class="looks__detail-val"></b></span>
-        <input type="range" class="looks__detail" min="0" max="100" step="5" />
-      </label>
-      <label class="check" title="Fog by real distance, wet ground with reflections, falling snow or rain (from depth)">
+      <label class="check" title="Fog by real distance, falling snow or rain (from depth)">
         <input type="checkbox" class="looks__effects" /> Weather effects
-      </label>
-        </div>
-      </details>`;
+      </label>`;
     anchor.after(this.el);
     this.chips = this.el.querySelector('.looks__chips')!;
-    this.amount = this.el.querySelector('.looks__amount')!;
-    this.detail = this.el.querySelector('.looks__detail')!;
     this.effects = this.el.querySelector('.looks__effects')!;
-    const pct = (el: HTMLInputElement, cls: string): void => {
-      this.el.querySelector(cls)!.textContent = `${el.value}%`;
-    };
-    this.amount.addEventListener('input', () => {
-      pct(this.amount, '.looks__amount-val');
-      h.onBlend({ amount: Number(this.amount.value) / 100 });
-    });
-    this.detail.addEventListener('input', () => {
-      pct(this.detail, '.looks__detail-val');
-      h.onBlend({ detail: Number(this.detail.value) / 100 });
-    });
     this.effects.addEventListener('change', () => h.onBlend({ effects: this.effects.checked }));
     this.status = this.el.querySelector('.looks__status')!;
     this.bar = this.el.querySelector('.looks__bar i')!;
@@ -117,14 +92,6 @@ export class LooksPanel implements LooksView {
   render(state: Parameters<LooksView['render']>[0]): void {
     this.last = state;
     const { vibe, status, online, showLook, blend, hosted } = state;
-    if (document.activeElement !== this.amount) {
-      this.amount.value = String(Math.round(blend.amount * 100));
-    }
-    if (document.activeElement !== this.detail) {
-      this.detail.value = String(Math.round(blend.detail * 100));
-    }
-    this.el.querySelector('.looks__amount-val')!.textContent = `${this.amount.value}%`;
-    this.el.querySelector('.looks__detail-val')!.textContent = `${this.detail.value}%`;
     this.effects.checked = blend.effects;
     for (const b of this.chips.querySelectorAll<HTMLButtonElement>('.chip')) {
       const on = (b.dataset.preset || null) === vibe.preset && (!!vibe.preset || !vibe.prompt);

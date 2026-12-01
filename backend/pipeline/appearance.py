@@ -28,7 +28,7 @@ from backend.pipeline.consistency import Pose, warp_to
 from backend.pipeline.depth import SKY_M
 from backend.pipeline.equirect import equirect_directions
 
-APPEARANCE_VERSION = "appearance-v2"
+APPEARANCE_VERSION = "appearance-v3"  # v3: baked Snow stops finished on the photo (pipeline/snow.py)
 KEYFRAME_EVERY = 4
 TIE = 0.12  # relative distance over which two keyframes share a surface
 MAG_LO, MAG_HI = 1.6, 2.6  # keyframe/stop distance ratio: full trust below, none above

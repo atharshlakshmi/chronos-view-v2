@@ -5,14 +5,12 @@ import type { Mat3 } from '../viewer/viewMath';
 
 /**
  * Same ids as PRESETS in backend/pipeline/stylize.py (labels shown offline too). Stage 5b
- * (11-29): three presets, made by the hosted model; `detail` is the Photo detail they start
- * with. All start at 0 (owner, 12-01): the model's picture is shown as made; mixing the
- * photo's detail back in ghosted the real street (cobbles, shadows, edges) through the look.
+ * (11-29): three presets, made by the hosted model.
  */
-export const LOOK_PRESETS: readonly { id: string; label: string; detail: number }[] = [
-  { id: 'snow', label: 'Snow', detail: 0 },
-  { id: 'rainy-night', label: 'Rainy night', detail: 0 },
-  { id: 'cyberpunk', label: 'Cyberpunk night', detail: 0 },
+export const LOOK_PRESETS: readonly { id: string; label: string }[] = [
+  { id: 'snow', label: 'Snow' },
+  { id: 'rainy-night', label: 'Rainy night' },
+  { id: 'cyberpunk', label: 'Cyberpunk night' },
 ];
 
 /** Who makes new looks (backend LookParams.engine). */

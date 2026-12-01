@@ -11,7 +11,6 @@ import {
   findLookOrLegacy,
   hasLook,
   isPreset,
-  LOOK_PRESETS,
   lookParams,
   vibeLabel,
   type Vibe,
@@ -22,14 +21,16 @@ const LOCAL_ROUTE = '/__chronos/panos';
 /** A pano's list of looks is re-read after this long (a tour may be adding to it). */
 const LIST_TTL_MS = 4000;
 const PREF_KEY = 'chronos.vibe';
-// v2 (12-01): looks start at Photo detail 0; older saved blends (30-90%) are dropped once.
 const BLEND_KEY = 'chronos.lookBlend.v2';
 
-/** How a look is shown over the photo (viewer only; not part of the look's params). */
+/**
+ * How a look is shown (viewer only; not part of the look's params). 12-01: a look is a
+ * finished picture, always shown whole (amount 1, detail 0); only effects can be changed.
+ */
 export interface LookBlend {
   /** 0 = photo, 1 = the look. */
   amount: number;
-  /** 0 = the look as generated, 1 = the photo's fine detail on the look's tones. */
+  /** 0 = the look as made, 1 = the photo's fine detail on the look's tones. */
   detail: number;
   /** Fog, wet ground and falling snow or rain. */
   effects: boolean;
@@ -144,7 +145,8 @@ export class LooksController {
     // Stage 5b: presets cut to three and no typed prompts; an older saved choice falls back.
     if (!isPreset(this.vibe.preset)) this.vibe.preset = null;
     this.vibe.prompt = '';
-    this.blend = { ...DEFAULT_BLEND, ...this.readPref(BLEND_KEY) };
+    const saved = this.readPref(BLEND_KEY) as Partial<LookBlend> | null;
+    this.blend = { ...DEFAULT_BLEND, effects: saved?.effects ?? DEFAULT_BLEND.effects };
   }
 
   /** The current vibe's depth effects (none for the photo or with effects off). */
@@ -152,8 +154,8 @@ export class LooksController {
     return this.active && this.blend.effects ? effectsFor(this.vibe) : NO_EFFECTS;
   }
 
-  setBlend(b: Partial<LookBlend>): void {
-    this.blend = { ...this.blend, ...b };
+  setBlend(b: Pick<Partial<LookBlend>, 'effects'>): void {
+    this.blend = { ...this.blend, ...(b.effects === undefined ? {} : { effects: b.effects }) };
     this.writePref(BLEND_KEY, this.blend);
     this.d.onBlend?.(this.blend, this.effects);
     this.render();
@@ -261,14 +263,7 @@ export class LooksController {
   }
 
   setVibe(v: Partial<Vibe>, generate = true): void {
-    const preset = v.preset !== undefined && v.preset !== this.vibe.preset ? v.preset : undefined;
     this.vibe = { ...this.vibe, ...v };
-    // A newly chosen preset starts at its own Photo detail (the slider still changes it).
-    const start = LOOK_PRESETS.find((p) => p.id === preset);
-    if (start) {
-      this.blend = { ...this.blend, detail: start.detail };
-      this.writePref(BLEND_KEY, this.blend);
-    }
     this.writePref(PREF_KEY, this.vibe);
     this.showLook = true;
     this.d.onBlend?.(this.blend, this.effects);
