@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.api.config import Settings
+from backend.pipeline import hosted
 from backend.api.main import create_app
 
 
@@ -153,7 +154,7 @@ def test_hosted_look_needs_no_depth_and_has_its_own_cache(env) -> None:  # noqa:
     look = job["result"]
     assert look["params"]["engine"] == "hosted" and look["model"] == "fake-hosted"
     assert look["stats"]["width"] == 1024 and look["stats"]["seamPass"] is True
-    assert look["modelVersion"].startswith("hosted-v1|")
+    assert look["modelVersion"].startswith(f"{hosted.HOSTED_VERSION}|")
     assert not (data / "panos/abc123/depth.png").exists() and fake.calls == [] and loads == []
     # The local look with the same preset is a different look.
     local = _post(client, {"preset": "snow"})

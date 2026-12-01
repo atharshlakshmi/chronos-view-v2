@@ -289,7 +289,14 @@ def hosted_look(
 
 # Instruction prompts for the three presets (Stage 5b, fixes from PLAN 1b). Changing a prompt
 # changes the looks: bump HOSTED_VERSION (part of the cache key).
-HOSTED_VERSION = "hosted-v1"
+# v2 (12-01): the viewer draws falling snow and rain, fog, glow and the street's settled snow
+# itself, so the prompts leave those out (baked in at 496 px they come back as smears and
+# doubled effects) and ask for what the effects build on: snow only on horizontal surfaces
+# with the walls left as they are (Photo detail keeps the facades; the settled-snow layer
+# takes its brightness and tyre tracks from the look), and bright, saturated, crisp lights
+# (the glow picks out bright, saturated pixels). Phrased positively: "no falling snow" tends
+# to add it.
+HOSTED_VERSION = "hosted-v2"
 # Output size of a hosted look (2 tiles: ~115 Neurons with the seam pass, ~85 looks a day).
 HOSTED_SIZE = (1024, 512)
 KEEP = (
@@ -297,26 +304,29 @@ KEEP = (
 )
 PROMPTS: dict[str, str] = {
     "snow": (
-        "Turn this street photo into an overcast winter day after heavy snowfall. Thick fresh "
-        "snow covers the ground, roofs, ledges, window sills, parked cars and tree branches; "
-        "snow piled along the kerbs, tyre tracks and footprints in the street. Flat grey "
-        "overcast sky, soft diffuse light, no sunlight and no shadows, people in winter coats, "
-        "a little falling snow and haze in the distance. Do not add anything new: keep the "
-        "market stalls, tents, monuments, vehicles, people and open spaces where they are, and "
-        f"only trees that are already there lose their leaves. {KEEP} Photorealistic."
+        "Turn this street photo into an overcast winter day just after a heavy snowfall has "
+        "stopped. Thick fresh snow lies on every horizontal surface: the street, pavements, "
+        "roofs, ledges, window sills, the tops of parked cars and tree branches, piled along "
+        "the kerbs, with darker tyre tracks and footprints in the street. Walls and building "
+        "fronts keep their own colours and textures. Even, flat grey overcast sky, soft "
+        "diffuse light, no sunlight and no shadows, calm clear air, people in winter coats. Do "
+        "not add anything new: keep the market stalls, tents, monuments, vehicles, people and "
+        "open spaces where they are, and only trees that are already there lose their leaves. "
+        f"{KEEP} Sharp, photorealistic."
     ),
     "rainy-night": (
-        "Turn this street photo into a rainy night. Dark night sky, no daylight. Street lamps "
-        "and shop windows glow warm, many windows lit, wet glossy pavement with puddles "
-        "reflecting the lights, rain streaks, people with umbrellas. "
-        f"{KEEP} Photorealistic."
+        "Turn this street photo into a night just after rain. Dark night sky, no daylight. "
+        "Street lamps and shop windows shine with bright, warm light, many windows lit, the "
+        "building fronts dark between them. Wet glossy pavement with puddles reflecting the "
+        "lights, people with umbrellas. Calm clear air, crisp lights. "
+        f"{KEEP} Sharp, photorealistic."
     ),
     "cyberpunk": (
-        "Turn this street into a cyberpunk city at night. Dark smoggy sky, no daylight, the "
-        "buildings dark except for their lights. Add many glowing neon signs, vertical shop "
-        "boards with Japanese and Chinese characters, holographic billboards and LED strips on "
-        "the building fronts, cables strung overhead, steam rising from the street, wet "
-        "asphalt reflecting magenta, cyan and orange neon. Keep the street layout and the "
-        "shapes of the buildings. Cinematic, photorealistic."
+        "Turn this street into a cyberpunk city at night. Dark sky, no daylight, the buildings "
+        "dark except for their lights. Add many crisp, bright, saturated neon signs, vertical "
+        "shop boards with Japanese and Chinese characters, holographic billboards and LED "
+        "strips on the building fronts, cables strung overhead, wet asphalt reflecting "
+        "magenta, cyan and orange neon. Calm clear air. Keep the street layout and the shapes "
+        "of the buildings. Sharp, photorealistic."
     ),
 }
