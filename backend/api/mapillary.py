@@ -100,3 +100,12 @@ def sfm_cluster(pano_id: str, cache_dir: Path) -> SfmCluster | None:
     if not cid or not (cache_dir / f"{cid}.bin").exists():
         return None
     return SfmCluster(cid, (cache_dir / f"{cid}.bin").read_bytes(), int(entry.get("capturedAt") or 0))
+
+
+def original_bytes(pano_id: str) -> bytes:
+    """The full-resolution original (Snow is finished on the photo at up to 4096 px)."""
+    q = urllib.parse.urlencode({"fields": "thumb_original_url", "access_token": token()})
+    url = json.loads(_get(f"{GRAPH}/{pano_id}?{q}")).get("thumb_original_url")
+    if not url:
+        raise RuntimeError(f"{pano_id}: no original URL")
+    return _get(url)

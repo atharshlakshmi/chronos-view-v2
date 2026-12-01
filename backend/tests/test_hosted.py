@@ -31,8 +31,9 @@ def client(handler) -> httpx.Client:  # noqa: ANN001
 
 
 def test_input_size_fits_limit_and_keeps_aspect() -> None:
-    assert input_size(2048, 1024) == (496, 240)
+    assert input_size(2048, 1024) == (480, 240)  # exactly 2:1
     assert input_size(300, 150) == (288, 144)
+    assert input_size(1000, 333) == (480, 160)
 
 
 def test_neurons_klein_4b() -> None:

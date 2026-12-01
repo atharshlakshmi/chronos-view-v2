@@ -206,9 +206,18 @@ class CloudflareEditor:
 
 
 def input_size(width: int, height: int, limit: int = MAX_INPUT) -> tuple[int, int]:
-    """Largest size with the same aspect inside the model's input limit (multiples of 16)."""
+    """Largest size inside the model's input limit (multiples of 16) with the same aspect as
+    the image, exactly where possible: the model fits its picture to the output's aspect, so
+    496×240 for a 2:1 pano (2.07:1) came back squashed ~4% and shifted ~5% of the height
+    (12-01). A 2:1 pano gets 480×240."""
     k = min(1.0, limit / max(width, height))
-    return max(16, int(width * k) // 16 * 16), max(16, int(height * k) // 16 * 16)
+    best = (max(16, int(width * k) // 16 * 16), max(16, int(height * k) // 16 * 16))
+    aspect = width / height
+    for iw in range(best[0], 15, -16):
+        ih = round(iw / aspect / 16) * 16
+        if ih >= 16 and abs(iw / ih - aspect) <= 0.005 * aspect:
+            return iw, ih
+    return best
 
 
 def seam_weight(width: int, band: float = 0.18) -> np.ndarray:
@@ -295,7 +304,9 @@ def hosted_look(
 # ruts, slush, footprints and banks, not a plain white sheet. Night looks ask for crisp,
 # bright, saturated lights for the glow. Phrased positively: "no falling snow" tends to add it.
 # v4 (12-01): Snow is finished on the photo itself (pipeline/snow.py, LooksService.finish_on_photo).
-HOSTED_VERSION = "hosted-v4"
+# v5 (12-01): exact 2:1 input (480×240; no more squashed looks); Snow without footprints
+# (they came out giant near the camera).
+HOSTED_VERSION = "hosted-v5"
 # Output size of a hosted look (2 tiles: ~115 Neurons with the seam pass, ~85 looks a day).
 HOSTED_SIZE = (1024, 512)
 KEEP = (
@@ -304,9 +315,8 @@ KEEP = (
 PROMPTS: dict[str, str] = {
     "snow": (
         "Turn this street photo into an overcast winter day after a heavy snowfall. Deep, "
-        "uneven snow covers the street and pavements, trampled in places, with darker grey "
-        "tyre ruts and slushy tracks, footprints, and snowbanks piled along the kerbs and "
-        "against the walls. White snow caps the roofs, ledges, window sills, the tops of "
+        "uneven snow covers the street and pavements, trampled in places, with thin darker "
+        "grey tyre tracks and snowbanks piled along the kerbs and against the walls. White snow caps the roofs, ledges, window sills, the tops of "
         "parked cars, lamp posts and tree branches. Walls and building fronts keep their own "
         "colours and textures. Flat grey overcast sky, soft diffuse light, no sunlight and no "
         "hard shadows, calm clear air, people in winter coats. Do not add anything new: keep "

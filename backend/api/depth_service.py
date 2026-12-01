@@ -50,16 +50,16 @@ class BadImage(ValueError):
     pass
 
 
-def decode_equirect(data: bytes) -> np.ndarray:
-    """JPEG/PNG bytes -> RGB uint8, downscaled to MAX_INPUT_WIDTH; must be roughly 2:1."""
+def decode_equirect(data: bytes, max_width: int = MAX_INPUT_WIDTH) -> np.ndarray:
+    """JPEG/PNG bytes -> RGB uint8, downscaled to `max_width`; must be roughly 2:1."""
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if img is None:
         raise BadImage("Could not decode the image")
     h, w = img.shape[:2]
     if not 1.9 <= w / h <= 2.1:
         raise BadImage(f"Not an equirect (aspect {w}x{h}, expected 2:1)")
-    if w > MAX_INPUT_WIDTH:
-        img = cv2.resize(img, (MAX_INPUT_WIDTH, MAX_INPUT_WIDTH // 2), interpolation=cv2.INTER_AREA)
+    if w > max_width:
+        img = cv2.resize(img, (max_width, max_width // 2), interpolation=cv2.INTER_AREA)
     return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
 

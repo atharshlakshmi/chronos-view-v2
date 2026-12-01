@@ -22,7 +22,7 @@ from typing import Any
 import cv2
 
 from backend.api.cache import cache_key, pano_dir, sha1_bytes, write_json_atomic
-from backend.api.depth_service import DepthService, decode_equirect
+from backend.api.depth_service import MAX_INPUT_WIDTH, DepthService, decode_equirect
 from backend.api.jobs import Job, JobCancelled, JobContext, JobQueue
 from backend.eval.timing import TimingSink, timed
 from backend.pipeline import hosted, snow
@@ -138,7 +138,8 @@ class LooksService:
             if not stored.exists():
                 raise FileNotFoundError(f"No image for {pano_id}: upload one or Export the pano first")
             image = stored.read_bytes()
-        rgb = decode_equirect(image)
+        # Hosted Snow is finished on the photo at up to 4096 px (pipeline/snow.py).
+        rgb = decode_equirect(image, snow.MAX_WIDTH if params.engine == "hosted" else MAX_INPUT_WIDTH)
         image_sha1 = sha1_bytes(image)
         key = self.key_for(image_sha1, params)
         if params.engine == "hosted":
@@ -264,12 +265,21 @@ class LooksService:
         if post is not None:
             result.rgb = post(result.rgb)
         if finish:
+            raw = result.rgb
             result.rgb, extra_stats = self.finish_on_photo(pano_id, rgb, result.rgb, params)
+            if extra_stats:
+                # The model's own picture, so the finish can be redone without a new call.
+                self.save_model_rgb(pano_id, key, raw)
             result.stats = {**result.stats, **extra_stats}
         info = self.save(
             pano_id, key, result.rgb, params, image_sha1, result.stats, model_id, time.perf_counter() - t0, extra
         )
         return info, result.rgb
+
+    def save_model_rgb(self, pano_id: str, key: str, rgb: Any) -> None:
+        out = self.looks_dir(pano_id) / f"{key}.model.jpg"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(out), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
 
     def finish_on_photo(self, pano_id: str, photo: Any, look: Any, params: LookParams) -> tuple[Any, dict[str, Any]]:
         """Hosted Snow (12-01): the look's snow and light put on the photo itself, at the
