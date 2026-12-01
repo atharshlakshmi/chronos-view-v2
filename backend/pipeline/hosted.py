@@ -289,14 +289,12 @@ def hosted_look(
 
 # Instruction prompts for the three presets (Stage 5b, fixes from PLAN 1b). Changing a prompt
 # changes the looks: bump HOSTED_VERSION (part of the cache key).
-# v2 (12-01): the viewer draws falling snow and rain, fog, glow and the street's settled snow
-# itself, so the prompts leave those out (baked in at 496 px they come back as smears and
-# doubled effects) and ask for what the effects build on: snow only on horizontal surfaces
-# with the walls left as they are (Photo detail keeps the facades; the settled-snow layer
-# takes its brightness and tyre tracks from the look), and bright, saturated, crisp lights
-# (the glow picks out bright, saturated pixels). Phrased positively: "no falling snow" tends
-# to add it.
-HOSTED_VERSION = "hosted-v2"
+# v3 (12-01): the viewer adds falling snow and rain, fog and glow, so the prompts leave those
+# out (baked in at 496 px they smear and double up). The model makes all settled snow itself
+# (the owner turned down a viewer snow layer): Snow asks for trampled, uneven snow with
+# ruts, slush, footprints and banks, not a plain white sheet. Night looks ask for crisp,
+# bright, saturated lights for the glow. Phrased positively: "no falling snow" tends to add it.
+HOSTED_VERSION = "hosted-v3"
 # Output size of a hosted look (2 tiles: ~115 Neurons with the seam pass, ~85 looks a day).
 HOSTED_SIZE = (1024, 512)
 KEEP = (
@@ -304,15 +302,16 @@ KEEP = (
 )
 PROMPTS: dict[str, str] = {
     "snow": (
-        "Turn this street photo into an overcast winter day just after a heavy snowfall has "
-        "stopped. Thick fresh snow lies on every horizontal surface: the street, pavements, "
-        "roofs, ledges, window sills, the tops of parked cars and tree branches, piled along "
-        "the kerbs, with darker tyre tracks and footprints in the street. Walls and building "
-        "fronts keep their own colours and textures. Even, flat grey overcast sky, soft "
-        "diffuse light, no sunlight and no shadows, calm clear air, people in winter coats. Do "
-        "not add anything new: keep the market stalls, tents, monuments, vehicles, people and "
-        "open spaces where they are, and only trees that are already there lose their leaves. "
-        f"{KEEP} Sharp, photorealistic."
+        "Turn this street photo into an overcast winter day after a heavy snowfall. Deep, "
+        "uneven snow covers the street and pavements, trampled in places, with darker grey "
+        "tyre ruts and slushy tracks, footprints, and snowbanks piled along the kerbs and "
+        "against the walls. White snow caps the roofs, ledges, window sills, the tops of "
+        "parked cars, lamp posts and tree branches. Walls and building fronts keep their own "
+        "colours and textures. Flat grey overcast sky, soft diffuse light, no sunlight and no "
+        "hard shadows, calm clear air, people in winter coats. Do not add anything new: keep "
+        "the market stalls, tents, monuments, vehicles, people and open spaces where they "
+        "are, and only trees that are already there lose their leaves. "
+        f"{KEEP} Sharp, photorealistic winter photograph."
     ),
     "rainy-night": (
         "Turn this street photo into a night just after rain. Dark night sky, no daylight. "
