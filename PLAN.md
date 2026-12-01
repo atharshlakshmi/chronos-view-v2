@@ -1,26 +1,5 @@
 # chronos-view-v2: Plan
 
-## ▶ Start here (written 12-01)
-
-- **Where we are:** walking is good (6c accepted). **Snow is now put on the actual photo** (12-01, owner: "the snow has to be on the photo and look the same as the original city"). The backend keeps every building as the photo's own pixels at up to 4096 px and takes only the model's snow (registered to the photo, on up-facing ground) and a smooth grey sky. There are no overlay sliders. A real look at stop 8 is made and re-finished; it needs the owner's review. **Stage 5c is built** (below) and needs the owner's review too.
-- **Next:** the owner reviews Snow at stop 8 (HANDOFF step 7) and the 5c instant grade (HANDOFF 5c steps). Composite changes can be redone for free with `python -m backend.scripts.refinish_snow` (from the saved `<key>.model.jpg`). If approved, remake the demo Snow tour.
-- **Quota:** a new Cloudflare key was added on 12-01 (the old account refused calls all day). One test look costs ~115 Neurons; refused calls cost nothing.
-- Depth for the 20 demo stops was rebuilt on 12-01 (calibrated).
-- **Decide:** `data/routes/demo.json` lists Snow tours whose images were cleared. Remove those entries, or remake the tours.
-- Then: review Rainy night and Cyberpunk, approve and tag 5b/5c/6c, then Stage 7.
-- **Built 12-01 from the teammate's `test` branch** ([Stage 5c](#stage-5c-viewer-effects-from-the-test-branch-queued-after-5b-approval)):
-  1. **Instant grade while the look is made:** colour, brightness and sky change the moment a preset is picked; the hosted look fades in over it. It stays on as a light version when no look can be made. No snow cover or wet ground.
-  2. **Fog without depth:** haze towards the horizon on panos with no depth yet.
-  3. **Rain streaks ≥ 1.5 px:** far streaks fade instead of flickering.
-  4. **Dynamic resolution:** pixel ratio drops while frames are slow, recovers when fast.
-  5. **Frame-time overlay** for the 60 fps checks.
-  6. **Headless Chrome screenshots** (`scripts/visual_check.py`) for look reviews and Stage 8.
-  7. **Time-of-day slider** (Stage 9, item 5; not built).
-
-> **Status:** Stages 0–6b approved (tags `stage-0`…`stage-6b`). **6c** walking accepted by the owner (11-30). **Snow on the actual photo (12-01) and Stage 5c built, both waiting for the owner's review.** Live status, test steps and decisions: [HANDOFF.md](HANDOFF.md). Conventions: [CLAUDE.md](CLAUDE.md).
-
-One stage at a time: at the end of each stage we stop, test by hand, and wait for a go-ahead.
-
 ## 1. Goal
 
 A web app with a **2D map beside our own three.js 360° viewer**. Anywhere Mapillary has 360° imagery, users can:
@@ -43,7 +22,7 @@ Everything works without the backend except making new depth and looks, which fa
 | Looks | **Cloudflare Workers AI** free tier, FLUX.2 [klein] 4B | 10,000 Neurons/day, no card; backend only. SD 1.5 + ControlNet kept as the offline fallback |
 | Compute | Apple Silicon (M3 Pro 36 GB, teammate's M5) | Colab optional |
 
-No paid or card-gated services, no Google Maps. Hand-off: `CLAUDE.md` (context and conventions), `HANDOFF.md` (status, tests, issues, decisions), this file (roadmap), `README.md` (setup), `HOW_IT_WORKS.md` (plain-language guide).
+No paid or card-gated services, no Google Maps. **One stage at a time:** at the end of each stage we stop, test by hand, and wait for a go-ahead. Hand-off: `CLAUDE.md` (context and conventions), `HANDOFF.md` (status, tests, issues, decisions), this file (roadmap), `README.md` (setup), `HOW_IT_WORKS.md` (plain-language guide).
 
 ## 3. Architecture
 
@@ -69,8 +48,8 @@ Key interfaces: `PanoSource` (`findNearest`, fast `getMetadata`, background `get
 | 5c | Viewer effects from the `test` branch (instant grade, fog without depth, dynamic resolution) | built (12-01), **owner review pending** |
 | 6 | Tours | ✅ approved |
 | 6b | Realism pass | ✅ approved |
-| 6c | One shared street | built; walking accepted, shared looks wait on the Snow fix |
-| 7 | Change highlighting | after 5b/6c |
+| 6c | One shared street | built; walking accepted (11-30); shared Snow tour to be remade after the Snow review |
+| 7 | Change highlighting | after 5b/5c/6c approval (then tag `stage-5b`, `stage-5c`, `stage-6c`) |
 | 8 | Evaluation and user study | |
 | 9 | Extras | |
 
@@ -127,13 +106,14 @@ Not done from these stages, by decision: IC-Light (shading composite instead), I
     - The model's picture is kept as `<key>.model.jpg`; `scripts/refinish_snow.py` redoes the finish without a call. Strength and Photo detail are removed; a look is shown whole.
     - Remaining: the model's snow on cars right beside the camera can smear.
   - *Not done:* item 1 (tiled perspective views, ~4× quota per look) is left until the owner has seen 2 + 3, because the quota is tight. Item 4 (real winter capture) is not done either.
+  - **Next:** the owner reviews Snow at demo stop 8 (already made and re-finished, no quota; HANDOFF step 7). To change the composite, edit `pipeline/snow.py` and run `python -m backend.scripts.refinish_snow` to redo stored Snow looks from their `<key>.model.jpg` (no calls). If approved, remake the demo Snow tour (6c Open).
   - *Done when:* at stop 8, viewed at normal zoom, the facades are as sharp as the photo, the ground and roofs show textured settled snow, and the owner approves. Then remake the demo Snow tour (shared street).
-- [ ] Owner's review of the three looks on demo stops 3, 8 and 14 (`python -m backend.eval.looks_sheet --make` makes the missing ones); loop prompts and viewer defaults until approved.
+- [ ] Owner's review of the three looks on demo stops 3, 8 and 14 (`python -m backend.eval.looks_sheet --make` makes the missing ones); loop prompts and viewer defaults until approved. Rainy night and Cyberpunk are reviewed after Snow; then 5b is approved and tagged.
 - [ ] Demo-route looks for Rainy night and Cyberpunk in shared-street mode (Snow is done). Tried 11-30: Cloudflare refused with its daily limit while our ledger showed 6,296 of 10,000, so the ledger undercounts (reference images or Cloudflare's rounding); run after 00:00 UTC, one preset a day.
 
 **Done when:** each preset is made in ≤ 20 s with no seam and keeps the buildings, signs and lamp post; the owner approves all three; no keys / no network / empty quota fail soft; attribution (Mapillary + model) is on screen and in every look `.json`.
 
-### Stage 5c: Viewer effects from the `test` branch (queued, after 5b approval)
+### Stage 5c: Viewer effects from the `test` branch
 
 **Built 12-01:** the grade (`uAtmo`, `uAtmoTint`, `uAtmoSky`; values in `looks/effects.ts`, untuned), fog without depth, rain ≥ 1.5 px, dynamic resolution (`viewer.frameMs`, `viewer.pixelRatio`), the overlay (`?debug`, `ui/frameStats.ts`) and `scripts/visual_check.py` (system Chrome over the DevTools protocol with the venv's `websockets`, not playwright; it never clicks Make). Photo (`B`) shows the original with no grade. Checked headless at stop 8: Rainy night's grade with the backend off ("showing a light version"), mid-step, no console errors. Not done: tuning the grade against approved looks; the owner's review.
 
@@ -144,14 +124,14 @@ Not done from these stages, by decision: IC-Light (shading composite instead), I
 - [x] **Instant grade while the look is made** (`uAtmo*` in `lookShader.ts`, eased in by `PanoViewer.stepAtmosphere`): per-preset saturation, brightness and tint, and the sky (where depth says sky) moved towards an overcast or night tone; falling snow/rain and fog show with it. When the hosted look arrives it fades in over the grade and the grade fades out underneath (`gradeW = uAtmo.x · (1 − k)`), so nothing jumps. Values per preset in `looks/effects.ts` (`sat`, `bright`, `tint`, `sky`, `skyColour`), tuned against the approved hosted looks so the hand-over matches. Starting values from the branch: Snow sat 0.5 / bright 1.12 / cool tint / sky 0.9 grey; Rainy night sat 0.55 / bright 0.3 / blue tint / night sky; Cyberpunk sat 1.3 / bright 0.35 / magenta tint / violet night sky.
   - **Leave out** the branch's procedural snow cover (`uSnow`) and its wet ground: the owner rejected a viewer snow layer on 12-01, and the hosted looks paint their own wet streets.
   - **Fail-soft:** when the Looks card says no look can be made (no keys, quota used, backend off), the grade stays on as the preset's "light" version, labelled as such in the status line, instead of showing nothing.
-  - **Convention change (owner asked for 5c on 12-01; CLAUDE.md and HOW_IT_WORKS updated):** CLAUDE.md says depth weather effects exist only with a look; this draws a grade on the plain photo. Update CLAUDE.md (Looks) and HOW_IT_WORKS.md if adopted.
+  - **Convention change** (owner asked for 5c on 12-01): weather effects no longer exist only with a look; the grade draws on the plain photo while a preset is picked and shown. CLAUDE.md (Looks) and HOW_IT_WORKS.md are updated.
 - [x] **Fog without depth:** panos with no depth yet get haze thickening towards the horizon (`airColour`, from the photo at a low mip) instead of no fog at all; sky replacement still needs depth.
-- [x] **Rain streaks never thinner than ~1.5 px** (`particles.ts`: pass `gl_PointSize` as `vSize`, width `max(0.06, 1.6 / vSize)`, fade far ones): far streaks fade instead of flickering below a pixel. The current shader still uses the fixed `0.015–0.06` width.
+- [x] **Rain streaks never thinner than ~1.5 px** (`particles.ts`: pass `gl_PointSize` as `vSize`, width `max(0.06, 1.6 / vSize)`, fade far ones): far streaks fade instead of flickering below a pixel.
 - [x] **Dynamic resolution** (`PanoViewer.adaptResolution`): while animating, a smoothed frame time > 24 ms lowers the pixel ratio in 0.25 steps (floor 0.75); 90 fast frames (< 15 ms) raise it back to `min(devicePixelRatio, 2)`. Expose `viewer.frameMs`.
 - [x] **Frame-time overlay** (debug, in ⚙ → Walking options or `?debug`): shows `viewer.frameMs` and the current pixel ratio, for the 60 fps checks in every stage.
-- [x] **Headless visual checks** (tooling, not a project dependency): system Chrome driven by `playwright-core` from a scratch folder (`--use-angle=metal`), opening `#src=mapillary&pano=<id>`, clicking Looks then a preset, and saving screenshots. Useful for the 5b review sheet (viewer side: particles, glow, fog) and Stage 8. Add a short note to CLAUDE.md if adopted.
+- [x] **Headless visual checks** (tooling, not a project dependency): `scripts/visual_check.py` drives the system Chrome (`--use-angle=metal`) over the DevTools protocol, opens `#src=mapillary&pano=<id>`, picks a preset and saves screenshots; it never clicks Make. Useful for the 5b review sheet (viewer side: particles, glow, fog) and Stage 8. Noted in CLAUDE.md.
 
-Not taken from the branch: painterly style prompts, per-preset negative prompts, Quick as the default size and style-model warm-up at start (those presets, the Quality control and SD as the main engine are gone since 5b; warm-up could return only if the local SD fallback is used again); the snow cover and puddle fixes (layers since removed); larger/more snowflakes (5b reworked the flakes). The branch's unbuilt ideas: a time-of-day slider goes to Stage 9; tile-based upscaling is 5b Open item 1; IP-Adapter was already rejected.
+Not taken from the branch: painterly style prompts, per-preset negative prompts, Quick as the default size and style-model warm-up at start (those presets, the Quality control and SD as the main engine are gone since 5b; warm-up could return only if the local SD fallback is used again); the snow cover and puddle fixes (layers since removed); larger/more snowflakes (5b reworked the flakes). The branch's unbuilt ideas: a time-of-day slider goes to Stage 9 (item 5); tile-based upscaling is 5b Open item 1; IP-Adapter was already rejected.
 
 **Done when:** picking each preset changes the street within one frame with or without the backend; the hosted look fades in with no brightness jump at stops 3, 8 and 14; a pano without depth shows fog; walking with Rainy night holds 60 fps at 1440×860, and the overlay shows the pixel ratio dropping and recovering under a throttled GPU (DevTools CPU 4× slowdown); the owner approves the grade.
 
@@ -164,6 +144,7 @@ Not taken from the branch: painterly style prompts, per-preset negative prompts,
 **A. Shared geometry: done**
 - [x] **Mapillary's reconstruction** (`pipeline/sfm.py`, spike `scripts/spike_sfm.py`): every demo stop has an `sfm_cluster` (~32k 3D points per cluster). Our poses already are its poses (0.0° rotation difference, centres within 0.1 m), and its points line up with the photos, but our depth put surfaces ~1.5× too close in that frame: parallax of the wrong size.
 - [x] **Calibrated depth** (`pipeline/calibrate.py`, `api/calibration.py`): per pano, a robust fit of log(point distance / our depth) as a function of our depth and direction, plus a ground prior and a local field from the point residuals. Points are filtered (rig, far below the ground, hidden behind nearer surfaces). The depth job does it automatically and keeps `depth_raw.png`; `precompute_depth --calibrate` upgrades stored depth.
+- [x] Demo depth rebuilt and calibrated for all 20 stops on 12-01, after the 11-30 data clear (`precompute_depth --demo-route`).
 - Tried and not adopted: fusing neighbours' depth (they agreed twice as well but the doubling didn't drop), the reconstruction's exact positions (same result), so no fused mesh, `geometry` warp mode or pose refinement.
 
 | Demo route, 19 steps | Doubling | Facades/poles | Ground | Pop area | Slide |
@@ -187,6 +168,10 @@ Not taken from the branch: painterly style prompts, per-preset negative prompts,
 | **Shared street (adopted)** | **5.17** | 40 (12 keyframe + 28 own) | 175 s with keyframes cached |
 
 Side by side, the shared tour keeps the same bare trees, buildings, parked cars and grey sky at every stop, where the independent one adds and removes trees and reshapes the market side. Left: a few mid-distance things seen at a slant still stretch (a red car streak, a teal roof patch), and a lamp post right beside the camera can look semi-transparent.
+
+**Open**
+- [ ] Remake the demo Snow tour (shared street, then independent for comparison) once Snow is approved; with the photo finish, each baked stop is put on the photo too (`APPEARANCE_VERSION` appearance-v3).
+- [ ] **Decide:** `data/routes/demo.json` still lists the Snow tours whose images were cleared on 11-30 (the Tour card says they're made, but stops show the photo). Remove those entries, or remake the tours.
 
 **Done when:** walking doubling and pop area ≥ 40% below baseline (**met**: −81% / −66%; owner: walking "good for now", 11-30); neighbouring stops of a shared Snow tour look like one snowy street, with warp error well below the independent tour's; walking still holds 60 fps (no viewer code changed); everything fails soft to raw depth and independent looks. Shared tours are judged again after the Snow fix.
 
@@ -212,7 +197,7 @@ Outline what changed between two years at one spot: Mask2Former (Mapillary Vista
 |---|---|
 | Sparse multi-year coverage | City chosen by measurement |
 | No Mapillary reconstruction somewhere | Depth falls back to the 2.2 m ground scale |
-| Free look quota (≈ 85 looks/day) | Cache everything; precompute the demo over several days; one call per tour stop |
+| Free look quota (≈ 85 looks/day, ~115 Neurons a look; refused calls cost nothing) | Cache everything; precompute the demo over several days; one call per tour stop; redo Snow finishes from saved model pictures (`refinish_snow`). On 12-01 the old account refused calls all day after the UTC reset, and a new Cloudflare key was added |
 | Hosted API changes or disappears | Stored looks keep working; local SD loop and Colab as fallbacks |
 | MPS gaps | `PYTORCH_ENABLE_MPS_FALLBACK=1`, CPU fallback |
 | CC-BY-SA share-alike | Attribution on screen, in `meta.json` and in every look |
