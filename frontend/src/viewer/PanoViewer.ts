@@ -62,7 +62,7 @@ import {
   type WalkState,
 } from '../transitions/walkMotion';
 import { walkPath, yawOfDir, type WalkPath } from '../transitions/walkPath';
-import { NO_EFFECTS, type LookEffects } from '../looks/effects';
+import { hasGrade, NO_EFFECTS, type LookEffects } from '../looks/effects';
 import { agreeingDepthScales, type DepthScales } from './depthAgree';
 import { WeatherParticles } from './particles';
 import { blurFor, postFragmentShader, postVertexShader } from './postShader';
@@ -247,11 +247,14 @@ export class PanoViewer {
     uNadir: { value: 1 },
     uOrigin: { value: new Vector3() },
     uGlow: { value: 0 },
+    uAtmo: { value: new Vector4(0, 0, 1, 1) },
+    uAtmoTint: { value: new Vector3(1, 1, 1) },
+    uAtmoSky: { value: new Vector4(0.5, 0.5, 0.5, 0) },
   };
 
   constructor(private readonly container: HTMLElement) {
     this.renderer = new WebGLRenderer({ antialias: false });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.ratio);
     this.canvas = this.renderer.domElement;
     this.canvas.className = 'pano-canvas';
     container.appendChild(this.canvas);
@@ -614,11 +617,23 @@ export class PanoViewer {
     v.w = fx.particles === 'rain' ? 1 : 0;
     this.shared.uFogTint.value.set(...fx.fogTint);
     this.shared.uGlow.value = fx.glow;
+    const a = this.shared.uAtmo.value;
+    a.y = hasGrade(fx) ? 1 : 0; // target; x eases towards it (stepAtmosphere)
+    a.z = fx.sat;
+    a.w = fx.bright;
+    this.shared.uAtmoTint.value.set(...fx.tint);
+    this.shared.uAtmoSky.value.set(...fx.skyColour, fx.sky);
     this.particles.set(fx.particles);
     this.requestRender();
   }
 
-  private putLook(slot: Slot, bitmap: ImageBitmap, now: number, fadeIn: boolean, reveal: boolean): void {
+  private putLook(
+    slot: Slot,
+    bitmap: ImageBitmap,
+    now: number,
+    fadeIn: boolean,
+    reveal: boolean,
+  ): void {
     const old = this.slotLook[slot];
     const shownBefore = old ? this.fadeOf(old, now) : 0;
     if (old) this.disposeTexture(old.tex);
@@ -693,7 +708,63 @@ export class PanoViewer {
     const ka = (u.uHasLookA!.value as number) > 0 ? (u.uLookKA!.value as number) : 0;
     const kb = (u.uHasLookB!.value as number) > 0 ? (u.uLookKB!.value as number) : 0;
     const reveal = u.uRevealA!.value as number;
-    return ka * reveal * (1 - mix) + kb * mix;
+    // Without a look the instant grade (with its particles) is what shows.
+    return Math.max(ka * reveal * (1 - mix) + kb * mix, this.shared.uAtmo.value.x);
+  }
+
+  /** Ease the instant grade in and out; true while it moves. */
+  private stepAtmosphere(): boolean {
+    const a = this.shared.uAtmo.value;
+    if (Math.abs(a.x - a.y) < 0.002) {
+      a.x = a.y;
+      return false;
+    }
+    a.x += (a.y - a.x) * 0.08;
+    return true;
+  }
+
+  // ---- dynamic resolution (Stage 5c) ----
+  private readonly maxRatio = Math.min(window.devicePixelRatio, 2);
+  private ratio = this.maxRatio;
+  private lastFrameAt = 0;
+  private frameEma = 16;
+  private fastRun = 0;
+
+  /** Smoothed frame time (ms) while animating; for the frame-time overlay. */
+  get frameMs(): number {
+    return this.frameEma;
+  }
+
+  /** The current render pixel ratio (lowered while frames are slow). */
+  get pixelRatio(): number {
+    return this.ratio;
+  }
+
+  /** While animating, slow frames (> 24 ms) lower the pixel ratio in 0.25 steps (floor 0.75);
+   * 90 fast frames (< 15 ms) in a row raise it back. */
+  private adaptResolution(now: number, animating: boolean): void {
+    const dt = now - this.lastFrameAt;
+    this.lastFrameAt = now;
+    if (!animating || dt > 250 || dt <= 0) {
+      this.fastRun = 0;
+      return;
+    }
+    this.frameEma += (dt - this.frameEma) * 0.15;
+    let next = this.ratio;
+    if (this.frameEma > 24 && this.ratio > 0.75) {
+      next = Math.max(0.75, this.ratio - 0.25);
+      this.frameEma = 16;
+    } else if (this.frameEma < 15) {
+      if (++this.fastRun > 90 && this.ratio < this.maxRatio) {
+        next = Math.min(this.maxRatio, this.ratio + 0.25);
+        this.fastRun = 0;
+      }
+    } else this.fastRun = 0;
+    if (next !== this.ratio) {
+      this.ratio = next;
+      this.renderer.setPixelRatio(next);
+      this.resize();
+    }
   }
 
   private gradeAt(slot: Slot, now: number): Grade {
@@ -951,8 +1022,7 @@ export class PanoViewer {
   private depthScalesFor(offset: Vec3): DepthScales | null {
     const grid = (slot: Slot): { data: Float32Array; width: number; height: number } | null => {
       const img = this.slotDepth[slot]?.image as
-        | { data: Float32Array; width: number; height: number }
-        | undefined;
+        { data: Float32Array; width: number; height: number } | undefined;
       return img?.data instanceof Float32Array ? img : null;
     };
     const a = grid('A');
@@ -1212,7 +1282,6 @@ export class PanoViewer {
     this.setView({ yaw: this.view.yaw + delta });
   }
 
-
   /** Mark the sun's direction (viewer frame), or null to hide the marker. */
   setSunMarker(dir: Vec3 | null): void {
     this.sun.set(dir);
@@ -1275,12 +1344,14 @@ export class PanoViewer {
     const uploading = this.stepUpload();
     const relaxing = this.applyGrades(now);
     const looking = this.applyLooks(now);
+    const atmosphering = this.stepAtmosphere();
     const weight = this.lookWeightShown();
     // Falling particles and rain ripples move by themselves.
-    const fxMoving =
-      weight > 0.01 && (this.particles.active || this.shared.uFx.value.w > 0);
+    const fxMoving = weight > 0.01 && (this.particles.active || this.shared.uFx.value.w > 0);
     this.shared.uFx.value.z = (now / 1000) % 3600;
-    if (animating || uploading || relaxing || looking || fxMoving) this.requestRender();
+    this.adaptResolution(now, animating || fxMoving);
+    if (animating || uploading || relaxing || looking || fxMoving || atmosphering)
+      this.requestRender();
     this.camera.fov = this.view.fov;
     this.camera.rotation.set(this.view.pitch * DEG, -this.view.yaw * DEG, 0);
     this.camera.updateProjectionMatrix();

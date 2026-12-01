@@ -1382,3 +1382,16 @@ input[type='range'] {
   font-size: 1rem !important;
   line-height: 1;
 }
+
+/* Frame-time overlay (?debug, ui/frameStats.ts): top centre, out of the way of the cards. */
+.frame-stats {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  font: 12px/1.4 ui-monospace, monospace;
+  pointer-events: none;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { effectsFor, hasEffects } from './effects';
+import { effectsFor, hasEffects, hasGrade, NO_EFFECTS } from './effects';
 import { DEFAULT_VIBE } from './params';
 
 describe('look effects', () => {
@@ -25,5 +25,17 @@ describe('look effects', () => {
     expect(fx.wet).toBe(1);
     expect(fx.fog).toBeGreaterThanOrEqual(0.025);
     expect(hasEffects(effectsFor({ ...DEFAULT_VIBE, prompt: 'a street on Mars' }))).toBe(false);
+  });
+
+  it('every preset has an instant grade for the plain photo (Stage 5c), the photo has none', () => {
+    const snow = effectsFor({ ...DEFAULT_VIBE, preset: 'snow' });
+    expect(hasGrade(snow)).toBe(true);
+    expect(snow.sat).toBeLessThan(1); // overcast: less colour
+    expect(snow.sky).toBeGreaterThan(0);
+    const night = effectsFor({ ...DEFAULT_VIBE, preset: 'rainy-night' });
+    expect(night.bright).toBeLessThan(0.5);
+    expect(effectsFor({ ...DEFAULT_VIBE, preset: 'cyberpunk' }).sat).toBeGreaterThan(1);
+    expect(hasGrade(NO_EFFECTS)).toBe(false);
+    expect(hasGrade(effectsFor(DEFAULT_VIBE))).toBe(false);
   });
 });

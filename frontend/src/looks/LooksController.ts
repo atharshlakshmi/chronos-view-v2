@@ -151,7 +151,8 @@ export class LooksController {
 
   /** The current vibe's depth effects (none for the photo or with effects off). */
   get effects(): LookEffects {
-    return this.active && this.blend.effects ? effectsFor(this.vibe) : NO_EFFECTS;
+    // Photo (B) shows the original: no grade or weather on it.
+    return this.active && this.showLook && this.blend.effects ? effectsFor(this.vibe) : NO_EFFECTS;
   }
 
   setBlend(b: Pick<Partial<LookBlend>, 'effects'>): void {
@@ -272,6 +273,7 @@ export class LooksController {
 
   setShowLook(on: boolean): void {
     this.showLook = on;
+    this.d.onBlend?.(this.blend, this.effects);
     void this.refresh(false, false);
   }
 

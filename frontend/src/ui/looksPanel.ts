@@ -128,9 +128,10 @@ export class LooksPanel implements LooksView {
         }
         break;
       case 'missing':
+        // Stage 5c: the instant grade stays on as the preset's light version.
         text = status.canGenerate
-          ? `${status.label}: not made for this spot yet.`
-          : `${status.label}: not made here. ${status.reason ?? ''}`;
+          ? `${status.label}: not made for this spot yet; showing a light version.`
+          : `${status.label}: not made here; showing a light version. ${status.reason ?? ''}`;
         if (status.canGenerate) action = 'Make it here';
         break;
       case 'working':

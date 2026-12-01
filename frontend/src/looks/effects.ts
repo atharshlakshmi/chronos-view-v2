@@ -18,6 +18,16 @@ export interface LookEffects {
   particles: ParticleKind | null;
   /** Glow around the look's bright lights (neon, lamps, lit windows), 0..1. */
   glow: number;
+  /**
+   * Instant grade (Stage 5c): the preset's mood on the plain photo while the hosted look is
+   * made, or instead of it when none can be. Saturation and brightness multipliers, a
+   * linear-light tint, and how far the sky (where depth says sky) moves to `skyColour`.
+   */
+  sat: number;
+  bright: number;
+  tint: [number, number, number];
+  sky: number;
+  skyColour: [number, number, number];
 }
 
 export const NO_EFFECTS: LookEffects = {
@@ -26,20 +36,51 @@ export const NO_EFFECTS: LookEffects = {
   wet: 0,
   particles: null,
   glow: 0,
+  sat: 1,
+  bright: 1,
+  tint: [1, 1, 1],
+  sky: 0,
+  skyColour: [0.5, 0.5, 0.5],
 };
 
 // Stage 5b: the hosted looks paint their own wet, reflecting streets, so the viewer's wet
 // ground is off for them (added on top it speckled the ground).
+// Grade values from the teammate's `test` branch (11-29), to be tuned against approved looks.
 const PRESET_EFFECTS: Record<string, Partial<LookEffects>> = {
-  snow: { fog: 0.009, fogTint: [1.02, 1.03, 1.06], particles: 'snow' },
+  snow: {
+    fog: 0.009,
+    fogTint: [1.02, 1.03, 1.06],
+    particles: 'snow',
+    sat: 0.5,
+    bright: 1.12,
+    tint: [0.96, 0.99, 1.07],
+    sky: 0.9,
+    skyColour: [0.6, 0.65, 0.72],
+  },
   'rainy-night': {
     fog: 0.01,
     fogTint: [0.9, 0.95, 1.05],
     wet: 0,
     particles: 'rain',
     glow: 0.45,
+    sat: 0.55,
+    bright: 0.3,
+    tint: [0.7, 0.84, 1.2],
+    sky: 1,
+    skyColour: [0.03, 0.045, 0.08],
   },
-  cyberpunk: { fog: 0.007, fogTint: [1.0, 0.9, 1.1], wet: 0, particles: 'rain', glow: 1 },
+  cyberpunk: {
+    fog: 0.007,
+    fogTint: [1.0, 0.9, 1.1],
+    wet: 0,
+    particles: 'rain',
+    glow: 1,
+    sat: 1.3,
+    bright: 0.35,
+    tint: [1.1, 0.78, 1.28],
+    sky: 1,
+    skyColour: [0.07, 0.03, 0.13],
+  },
 };
 
 /** Effects for what the user picked (none for the plain photo). */
@@ -62,5 +103,10 @@ export function effectsFor(v: Vibe): LookEffects {
 }
 
 export function hasEffects(fx: LookEffects): boolean {
-  return fx.fog > 0 || fx.wet > 0 || fx.particles !== null;
+  return fx.fog > 0 || fx.wet > 0 || fx.particles !== null || hasGrade(fx);
+}
+
+/** True when the preset changes the plain photo's colours (the instant grade). */
+export function hasGrade(fx: LookEffects): boolean {
+  return fx.sky > 0 || fx.sat !== 1 || fx.bright !== 1 || fx.tint.some((t) => t !== 1);
 }

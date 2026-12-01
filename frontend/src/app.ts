@@ -36,6 +36,7 @@ import { panoPixels } from './weather/panoPixels';
 import { WeatherController } from './weather/WeatherController';
 import { WeatherPanel } from './ui/weatherPanel';
 import { LooksController } from './looks/LooksController';
+import { showFrameStats } from './ui/frameStats';
 import { LooksPanel } from './ui/looksPanel';
 import { PlaceSearch } from './map/search';
 import { TourController } from './tour/TourController';
@@ -172,6 +173,7 @@ export async function startApp(): Promise<void> {
 
   const appRoot = el<HTMLElement>('#app');
   const viewer = new PanoViewer(viewerPane);
+  if (new URLSearchParams(location.search).has('debug')) showFrameStats(viewer, appRoot);
   const card = new CapturePanel(el<HTMLElement>('#capture-slot'));
   const info = new InfoPanel(card);
   const activity = new Activity(appRoot);

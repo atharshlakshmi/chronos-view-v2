@@ -72,6 +72,7 @@ uniform float uScreenH;
 uniform float uRain;
 varying float vFade;
 varying float vSoft;
+varying float vSize;
 varying vec3 vWorld;
 
 void main() {
@@ -108,6 +109,7 @@ void main() {
     gl_PointSize = clamp(size * uScreenH / 1000.0 / dist, 1.0, 72.0);
     vFade = edge * smoothstep(0.1, 0.35, dist) * mix(1.0, 0.35, vSoft);
   }
+  vSize = gl_PointSize;
   vWorld = world;
 }
 `;
@@ -123,14 +125,19 @@ uniform float uOpacity;
 uniform float uRain;
 varying float vFade;
 varying float vSoft;
+varying float vSize;
 varying vec3 vWorld;
 
 void main() {
   vec2 pc = gl_PointCoord - 0.5;
   float a;
   if (uRain > 0.5) {
-    // A thin vertical streak (rain falls nearly straight down on a level view).
-    a = (1.0 - smoothstep(0.015, 0.06, abs(pc.x))) * (1.0 - smoothstep(0.25, 0.5, abs(pc.y)));
+    // A thin vertical streak (rain falls nearly straight down on a level view), at least
+    // ~1.5 px wide: far streaks fade instead of flickering below a pixel (Stage 5c).
+    float w = max(0.06, 1.6 / vSize);
+    float thin = clamp(vSize * 0.06 / 1.6, 0.0, 1.0);
+    a = (1.0 - smoothstep(w * 0.3, w, abs(pc.x))) * (1.0 - smoothstep(0.25, 0.5, abs(pc.y)))
+      * mix(0.5, 1.0, thin);
   } else {
     a = 1.0 - smoothstep(mix(0.18, 0.0, vSoft), 0.5, length(pc));
   }
