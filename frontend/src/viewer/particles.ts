@@ -63,6 +63,7 @@ const vertexShader = /* glsl */ `
 attribute vec4 seed;
 uniform float uTime;
 uniform vec3 uCamPos;
+uniform vec3 uOrigin;   // world position of the current pano (the viewer re-centres each step)
 uniform vec3 uBox;
 uniform float uCentreY;
 uniform vec3 uVel;
@@ -93,7 +94,9 @@ void main() {
     p.z += cos(uTime * (0.45 + seed.y) + seed.w * 17.0) * uSway;
   }
   vec3 centre = uCamPos + vec3(0.0, uCentreY, 0.0);
-  vec3 rel = mod(p - centre + uBox * 0.5, uBox) - uBox * 0.5;
+  // The flakes live in absolute world space: when the viewer re-centres on the new pano at
+  // the end of a step, they stay where they were instead of jumping by the step (12-01).
+  vec3 rel = mod(p - (centre + uOrigin) + uBox * 0.5, uBox) - uBox * 0.5;
   vec3 world = centre + rel;
   vec4 mv = viewMatrix * vec4(world, 1.0);
   gl_Position = projectionMatrix * mv;
@@ -184,6 +187,7 @@ export class WeatherParticles {
       uniforms: {
         uTime: { value: 0 },
         uCamPos: { value: new Vector3() },
+        uOrigin: { value: new Vector3() },
         uBox: { value: new Vector3(...BOX) },
         uCentreY: { value: BOX_CENTRE_Y },
         uVel: { value: new Vector3(...k.velocity) },
@@ -211,6 +215,8 @@ export class WeatherParticles {
   /** Per frame: camera position, the current pano's depth (or null) and the look's weight. */
   update(o: {
     camPos: Vector3;
+    /** World position of the current pano (PanoViewer.origin). */
+    origin: Vector3;
     screenHeight: number;
     depth: Texture | null;
     rot: Matrix3;
@@ -220,6 +226,7 @@ export class WeatherParticles {
     const u = this.points.material.uniforms;
     u.uTime!.value = (performance.now() - this.start) / 1000;
     (u.uCamPos!.value as Vector3).copy(o.camPos);
+    (u.uOrigin!.value as Vector3).copy(o.origin);
     u.uScreenH!.value = o.screenHeight;
     u.uDepth!.value = o.depth;
     u.uHasDepth!.value = o.depth ? 1 : 0;

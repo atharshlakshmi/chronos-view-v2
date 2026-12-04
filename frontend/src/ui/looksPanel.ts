@@ -1,5 +1,6 @@
 import type { LookBlend, LooksView } from '../looks/LooksController';
-import { LOOK_PRESETS, type Vibe } from '../looks/params';
+import { effectsFor, hasEffects } from '../looks/effects';
+import { isArtistic, LOOK_PRESETS, MAX_PROMPT, type Vibe } from '../looks/params';
 
 export interface LooksPanelHandlers {
   onVibe: (v: Partial<Vibe>, generate?: boolean) => void;
@@ -10,15 +11,18 @@ export interface LooksPanelHandlers {
 }
 
 /**
- * The Looks card (opened from the top bar's wand): the three preset chips (Stage 5b), the
- * before/after toggle, the state of the look for the pano on screen and Weather effects. A
- * look is a finished picture (12-01: Snow is put on the photo itself by the backend), so
- * there are no Strength or Photo detail sliders.
+ * The Looks card (opened from the top bar's wand): the preset chips, a box to describe your
+ * own look (sent on Enter or Make, never while typing), the before/after toggle and the
+ * state of the look for the pano on screen; Options holds how the look is drawn (Strength,
+ * Photo detail, Weather effects).
  * It sits in the left column under the bar, like the settings menu.
  */
 export class LooksPanel implements LooksView {
   readonly el: HTMLElement;
   private readonly chips: HTMLElement;
+  private readonly prompt: HTMLInputElement;
+  private readonly amount: HTMLInputElement;
+  private readonly detail: HTMLInputElement;
   private readonly effects: HTMLInputElement;
   private readonly status: HTMLElement;
   private readonly bar: HTMLElement;
@@ -41,17 +45,58 @@ export class LooksPanel implements LooksView {
         </div>
       </div>
       <div class="looks__chips" role="listbox" aria-label="Presets"></div>
+      <form class="looks__prompt">
+        <input type="text" maxlength="${MAX_PROMPT}" placeholder="Your own look…" aria-label="Describe your own look" enterkeyhint="go" />
+        <button type="submit" class="btn">Make</button>
+      </form>
       <div class="looks__foot">
         <div class="looks__status" role="status"></div>
         <span class="looks__bar"><i></i></span>
         <button type="button" class="btn btn--primary looks__action" hidden></button>
       </div>
+      <details class="fold">
+        <summary>Options</summary>
+        <div class="fold__body">
+      <label class="field field--stack" title="How strongly the look shows over the photo"><span>Strength <b class="looks__amount-val"></b></span>
+        <input type="range" class="looks__amount" min="0" max="100" step="5" />
+      </label>
+      <label class="field field--stack" title="Keep the photo's own windows, signs and textures under the look's colours and light"><span>Photo detail <b class="looks__detail-val"></b></span>
+        <input type="range" class="looks__detail" min="0" max="100" step="5" />
+      </label>
       <label class="check" title="Fog by real distance, falling snow or rain (from depth)">
         <input type="checkbox" class="looks__effects" /> Weather effects
-      </label>`;
+      </label>
+        </div>
+      </details>`;
     anchor.after(this.el);
     this.chips = this.el.querySelector('.looks__chips')!;
+    this.prompt = this.el.querySelector('.looks__prompt input')!;
+    this.el.querySelector('form')!.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = this.prompt.value.trim();
+      if (text) h.onVibe({ preset: null, prompt: text });
+    });
+    // Emptying the field drops the typed look (and its status) and goes back to the photo.
+    this.prompt.addEventListener('input', () => {
+      const vibe = this.last?.vibe;
+      if (!this.prompt.value.trim() && vibe && !vibe.preset && vibe.prompt) {
+        h.onVibe({ preset: null, prompt: '' });
+      }
+    });
+    this.amount = this.el.querySelector('.looks__amount')!;
+    this.detail = this.el.querySelector('.looks__detail')!;
     this.effects = this.el.querySelector('.looks__effects')!;
+    const pct = (el: HTMLInputElement, cls: string): void => {
+      this.el.querySelector(cls)!.textContent = `${el.value}%`;
+    };
+    this.amount.addEventListener('input', () => {
+      pct(this.amount, '.looks__amount-val');
+      h.onBlend({ amount: Number(this.amount.value) / 100 });
+    });
+    this.detail.addEventListener('input', () => {
+      pct(this.detail, '.looks__detail-val');
+      h.onBlend({ detail: Number(this.detail.value) / 100 });
+    });
     this.effects.addEventListener('change', () => h.onBlend({ effects: this.effects.checked }));
     this.status = this.el.querySelector('.looks__status')!;
     this.bar = this.el.querySelector('.looks__bar i')!;
@@ -92,7 +137,20 @@ export class LooksPanel implements LooksView {
   render(state: Parameters<LooksView['render']>[0]): void {
     this.last = state;
     const { vibe, status, online, showLook, blend, hosted } = state;
+    if (document.activeElement !== this.amount) {
+      this.amount.value = String(Math.round(blend.amount * 100));
+    }
+    if (document.activeElement !== this.detail) {
+      this.detail.value = String(Math.round(blend.detail * 100));
+    }
+    this.el.querySelector('.looks__amount-val')!.textContent = `${this.amount.value}%`;
+    this.el.querySelector('.looks__detail-val')!.textContent = `${this.detail.value}%`;
     this.effects.checked = blend.effects;
+    // Painterly looks are shown as made: the photo's detail never goes over a painting.
+    const painted = isArtistic(vibe);
+    this.detail.disabled = painted;
+    this.detail.title = painted ? 'Not used for painted looks' : '';
+    if (document.activeElement !== this.prompt) this.prompt.value = vibe.preset ? '' : vibe.prompt;
     for (const b of this.chips.querySelectorAll<HTMLButtonElement>('.chip')) {
       const on = (b.dataset.preset || null) === vibe.preset && (!!vibe.preset || !vibe.prompt);
       b.classList.toggle('is-on', on);
@@ -125,15 +183,22 @@ export class LooksPanel implements LooksView {
         if (status.legacy) {
           text = `${status.label}: showing an older version that repaints everything.`;
           if (status.canGenerate) action = 'Make the weather version';
+        } else if (status.borrowed) {
+          // 12-01: baked from the looks nearby, so it matches them; the AI can make its own.
+          text = `${status.label}: taken from the looks nearby (no AI call).`;
+          if (status.canGenerate) action = 'Make it here';
         }
         break;
-      case 'missing':
-        // Stage 5c: the instant grade stays on as the preset's light version.
+      case 'missing': {
+        // Stage 5c: the instant grade stays on as the preset's light version (if it has one).
+        const light = blend.effects && hasEffects(effectsFor(vibe));
+        const shown = light ? 'showing a light version' : 'showing the photo';
         text = status.canGenerate
-          ? `${status.label}: not made for this spot yet; showing a light version.`
-          : `${status.label}: not made here; showing a light version. ${status.reason ?? ''}`;
+          ? `${status.label}: not made for this spot yet; ${shown}.`
+          : `${status.label}: not made here; ${shown}. ${status.reason ?? ''}`;
         if (status.canGenerate) action = 'Make it here';
         break;
+      }
       case 'working':
         text = `${status.label}: ${status.message === 'queued' ? 'queued' : status.message || 'working'}…`;
         progress = status.progress;

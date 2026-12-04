@@ -13,6 +13,7 @@
  * three.js compiles ShaderMaterial as GLSL ES 3.00, so textureGrad is available. We pass
  * gradients from a seam-free copy of u to avoid the 1-px mip-level seam where u wraps.
  */
+import { carryGlsl } from './carryShader';
 import { lookGlsl } from './lookShader';
 
 export const panoVertexShader = /* glsl */ `
@@ -69,6 +70,7 @@ export const panoFragmentShader = /* glsl */ `
 ${equirectGlsl}
 ${equirectSampleGlsl}
 ${lookGlsl}
+${carryGlsl}
 uniform sampler2D uPanoA;
 uniform sampler2D uPanoB;
 uniform mat3 uRotA; // viewer world -> camera (x right, y down, z forward)
@@ -99,6 +101,10 @@ uniform float uHasLookB;
 uniform float uLookKA;     // the look's weight (strength slider x fade in/out)
 uniform float uLookKB;
 uniform float uRevealA;    // < 1 while a new look grows in, up-facing surfaces first
+uniform sampler2D uCleanA; // the street under the rider (nadir patch) per pano, if uHasClean*
+uniform sampler2D uCleanB;
+uniform float uHasCleanA;
+uniform float uHasCleanB;
 varying vec3 vDir;
 
 const float INF = 1e9;
@@ -128,7 +134,8 @@ vec3 proxyDir(vec3 ro, vec3 rd, vec3 p) {
  * All flags are uniforms, so every sampler call stays in uniform control flow.
  */
 vec3 shadePano(sampler2D tex, sampler2D look, float hasLook, float k, float reveal, mat3 rot,
-               vec3 pos, sampler2D depth, float hasDepth, vec3 dir) {
+               vec3 pos, sampler2D depth, float hasDepth, vec3 dir, float carryK,
+               sampler2D clean, float hasClean) {
   vec3 d = uWarp > 0.5 ? proxyDir(uCam, dir, pos) : dir;
   vec3 dn = normalize(d);
   vec2 uv = equirectUv(rot, dn);
@@ -142,7 +149,12 @@ vec3 shadePano(sampler2D tex, sampler2D look, float hasLook, float k, float reve
     float order = hasDepth > 0.5 ? 1.0 - clamp(n.y, 0.0, 1.0) : 0.5;
     kk = k * smoothstep(0.0, 1.0, clamp(reveal * 1.5 - 0.5 * order, 0.0, 1.0));
   }
-  vec3 c = panoColour(tex, look, hasLook, kk, uv);
+  vec3 c = panoColour(tex, look, hasLook, kk, uv, clean, hasClean);
+  if (carryK > 0.0) {
+    // After a step: the previous pano's look settles into this one's (carryShader.ts).
+    vec4 carried = carriedLook(p + pos);
+    c = mix(c, carried.rgb, carryK * carried.a);
+  }
   float dist = length(p + pos - uCam);
   return weatherFx(c, tex, look, hasLook, kk, rot, dn, p, pos, dist, dir, n, hasDepth);
 }
@@ -172,13 +184,14 @@ vec4 sampleCompareB(vec3 dir) {
 void main() {
   vec3 dir = normalize(vDir);
   vec3 a = shadePano(uPanoA, uLookA, uHasLookA, uLookKA, uRevealA, uRotA, uPosA, uDepthA,
-                     uHasDepthA, dir);
+                     uHasDepthA, dir, uCarryK, uCleanA, uHasCleanA);
   a = max(a * uGainA + uOffA, 0.0);
   vec3 color = a;
   // All branches are uniform, so the derivatives inside the samplers stay well defined.
   if (uSplit >= 0.0) {
     vec3 b = uReproject > 0.5 ? sampleCompareB(dir).rgb
-      : shadePano(uPanoB, uLookB, 0.0, 0.0, 1.0, uRotB, uPosB, uDepthB, 0.0, dir);
+      : shadePano(uPanoB, uLookB, 0.0, 0.0, 1.0, uRotB, uPosB, uDepthB, 0.0, dir, 0.0, uCleanB,
+                  uHasCleanB);
     b = max(b * uGainB + uOffB, 0.0);
     color = gl_FragCoord.x / uResolution.x < uSplit ? a : b;
   } else if (uReproject > 0.5) {
@@ -187,7 +200,7 @@ void main() {
     color = mix(a, b, uMix);
   } else if (uMix > 0.0) {
     vec3 b = shadePano(uPanoB, uLookB, uHasLookB, uLookKB, 1.0, uRotB, uPosB, uDepthB,
-                       uHasDepthB, dir);
+                       uHasDepthB, dir, 0.0, uCleanB, uHasCleanB);
     b = max(b * uGainB + uOffB, 0.0);
     color = mix(a, b, uMix);
   }

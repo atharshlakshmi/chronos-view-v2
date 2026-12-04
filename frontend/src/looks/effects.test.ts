@@ -22,9 +22,18 @@ describe('look effects', () => {
   it('a typed prompt gets effects from its words', () => {
     const fx = effectsFor({ ...DEFAULT_VIBE, prompt: 'a foggy street in the rain' });
     expect(fx.particles).toBe('rain');
-    expect(fx.wet).toBe(1);
-    expect(fx.fog).toBeGreaterThanOrEqual(0.025);
+    // Hosted: the model paints the fog and wet street it was asked for.
+    expect(fx.wet).toBe(0);
+    expect(fx.fog).toBe(0);
+    expect(effectsFor({ ...DEFAULT_VIBE, prompt: 'the street at night' }).glow).toBeGreaterThan(0);
     expect(hasEffects(effectsFor({ ...DEFAULT_VIBE, prompt: 'a street on Mars' }))).toBe(false);
+  });
+
+  it('painterly looks get no weather or grade (12-01)', () => {
+    expect(hasEffects(effectsFor({ ...DEFAULT_VIBE, preset: 'watercolour' }))).toBe(false);
+    expect(hasEffects(effectsFor({ ...DEFAULT_VIBE, prompt: 'a snowy street as an oil painting' }))).toBe(false);
+    expect(effectsFor({ ...DEFAULT_VIBE, preset: 'film-noir' }).sat).toBe(0);
+    expect(hasGrade(effectsFor({ ...DEFAULT_VIBE, preset: 'autumn' }))).toBe(true);
   });
 
   it('every preset has an instant grade for the plain photo (Stage 5c), the photo has none', () => {

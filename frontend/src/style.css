@@ -385,6 +385,10 @@ select option {
   background: var(--accent-soft);
   border-color: rgb(244 183 64 / 0.45);
 }
+.looks__prompt {
+  display: flex;
+  gap: 6px;
+}
 .looks__prompt input,
 .tour__search input {
   width: 100%;

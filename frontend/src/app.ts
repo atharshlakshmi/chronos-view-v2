@@ -1,7 +1,7 @@
 import { BackendClient } from './backend/client';
 import { loadConfig } from './core/config';
 import { MissingTokenError, NoImageryError } from './core/errors';
-import { toEnu, type LatLng } from './core/geo';
+import { haversineM, toEnu, type LatLng } from './core/geo';
 import { isAbortError } from './core/http';
 import { Store } from './core/state';
 import type { PanoLink, PanoMetadata, SourceName } from './core/types';
@@ -36,6 +36,8 @@ import { panoPixels } from './weather/panoPixels';
 import { WeatherController } from './weather/WeatherController';
 import { WeatherPanel } from './ui/weatherPanel';
 import { LooksController } from './looks/LooksController';
+import { NadirPatches } from './depth/nadirPatches';
+import { effectiveDetail } from './looks/params';
 import { showFrameStats } from './ui/frameStats';
 import { LooksPanel } from './ui/looksPanel';
 import { PlaceSearch } from './map/search';
@@ -403,6 +405,55 @@ export async function startApp(): Promise<void> {
     onGenerate: () => void looks.generate(),
     onCancel: () => looks.cancel(),
   });
+  /**
+   * Panos near this one: its links, the pano on screen and its links, recently visited ones
+   * (for looks that take after their neighbours, and the street under the rider).
+   */
+  async function nearbyMetas(meta: PanoMetadata): Promise<PanoMetadata[]> {
+    const cur = store.get().current;
+    const ids = new Set([
+      ...meta.links.map((l) => l.panoId),
+      ...(cur ? [cur.panoId, ...cur.links.map((l) => l.panoId)] : []),
+      ...visited,
+    ]);
+    ids.delete(meta.panoId);
+    const source = sources[meta.source];
+    const metas = await Promise.all(
+      [...ids].slice(0, 16).map((id) => source.getMetadata(id).catch(() => null)),
+    );
+    return metas.filter((m): m is PanoMetadata => m !== null);
+  }
+
+  // ---------- the street under the rider (12-01): nadir patches from the neighbours' photos ----------
+  const nadir = new NadirPatches({ backend: () => (backendOnline ? backend : null) });
+  const NADIR_DELAY_MS = 1200; // after arriving: keeps backend work off the walking path
+  function showNadir(panoId: string): void {
+    void nadir.get(panoId).then((b) => viewer.setNadir(panoId, b ?? null));
+  }
+  function ensureNadir(meta: PanoMetadata): void {
+    if (!feel.hideRig) return;
+    setTimeout(() => {
+      if (store.get().current?.panoId !== meta.panoId) return;
+      void (async () => {
+        const near = await nearbyMetas(meta);
+        if (!viewer.hasNadir(meta.panoId)) {
+          const b = await nadir.ensure(meta, near);
+          if (b) viewer.setNadir(meta.panoId, b);
+        }
+        // The next panos along the street, so walking on shows them without the rider at once.
+        const ahead = near
+          .filter((m) => meta.links.some((l) => l.panoId === m.panoId))
+          .sort((a, b) => haversineM(meta, a) - haversineM(meta, b))
+          .slice(0, 2);
+        for (const m of ahead) {
+          void nadir
+            .ensure(m, [meta, ...near.filter((x) => x.panoId !== m.panoId)])
+            .then((b) => b?.close());
+        }
+      })();
+    }, NADIR_DELAY_MS);
+  }
+
   const looks = new LooksController(
     {
       backend: () => (backendOnline ? backend : null),
@@ -414,17 +465,22 @@ export async function startApp(): Promise<void> {
       captureSun: (meta) => weather.sunFor(meta),
       display: (panoId, bitmap, reveal) => viewer.setLook(panoId, bitmap, { reveal }),
       onBlend: (b, fx) => {
-        viewer.setLookStyle({ amount: b.amount, detail: b.detail });
+        viewer.setLookStyle({ amount: b.amount, detail: effectiveDetail(looks.vibe, b.detail) });
         viewer.setEffects(fx);
       },
       current: () => store.get().current,
       activity,
       onError: (err) => handleError(err),
+      // 12-01: looks take after styled neighbours (borrowed looks, a neighbour as reference).
+      nearby: (meta) => nearbyMetas(meta),
     },
     looksPanel,
   );
   looks.render();
-  viewer.setLookStyle({ amount: looks.blend.amount, detail: looks.blend.detail });
+  viewer.setLookStyle({
+    amount: looks.blend.amount,
+    detail: effectiveDetail(looks.vibe, looks.blend.detail),
+  });
   viewer.setEffects(looks.effects);
 
   // ---------- tours (Stage 6): place search, routes, a look for every stop ----------
@@ -550,6 +606,8 @@ export async function startApp(): Promise<void> {
   // While a walk key is held, the pano after the current step is fetched and decoded during
   // the step, so the next step starts the moment this one arrives (no pause at each pano).
   let prepared: { panoId: string; bitmap: Promise<ImageBitmap | null> } | null = null;
+  /** Recently visited panos, newest first (styled ones lend their looks to neighbours). */
+  let visited: string[] = [];
 
   function prepareNext(source: PanoSource, links: PanoLink[]): void {
     const backwards = viewer.walkKeyHeld;
@@ -652,6 +710,7 @@ export async function startApp(): Promise<void> {
           console.debug('[walk]', viewer.lastWarp, `${Math.hypot(e.x, e.y).toFixed(1)} m`);
       }
       ensureDepth(source, panoId);
+      showNadir(panoId);
 
       // Links can need a neighbourhood query: fetch them without delaying the image, and
       // show the arrows once we have arrived.
@@ -685,6 +744,9 @@ export async function startApp(): Promise<void> {
           prefetchDepth(source, links);
           void timeTravel.onArrive({ ...meta, links }, opts.kind === 'year' ? 'year' : 'other');
           tour.onArrive(meta);
+          visited = [meta.panoId, ...visited.filter((id) => id !== meta.panoId)].slice(0, 8);
+          looks.onArrive({ ...meta, links });
+          ensureNadir({ ...meta, links });
           continuePendingStep();
         })
         .catch((err: unknown) => {

@@ -44,6 +44,7 @@ import {
   depthMeshVertexShader,
 } from './depthShader';
 import { panoFragmentShader, panoVertexShader } from './panoShader';
+import { CARRY_FADE_MS } from './carryShader';
 import { SunMarker } from './sunMarker';
 import {
   IDENTITY,
@@ -141,6 +142,53 @@ interface Animation {
   resolve: () => void;
   /** Walks move at a walking speed (walkMotion.ts) along a curve (walkPath.ts). */
   walk: (WalkState & { dist: number; last: number; path: WalkPath }) | null;
+  /** B's depth mesh shows A's look where A saw the surface (carryShader.ts). */
+  carryFromA: boolean;
+}
+
+/** A pano's look carried over to the pano after it (carryShader.ts), and its weight. */
+interface LookCarry {
+  tex: Texture;
+  depth: DataTexture;
+  rot: Matrix3;
+  /** The carried pano's centre relative to the current pano (metres, viewer world). */
+  pos: Vector3;
+  k0: number;
+  k: number;
+  at: number;
+}
+
+type Uniforms = Record<string, { value: unknown }>;
+
+function carryUniforms(blank: Texture): Uniforms {
+  return {
+    uCarryLook: { value: blank },
+    uCarryDepth: { value: blank },
+    uCarryRig: { value: blank },
+    uCarryHasRig: { value: 0 },
+    uCarryRot: { value: new Matrix3() },
+    uCarryPos: { value: new Vector3() },
+    uCarryScale: { value: 1 },
+    uCarryK: { value: 0 },
+  };
+}
+
+function setCarry(
+  u: Uniforms,
+  c: { tex: Texture; depth: DataTexture; rot: Matrix3; pos: Vector3; scale?: number } | null,
+  blank: Texture,
+): void {
+  const rig = c?.depth.userData.rig as Texture | undefined;
+  u.uCarryLook!.value = c?.tex ?? blank;
+  u.uCarryDepth!.value = c?.depth ?? blank;
+  u.uCarryRig!.value = rig ?? blank;
+  u.uCarryHasRig!.value = rig ? 1 : 0;
+  if (c) {
+    (u.uCarryRot!.value as Matrix3).copy(c.rot);
+    (u.uCarryPos!.value as Vector3).copy(c.pos);
+  }
+  u.uCarryScale!.value = c?.scale ?? 1;
+  u.uCarryK!.value = 0;
 }
 
 /** A walk that arrived at speed hands it to the next step if that starts this soon. */
@@ -207,6 +255,13 @@ export class PanoViewer {
   };
   /** Off: steps show every capture in its own colours straight away. */
   matchColours = true;
+  /** Off: a walking step swaps one pano's look for the next (no carry; for A/B checks). */
+  carryLooks = true;
+  /** The previous pano's look still settling into the current one after a step. */
+  private lookCarry: LookCarry | null = null;
+  /** The street under the rider per slot (nadir patch, depth/nadirPatches.ts). */
+  private readonly slotClean: Record<Slot, Texture | null> = { A: null, B: null };
+  private hideRig = true;
   /** Speed and direction at the end of the last walk step, for a seamless next step. */
   private carry: { v: number; at: number; dir: Vec3 } | null = null;
   private readonly cleanup: (() => void)[] = [];
@@ -296,6 +351,11 @@ export class PanoViewer {
         uLookKA: { value: 0 },
         uLookKB: { value: 0 },
         uRevealA: { value: 1 },
+        uCleanA: { value: blank },
+        uCleanB: { value: blank },
+        uHasCleanA: { value: 0 },
+        uHasCleanB: { value: 0 },
+        ...carryUniforms(blank),
         ...this.shared,
         uProxy: {
           value: new Vector3(
@@ -341,6 +401,7 @@ export class PanoViewer {
   ): void {
     this.clearCompare();
     this.finishTransition();
+    this.clearLookCarry();
     this.setSlot('A', panoId, bitmap, meta);
     this.measureSlot('A', panoId, bitmap, look);
     if (look) this.putLook('A', look, performance.now(), false, false);
@@ -389,6 +450,8 @@ export class PanoViewer {
     const carry = this.carry && now - this.carry.at < CARRY_SPEED_MS ? this.carry : null;
     this.carry = null;
     const walking = !!opts.transition.mixAt && dist > 0.3;
+    if (!walking) this.clearLookCarry();
+    const carryFromA = mode === 'depth' && this.setupStepCarry(walking);
     // A continued walk curves out of the previous step's direction (no corner at the pano).
     const path = walking ? walkPath(opts.offset, carry?.dir ?? null) : null;
     return new Promise((resolve) => {
@@ -399,6 +462,7 @@ export class PanoViewer {
         mode,
         resolve,
         walk: path ? { dist: path.length, s: 0, v: carry?.v ?? 0, last: now, path } : null,
+        carryFromA,
       };
       this.requestRender();
     });
@@ -566,6 +630,7 @@ export class PanoViewer {
       return;
     }
     const now = performance.now();
+    if (slot === 'A') this.clearLookCarry(); // a new or no look here: nothing to settle into
     if (bitmap) {
       this.putLook(slot, bitmap, now, true, !!opts.reveal);
       void imageStats(bitmap).then((st) => {
@@ -605,8 +670,58 @@ export class PanoViewer {
 
   /** Blur the camera rig (car, cyclist) in the nadir, and let the other pano cover it mid-step. */
   setHideRig(on: boolean): void {
+    this.hideRig = on;
     this.shared.uNadir.value = on ? 1 : 0;
+    this.applyClean('A');
+    this.applyClean('B');
     this.requestRender();
+  }
+
+  /**
+   * The street under the rider for a pano on screen or in transit (nadir.png); null drops
+   * it. The bitmap is owned (closed) by the viewer.
+   */
+  setNadir(panoId: string, bitmap: ImageBitmap | null): void {
+    const slot = this.slotOf(panoId);
+    if (!slot) {
+      bitmap?.close();
+      return;
+    }
+    this.dropClean(slot);
+    if (bitmap) {
+      const tex = this.makeTexture(bitmap);
+      tex.wrapT = ClampToEdgeWrapping;
+      this.slotClean[slot] = tex;
+    }
+    this.applyClean(slot);
+    this.requestRender();
+  }
+
+  /** True once a pano on screen shows the street under its rider. */
+  hasNadir(panoId: string): boolean {
+    const slot = this.slotOf(panoId);
+    return !!slot && !!this.slotClean[slot];
+  }
+
+  private applyClean(slot: Slot): void {
+    const tex = this.slotClean[slot];
+    const on = !!tex && this.hideRig ? 1 : 0;
+    const u = this.material.uniforms;
+    u[`uClean${slot}`]!.value = tex ?? this.blank;
+    u[`uHasClean${slot}`]!.value = on;
+    const mu = this.depthPass?.meshes[slot].material.uniforms;
+    if (mu) {
+      mu.uClean!.value = tex ?? this.blank;
+      mu.uHasClean!.value = on;
+    }
+  }
+
+  private dropClean(slot: Slot): void {
+    const tex = this.slotClean[slot];
+    if (!tex) return;
+    this.slotClean[slot] = null;
+    this.disposeTexture(tex);
+    this.applyClean(slot);
   }
 
   private applyEffects(): void {
@@ -799,6 +914,7 @@ export class PanoViewer {
     this.slotPhotoStats[slot] = null;
     this.slotGrade[slot] = null;
     this.dropLook(slot);
+    this.dropClean(slot);
     const u = this.material.uniforms;
     this.disposeTexture(u[`uPano${slot}`]!.value as Texture);
     u[`uPano${slot}`]!.value = this.makeTexture(bitmap);
@@ -934,6 +1050,9 @@ export class PanoViewer {
             uOff: { value: new Vector3() },
             uRig: { value: this.blank },
             uHasRig: { value: 0 },
+            uClean: { value: this.blank },
+            uHasClean: { value: 0 },
+            ...carryUniforms(this.blank),
             ...this.shared,
           },
           side: DoubleSide,
@@ -1016,6 +1135,7 @@ export class PanoViewer {
       (mu.uRot!.value as Matrix3).copy(u[`uRot${slot}`]!.value as Matrix3);
       (mu.uPos!.value as Vector3).set(...(slot === 'A' ? ([0, 0, 0] as Vec3) : offset));
       mu.uScale!.value = scales ? (slot === 'A' ? scales.a : scales.b) : 1;
+      this.applyClean(slot);
     }
   }
 
@@ -1053,6 +1173,9 @@ export class PanoViewer {
       const mu = pass.meshes[slot].material.uniforms;
       mu.uPano!.value = u[`uPano${slot}`]!.value;
       (mu.uCamPos!.value as Vector3).copy(cam);
+      // Carried looks: A keeps fading the one before it; B shows A's at A's own weight.
+      mu.uCarryK!.value =
+        slot === 'A' ? (this.lookCarry?.k ?? 0) : this.anim?.carryFromA ? u.uLookKA!.value : 0;
     }
     const { position, far } = this.camera;
     const saved = position.clone();
@@ -1155,6 +1278,7 @@ export class PanoViewer {
   }
 
   private clearSlot(slot: Slot): void {
+    this.dropClean(slot);
     const u = this.material.uniforms[`uPano${slot}`]!;
     this.disposeTexture(u.value as Texture);
     u.value = this.blank;
@@ -1176,6 +1300,65 @@ export class PanoViewer {
     (u.uPosB!.value as Vector3).set(0, 0, 0);
   }
 
+  /**
+   * Point the depth meshes at their carried looks for a walking step: A keeps fading the
+   * look carried from the pano before it; B shows A's look where A saw the surface. Returns
+   * whether B carries A's look.
+   */
+  private setupStepCarry(walking: boolean): boolean {
+    const pass = this.depthPass;
+    if (!pass) return false;
+    const u = this.material.uniforms;
+    const ma = pass.meshes.A.material.uniforms as Uniforms;
+    const mb = pass.meshes.B.material.uniforms as Uniforms;
+    setCarry(ma, this.lookCarry, this.blank);
+    const layer = this.slotLook.A;
+    const depth = this.slotDepth.A;
+    // Look to look only: onto a plain photo the carry left hard-edged photo patches wherever
+    // A saw nothing (checked 12-01), where a plain crossfade stays soft.
+    const on =
+      walking && this.carryLooks && !!layer && !!depth && layer.fade.to > 0 && !!this.slotLook.B;
+    setCarry(
+      mb,
+      on
+        ? {
+            tex: layer!.tex,
+            depth: depth!,
+            rot: u.uRotA!.value as Matrix3,
+            pos: new Vector3(0, 0, 0),
+            scale: ma.uScale!.value as number,
+          }
+        : null,
+      this.blank,
+    );
+    return on;
+  }
+
+  /** Fade the carried look out after arrival; true while it runs. */
+  private stepLookCarry(now: number): boolean {
+    const c = this.lookCarry;
+    if (!c) return false;
+    const t = clamp((now - c.at) / CARRY_FADE_MS, 0, 1);
+    c.k = c.k0 * (1 - t * t * (3 - 2 * t));
+    if (t >= 1) {
+      this.clearLookCarry();
+      return false;
+    }
+    this.material.uniforms.uCarryK!.value = c.k;
+    return true;
+  }
+
+  private clearLookCarry(): void {
+    const c = this.lookCarry;
+    if (!c) return;
+    this.lookCarry = null;
+    this.disposeTexture(c.tex);
+    c.depth.dispose();
+    setCarry(this.material.uniforms as Uniforms, null, this.blank);
+    if (this.depthPass)
+      setCarry(this.depthPass.meshes.A.material.uniforms as Uniforms, null, this.blank);
+  }
+
   /** End the running transition: B becomes the current pano, with the camera at its centre. */
   private finishTransition(): void {
     const anim = this.anim;
@@ -1192,6 +1375,33 @@ export class PanoViewer {
       this.origin.add(new Vector3(...anim.opts.offset));
       this.shared.uOrigin.value.copy(this.origin);
     }
+    // A's look settles into B's after arrival: keep A's look and depth for the fade.
+    let next: LookCarry | null = null;
+    const layerA = this.slotLook.A;
+    const depthA = this.slotDepth.A;
+    if (anim.carryFromA && layerA && depthA && this.slotDepth.B) {
+      const k0 = u.uLookKA!.value as number;
+      next = {
+        tex: layerA.tex,
+        depth: depthA,
+        rot: (u.uRotA!.value as Matrix3).clone(),
+        pos: new Vector3(...anim.opts.offset).negate(),
+        k0,
+        k: k0,
+        at: performance.now(),
+      };
+      this.slotLook.A = null; // now owned by the carry
+      this.slotDepth.A = null;
+      u.uLookA!.value = this.blank;
+      u.uHasLookA!.value = 0;
+      u.uLookKA!.value = 0;
+    }
+    this.clearLookCarry();
+    this.dropClean('A');
+    this.slotClean.A = this.slotClean.B;
+    this.slotClean.B = null;
+    this.applyClean('A');
+    this.applyClean('B');
     this.disposeTexture(u.uPanoA!.value as Texture);
     u.uPanoA!.value = u.uPanoB!.value;
     (u.uRotA!.value as Matrix3).copy(u.uRotB!.value as Matrix3);
@@ -1221,6 +1431,11 @@ export class PanoViewer {
     u.uDepthB!.value = this.blank;
     u.uHasDepthB!.value = 0;
     this.setSlotDepth('A', depthB);
+    if (next) {
+      this.lookCarry = next;
+      setCarry(u, next, this.blank);
+      u.uCarryK!.value = next.k;
+    }
     this.resetMotion();
     this.requestRender();
     anim.resolve();
@@ -1345,12 +1560,13 @@ export class PanoViewer {
     const relaxing = this.applyGrades(now);
     const looking = this.applyLooks(now);
     const atmosphering = this.stepAtmosphere();
+    const settling = this.stepLookCarry(now);
     const weight = this.lookWeightShown();
     // Falling particles and rain ripples move by themselves.
     const fxMoving = weight > 0.01 && (this.particles.active || this.shared.uFx.value.w > 0);
     this.shared.uFx.value.z = (now / 1000) % 3600;
     this.adaptResolution(now, animating || fxMoving);
-    if (animating || uploading || relaxing || looking || fxMoving || atmosphering)
+    if (animating || uploading || relaxing || looking || fxMoving || atmosphering || settling)
       this.requestRender();
     this.camera.fov = this.view.fov;
     this.camera.rotation.set(this.view.pitch * DEG, -this.view.yaw * DEG, 0);
@@ -1369,6 +1585,7 @@ export class PanoViewer {
     if (this.particles.active && weight > 0.01 && !this.debugDepth) {
       this.particles.update({
         camPos: cam,
+        origin: this.origin,
         screenHeight: this.renderer.getDrawingBufferSize(new Vector2()).y,
         depth: this.slotDepth.A,
         rot: u.uRotA!.value as Matrix3,
@@ -1574,6 +1791,9 @@ export class PanoViewer {
       this.slotDepth[slot]?.dispose();
       this.dropLook(slot);
     }
+    this.clearLookCarry();
+    this.dropClean('A');
+    this.dropClean('B');
     for (const t of this.depthPreload.values()) t.dispose();
     this.particles.dispose();
     if (this.post) {

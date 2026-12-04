@@ -92,6 +92,11 @@ export function routeLength(stops: readonly LatLng[]): number {
   return m;
 }
 
+/** Tours are made from presets only (a typed look is one pano's; 12-01, PLAN). */
+function tourable(v: Vibe): boolean {
+  return hasLook(v) && !!v.preset;
+}
+
 function sameVibe(l: RouteLook, v: Vibe, consistency: Consistency): boolean {
   return (
     (l.vibe.preset ?? null) === (v.preset ?? null) &&
@@ -381,7 +386,7 @@ export class TourController {
   async generate(consistency: Consistency = this.consistency): Promise<void> {
     const backend = this.d.backend();
     const route = this.route;
-    if (!backend || !route || this.job || !hasLook(this.d.vibe())) return;
+    if (!backend || !route || this.job || !tourable(this.d.vibe())) return;
     this.recording = false;
     const activityId = `tour:${++this.seq}`;
     const label = vibeLabel(this.d.vibe());
@@ -557,9 +562,9 @@ export class TourController {
       playing: this.playing,
       online: this.online,
       canGenerate:
-        this.online && !!this.route && this.route.stops.length > 0 && hasLook(v) && !this.job,
-      vibeLabel: hasLook(v) ? vibeLabel(v) : '',
-      preset: hasLook(v) ? v.preset : null,
+        this.online && !!this.route && this.route.stops.length > 0 && tourable(v) && !this.job,
+      vibeLabel: tourable(v) ? vibeLabel(v) : '',
+      preset: tourable(v) ? v.preset : null,
       consistency: this.consistency,
       readyStops: look ? Object.keys(look.stops).filter((id) => ids.has(id)).length : 0,
     });

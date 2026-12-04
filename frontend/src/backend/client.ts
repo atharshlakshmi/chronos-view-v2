@@ -53,6 +53,23 @@ export interface LookParams {
   scope?: 'regions' | null;
   /** Stage 5b: "hosted" = made by the image-edit model behind the free API (absent = local). */
   engine?: 'hosted' | null;
+  /**
+   * How the look was tied to others (set by the backend, never asked for by the app):
+   * tours "shared"; walking (12-01) "neighbour" = made with a styled neighbour as reference,
+   * "borrowed" = baked from styled neighbours without a model call.
+   */
+  consistency?: string | null;
+  anchor?: string | null;
+}
+
+/** Where a pano sits (as the viewer places it) and, for a source, which of its looks. */
+export interface LookPlace {
+  panoId: string;
+  lat: number;
+  lng: number;
+  heading: number;
+  rotation: [number, number, number] | null;
+  key?: string;
 }
 
 export interface LookInfo {
@@ -63,6 +80,7 @@ export interface LookInfo {
   params: LookParams;
   label: string;
   seconds?: number;
+  createdAt?: number;
 }
 
 /** A stop of a saved route (data/routes/<id>.json); mirrors backend/api/tour_service.py. */
@@ -187,12 +205,46 @@ export class BackendClient {
     params: LookParams,
     image: Blob | null,
     signal?: AbortSignal,
+    near?: { at: LookPlace; reference: LookPlace },
   ): Promise<LookRequest> {
     const form = new FormData();
     form.set('panoId', panoId);
     form.set('params', JSON.stringify(params));
+    if (near) {
+      form.set('at', JSON.stringify(near.at));
+      form.set('reference', JSON.stringify(near.reference));
+    }
     if (image) form.set('image', image, 'equirect.jpg');
     const res = await this.call('/looks', { method: 'POST', body: form, signal });
+    return (await res.json()) as LookRequest;
+  }
+
+  /**
+   * The street under the rider, from the neighbours' photos (backend api/neighbours.py
+   * clean_nadir); resolves when nadir.png exists. 409 when the pano has no depth yet.
+   */
+  async cleanNadir(at: LookPlace, neighbours: LookPlace[], signal?: AbortSignal): Promise<void> {
+    const form = new FormData();
+    form.set('at', JSON.stringify(at));
+    form.set('neighbours', JSON.stringify(neighbours));
+    const res = await this.call('/nadir', { method: 'POST', body: form, signal });
+    const body = (await res.json()) as { status: string; job?: JobStatus<unknown> };
+    if (body.status !== 'done' && body.job)
+      await this.waitForJob(body.job.id, { signal, intervalMs: 600 });
+  }
+
+  /** A look baked from styled neighbours (no model call); 409 when they can't make it. */
+  async borrowLook(
+    at: LookPlace,
+    params: LookParams,
+    sources: LookPlace[],
+    signal?: AbortSignal,
+  ): Promise<LookRequest> {
+    const form = new FormData();
+    form.set('at', JSON.stringify(at));
+    form.set('params', JSON.stringify(params));
+    form.set('sources', JSON.stringify(sources));
+    const res = await this.call('/looks/borrow', { method: 'POST', body: form, signal });
     return (await res.json()) as LookRequest;
   }
 

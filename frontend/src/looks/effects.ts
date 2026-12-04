@@ -2,10 +2,10 @@
  * Depth-based weather effects that come with a look (11-29): fog by real distance, wet
  * ground with reflections, and falling snow or rain. They are drawn by the viewer over the
  * look (never over the plain photo) and fade with it. Presets have fixed effects; a typed
- * prompt gets them from its words ("rain", "snow", "fog", "night").
+ * prompt gets falling snow or rain and glow from its words ("snow", "rain", "night").
  */
 import type { ParticleKind } from '../viewer/particles';
-import type { Vibe } from './params';
+import { isArtistic, type Vibe } from './params';
 
 export interface LookEffects {
   /** Fog density, 1/m (0.01 ≈ 63% veiled at 100 m). */
@@ -81,24 +81,40 @@ const PRESET_EFFECTS: Record<string, Partial<LookEffects>> = {
     sky: 1,
     skyColour: [0.07, 0.03, 0.13],
   },
+  // Back 12-01; grades from the `test` branch (Sunlight, Autumn), Film noir as a dark,
+  // colourless night. Painterly presets have none (`isArtistic`).
+  sunlight: { sat: 1.12, bright: 1.06, tint: [1.07, 1.02, 0.9] },
+  autumn: {
+    fog: 0.0035,
+    fogTint: [1.05, 1.0, 0.92],
+    sat: 1.25,
+    tint: [1.1, 1.0, 0.82],
+  },
+  'film-noir': {
+    fog: 0.008,
+    fogTint: [1, 1, 1],
+    glow: 0.5,
+    sat: 0,
+    bright: 0.45,
+    sky: 1,
+    skyColour: [0.05, 0.05, 0.05],
+  },
 };
 
 /** Effects for what the user picked (none for the plain photo). */
 export function effectsFor(v: Vibe): LookEffects {
+  // A painting with 3D snow, fog or a photo grade on it reads as a mistake.
+  if (isArtistic(v)) return { ...NO_EFFECTS };
   const fx: LookEffects = { ...NO_EFFECTS, ...(PRESET_EFFECTS[v.preset ?? ''] ?? {}) };
   const words = v.prompt.toLowerCase();
   if (!words) return fx;
-  if (/\b(snow|snowy|snowing|blizzard|winter)\b/.test(words)) {
-    fx.particles = 'snow';
-    fx.fog = Math.max(fx.fog, 0.008);
-  }
+  // Typed looks are hosted and the model paints the air and ground they ask for (fog, wet
+  // streets): the viewer adds only what moves or shines.
+  if (/\b(snow|snowy|snowing|blizzard|winter)\b/.test(words)) fx.particles = 'snow';
   if (/\b(rain|rainy|raining|storm|stormy|downpour|drizzle)\b/.test(words)) {
     fx.particles = fx.particles ?? 'rain';
-    fx.wet = Math.max(fx.wet, 1);
-    fx.fog = Math.max(fx.fog, 0.01);
   }
-  if (/\b(wet|puddles?)\b/.test(words)) fx.wet = Math.max(fx.wet, 0.8);
-  if (/\b(fog|foggy|mist|misty|haze|hazy)\b/.test(words)) fx.fog = Math.max(fx.fog, 0.025);
+  if (/\b(night|midnight)\b/.test(words)) fx.glow = Math.max(fx.glow, 0.45);
   return fx;
 }
 

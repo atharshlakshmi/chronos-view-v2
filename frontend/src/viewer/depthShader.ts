@@ -18,6 +18,7 @@
  * bottom of the pano) gets almost no weight, so the other pano covers the street there;
  * otherwise the next pano's rider is painted onto the street ahead.
  */
+import { carryGlsl } from './carryShader';
 import { lookGlsl } from './lookShader';
 import { equirectGlsl, equirectSampleGlsl } from './panoShader';
 
@@ -54,6 +55,7 @@ export const depthMeshFragmentShader = /* glsl */ `
 ${equirectGlsl}
 ${equirectSampleGlsl}
 ${lookGlsl}
+${carryGlsl}
 uniform sampler2D uPano;
 uniform sampler2D uLook;
 uniform float uHasLook;
@@ -65,6 +67,8 @@ uniform float uHasGeo;
 uniform vec2 uEdge;  // log-depth jump where the weight starts / finishes dropping
 uniform vec3 uGain;  // colour grade, linear light (viewer/colourMatch.ts)
 uniform vec3 uOff;
+uniform sampler2D uClean;  // the street under the rider (nadir patch), if uHasClean
+uniform float uHasClean;
 uniform sampler2D uRig;  // camera rig mask, 1 = rig (rig.png)
 uniform float uHasRig;
 in vec3 vWorld;
@@ -85,7 +89,11 @@ void main() {
   vec3 n = cross(dFdx(vWorld), dFdy(vWorld));
   n = length(n) > 1e-12 ? normalize(n) : -view;
   if (dot(n, view) > 0.0) n = -n;
-  vec3 c = panoColour(uPano, uLook, uHasLook, uLookK, uv);
+  vec3 c = panoColour(uPano, uLook, uHasLook, uLookK, uv, uClean, uHasClean);
+  if (uCarryK > 0.0) {
+    vec4 carried = carriedLook(vWorld);
+    c = mix(c, carried.rgb, uCarryK * carried.a);
+  }
   c = weatherFx(c, uPano, uLook, uHasLook, uLookK, uRot, dir, rel, uPos,
                 length(vWorld - uCamPos), view, n, uHasGeo);
   c = max(c * uGain + uOff, 0.0);

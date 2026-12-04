@@ -9,7 +9,9 @@
  *    street above them).
  *  - Glow (Stage 5b): bright, saturated light in the look (neon, lamps, lit windows) bleeds
  *    into its surroundings, from two blurred levels of the look (a cheap bloom in pano space).
- *  - Nadir: the camera rig (car, cyclist) under each pano is blurred away.
+ *  - Nadir: the person who took the photos (rider, bike) is replaced by the street under them
+ *    (nadir.png from the neighbours' photos, depth/nadirPatches.ts) when the pano has one;
+ *    otherwise the bottom of the pano is blurred.
  *
  * Needs equirectGlsl and equirectSampleGlsl first (panoShader.ts). Fragment shaders only.
  */
@@ -63,12 +65,26 @@ vec3 nadirBlur(sampler2D t, vec2 uv, vec3 c) {
   return mix(c, textureLod(t, vec2(uv.x, min(uv.y, 0.86)), lodFor(t, 48.0)).rgb, k);
 }
 
+// First row of a nadir patch as a fraction of the pano's height (depth/nadirPatches.ts).
+const float NADIR_V0 = 0.55;
+
+/** The photo, with the street under the rider from its nadir patch (hasClean uniform). */
+vec3 photoAt(sampler2D photo, sampler2D clean, float hasClean, vec2 uv) {
+  vec3 p = sampleEquirect(photo, uv).rgb;
+  if (hasClean > 0.5) {
+    vec4 c = sampleEquirect(clean, vec2(uv.x, (uv.y - NADIR_V0) / (1.0 - NADIR_V0)));
+    return mix(p, c.rgb, c.a * step(NADIR_V0, uv.y));
+  }
+  return nadirBlur(photo, uv, p);
+}
+
 /**
- * Photo, or the look over it with weight k. hasLook must be uniform (the samplers inside use
- * derivatives); k may vary per pixel (the reveal).
+ * Photo, or the look over it with weight k. hasLook and hasClean must be uniform (the
+ * samplers inside use derivatives); k may vary per pixel (the reveal).
  */
-vec3 panoColour(sampler2D photo, sampler2D look, float hasLook, float k, vec2 uv) {
-  vec3 p = nadirBlur(photo, uv, sampleEquirect(photo, uv).rgb);
+vec3 panoColour(sampler2D photo, sampler2D look, float hasLook, float k, vec2 uv,
+                sampler2D clean, float hasClean) {
+  vec3 p = photoAt(photo, clean, hasClean, uv);
   if (hasLook < 0.5) return p;
   vec3 l = nadirBlur(look, uv, sampleEquirect(look, uv).rgb);
   if (uDetail > 0.0) {
@@ -141,7 +157,7 @@ vec3 weatherFx(vec3 col, sampler2D photo, sampler2D look, float hasLook, float k
     r.y = max(r.y, 0.02);
     // Where the reflected ray meets the street: about a facade's distance away.
     vec3 target = pos + normalize(r) * 18.0;
-    vec3 refl = panoColour(photo, look, hasLook, k, equirectUv(rot, normalize(target)));
+    vec3 refl = panoColour(photo, look, hasLook, k, equirectUv(rot, normalize(target)), photo, 0.0);
     float fresnel = 0.04 + 0.96 * pow(1.0 - clamp(dot(-view, n), 0.0, 1.0), 5.0);
     float wet = ground * a;
     col *= 1.0 - 0.32 * wet;

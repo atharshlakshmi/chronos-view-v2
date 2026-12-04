@@ -5,12 +5,35 @@ import { panoRotation } from '../viewer/viewMath';
 import { LooksController, type LooksView } from './LooksController';
 import {
   DEFAULT_VIBE,
+  effectiveDetail,
   findLook,
+  isArtistic,
   findLookOrLegacy,
   lookParams,
   sameParams,
   sunInImage,
+  vibeLabel,
 } from './params';
+
+describe('typed and painterly looks (12-01)', () => {
+  it('a typed look is sent trimmed to the hosted model; a preset wins over old text', () => {
+    const rot = panoRotation(0);
+    const typed = lookParams({ ...DEFAULT_VIBE, prompt: '  a foggy autumn morning ' }, null, rot);
+    expect(typed).toMatchObject({ preset: null, prompt: 'a foggy autumn morning', engine: 'hosted', scope: null });
+    expect(lookParams({ ...DEFAULT_VIBE, prompt: 'x'.repeat(400) }, null, rot).prompt).toHaveLength(300);
+    expect(vibeLabel({ ...DEFAULT_VIBE, prompt: 'neon rain' })).toBe('“neon rain”');
+    expect(lookParams({ ...DEFAULT_VIBE, preset: 'autumn' }, null, rot).scope).toBe('regions');
+  });
+
+  it('painterly looks never get the photo detail back', () => {
+    expect(isArtistic({ preset: 'pixel-art', prompt: '' })).toBe(true);
+    expect(isArtistic({ preset: 'film-noir', prompt: '' })).toBe(false);
+    expect(isArtistic({ preset: null, prompt: 'the square as a watercolor sketch' })).toBe(true);
+    expect(isArtistic({ preset: null, prompt: 'a street lit by oil lamps' })).toBe(false);
+    expect(effectiveDetail({ preset: 'watercolour', prompt: '' }, 0.6)).toBe(0);
+    expect(effectiveDetail({ preset: 'snow', prompt: '' }, 0.6)).toBe(0.6);
+  });
+});
 
 describe('sunInImage', () => {
   it('puts the sun where the equirect shows that compass direction', () => {
