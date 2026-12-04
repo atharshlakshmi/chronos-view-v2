@@ -4,7 +4,7 @@ A plain-language guide to what the app does and how. Setup is in [README.md](REA
 
 ## The idea
 
-Walk down real streets in 360°, go back in time to see the same spot in earlier years, see the real weather and sun at the moment each photo was taken, and reimagine the street with AI (snow, a rainy night, a cyberpunk city) while keeping its buildings. Only free services are used:
+Walk down real streets in 360°, go back in time to see the same spot in earlier years, see the real weather and sun at the moment each photo was taken, and reimagine the street with AI (snow, a rainy night, a cyberpunk city, a watercolour, or anything you describe) while keeping its buildings, with neighbouring spots matching as you walk. Only free services are used:
 
 | Service | Used for |
 |---|---|
@@ -37,7 +37,7 @@ Less-used settings are folded away (**Options** in Looks; **Walking options** an
 | Map | Green lines show 360° coverage; click one to open the nearest panorama. Violet dots mark places photographed in several years. |
 | Look around | Drag, scroll or `+` `−` to zoom, arrow keys to turn. Every panorama is levelled and pointed north. The page address remembers the spot and view. |
 | Walk | Click an arrow on the ground for one step, or hold ↑ to keep walking; letting go slows you onto the nearest panorama. Walking pace by default; **Shift + ↑** glides; **⚙ → Speed** picks Walk, Brisk or Glide. |
-| Feel | A smooth path with no corner at each panorama, the view turning with the street, light motion blur while moving, and the rider under the camera hidden. All can be switched off in ⚙. |
+| Feel | A smooth path with no corner at each panorama, the view turning with the street, light motion blur while moving, and the person who took the photos removed: look down and you see the street under them, not their bike. All can be switched off in ⚙. |
 | Same capture run | Walking stays on one capture run; when a step does cross to another, the new photo starts in the old one's colours and eases into its own. |
 | Walking effect | **⚙ → Walking**: **Depth warp** (default, real parallax; needs depth for both panoramas, else that step uses the proxy), **Proxy warp** (flat ground and a stand-in wall) or **Crossfade**. |
 
@@ -63,11 +63,20 @@ Open with the wand or `L`. A look takes about **10 seconds**; it grows in over t
 
 | Preset | What you see |
 |---|---|
+| **Sunlight**, **Autumn**, **Film noir** | A clear sunny day; autumn colours and fallen leaves; a black-and-white 1940s night with glowing lamps. |
+| **Watercolour**, **Oil painting**, **Ukiyo-e**, **Pixel art** | The street repainted as a painting, a woodblock print or a video game, keeping its layout. The photo's own detail is never laid over these, and they get no fog or falling snow. |
 | **Snow** | An overcast winter day: grey sky, soft light, thick snow on the ground, roofs, cars and ledges, tyre tracks and footprints. |
 | **Rainy night** | Street lamps and lit windows, wet cobbles reflecting the lights, umbrellas. |
 | **Cyberpunk night** | Neon signs and shop boards on the buildings, billboards, cables overhead, steam and a smoggy sky. |
 
-The moment you pick a look, the street takes on its mood (grey winter light, or a night sky) while the real look is made; the look then fades in over it. If no look can be made (no key, the day's quota used, offline), this lighter version stays and the card says so. **Weather effects** adds fog by real distance (a haze towards the horizon where depth isn't ready yet) and 3D falling snow or rain, hidden behind buildings. **Photo / Look** (`B`) switches between the original and the look. Looks are saved, so a spot shows its look at once next time, even offline.
+**Your own look:** type a description under the presets ("a foggy autumn morning", "the square at midnight in a snowstorm") and press Enter or **Make**. The AI is told to keep the street as it is and change only what you describe. Snow or rain in your words adds falling snow or rain, and night adds a glow on lights; fog and wet streets come from the AI's picture itself. Your own looks count towards the same daily limit, and tours use the presets only.
+
+The moment you pick a look, the street takes on its mood (grey winter light, or a night sky) while the real look is made; the look then fades in over it. If no look can be made (no key, the day's quota used, offline), this lighter version stays and the card says so. **Weather effects** adds fog by real distance (a haze towards the horizon where depth isn't ready yet) and 3D falling snow or rain, hidden behind buildings. Under **Options**, **Strength** blends from the photo (0%) to the look (100%, the default) and **Photo detail** lays the photo's own windows, signs and textures over the look's colours (0%, the default, shows the look as made). **Photo / Look** (`B`) switches between the original and the look. Looks are saved, so a spot shows its look at once next time, even offline.
+
+**Walking with a look on:** neighbouring spots look like the same street.
+- A spot without a look **borrows** one from the styled spots around it a moment after you arrive (and the next spots along the street too), with no AI call and nothing taken from the daily limit. The card says "taken from the looks nearby"; **Make it here** asks the AI for this spot's own.
+- A look the AI makes next to a styled spot is shown that spot's look as an example, so it matches it and shares its sky.
+- While you walk, the spot ahead first shows the look you are leaving on everything both spots can see, then settles into its own over about a second, instead of the two swapping halfway.
 
 ### Tours
 
@@ -76,8 +85,8 @@ Open with the route button or `T`.
 | Feature | What it does |
 |---|---|
 | Find a place | Searches OpenStreetMap (press Enter) and flies there. |
-| Build a route | **Follow street** (along the street you face) or **Record my walk** (up to 25 stops). The **Helsinki Market Square** demo route (20 stops) ships with the app. |
-| Look and Consistency | Pick a look (**Photo**, **Snow**, **Rainy night**, **Cyberpunk night**) and how it's made: **Shared street** (default; one look for the whole street, so a building looks the same from every stop) or **Independent** (each stop on its own). If the route already has that combination, it shows straight away, with how many stops are ready; if not, the card offers to make it. |
+| Build a route | **Follow street** (along the street you face) or **Record my walk** (up to 25 stops). The **Helsinki Market Square** demo route ships with the app: 10 stops about 3 m apart, every panorama along that stretch of the square. |
+| Look and Consistency | Pick a look (**Photo** or any of the ten presets; your own descriptions are for single spots only) and how it's made: **Shared street** (default; one look for the whole street, so a building looks the same from every stop) or **Independent** (each stop on its own). If the route already has that combination, it shows straight away, with how many stops are ready; if not, the card offers to make it. |
 | Make … for all stops | Makes the picked combination for the whole route; finished stops turn amber on the map and can be walked while the rest are made. |
 | Prev / Play / Next | Walks the route for you. |
 
@@ -120,15 +129,50 @@ A depth map records how far away each point of the panorama is. The backend make
 3. **Fits it to Mapillary's own 3D reconstruction.** Mapillary has already rebuilt each street from many photos: the camera positions the app uses come from it, together with thousands of 3D points on the buildings and ground. The AI's depth put facades about 1.5 times too close compared with those points, so every step showed far too much parallax. The fit corrects that, smoothly across the panorama. Where Mapillary has no reconstruction, the AI depth is used as it is.
 4. Finds the **camera rig** (the rider, bike or car under the camera) and saves it as a mask.
 
+**The street under the rider.** The demo photos were taken by a cyclist with the camera above their head, so the bottom of every panorama is the rider and the bike. The panoramas taken a few metres ahead and behind saw that patch of ground without anyone on it. Once a panorama and its neighbours have depth maps, the backend:
+
+1. Treats the rider's area as flat ground at the camera's height (measured from the ground around the rider).
+2. Takes each point of that ground from the nearest neighbour that could see it (never from the neighbour's own rider), and evens out its brightness so it matches the ground around it.
+3. Fills in anything no neighbour saw by smoothing in from around it.
+
+The patch is saved next to the depth map, made once (about a second), and laid over the photo by the viewer, so the bike lane, kerbs and crossings carry on where the bike was. New AI looks are made from the cleaned photo too. Without a patch yet, the bottom of the panorama is blurred as before.
+
 Everything is saved next to the panorama, so it is made only once.
 
 ### Smooth walking
 
 Each panorama is drawn as a 3D shell pushed out by its depth map and placed where it was taken; the camera moves between the two shells while they fade across. Per pixel, the app prefers the panorama that saw that spot from nearest, hides the rider so the other panorama's street shows instead, and keeps everything ready early (the next panorama and its depth load while you are still walking). Because the depth now agrees with Mapillary's reconstruction, things mid-step stay single instead of sliding apart into two copies: on the demo street the doubling dropped by about 80%.
 
+Falling snow and rain stay where they are in the world as you walk. (They used to jump a few metres at each arrival, because the viewer re-centres itself on every new panorama.)
+
 ### Looks
 
-The backend sends the panorama with a written instruction ("turn this into an overcast winter day… keep every building and sign") to **FLUX.2 [klein]** on Cloudflare (free: about 85 looks a day), and asks twice (once turned halfway round) so there is no seam behind you. For **Snow**, the backend then puts the snow onto the real photo at full resolution: every building, window and sign stays the photo's own, toned to grey winter light, and only the snow the model painted on surfaces that face up (the street, roofs, ledges) and its grey sky come from the model. The model's picture is first lined up with the photo, because it comes back slightly squashed. The viewer shows that picture as it is and adds fog and falling snow or rain live in 3D. Each look is saved with what made it, so the same request is never made twice.
+The backend sends the panorama with a written instruction ("turn this into an overcast winter day… keep every building and sign") to **FLUX.2 [klein]** on Cloudflare (free: about 85 looks a day), and asks twice (once turned halfway round) so there is no seam behind you. For **Snow**, the backend then puts the snow onto the real photo at full resolution: every building, window and sign stays the photo's own, toned to grey winter light, and only the snow the model painted on surfaces that face up (the street, roofs, ledges) and its grey sky come from the model. The model's picture is first lined up with the photo, because it comes back slightly squashed. Objects close to the camera, like a bollard, come back a little out of place and too big, which would leave bare street around them; those gaps get the model's snow from around them, while the object itself stays the photo. The viewer shows that picture as it is and adds fog and falling snow or rain live in 3D. Each look is saved with what made it, so the same request is never made twice.
+
+**Painted styles and your own looks.** For the painted presets the instruction asks for real brush strokes, washes or flat colour and says "not a photograph" (milder wording came back as a photo with a filter), and the viewer never lays the photo's detail over them. A description you type is wrapped in the same "keep every building and sign" instruction; the AI paints the fog or wet streets you ask for, so the viewer adds only falling snow or rain and glow.
+
+### Walking with looks: keeping neighbours alike
+
+Each look is made for one spot, so two spots a few metres apart could get different snow, a different sky or different brush strokes, and walking between them showed one look swapping for the other. Four things keep them alike:
+
+| Method | What happens | Costs |
+|---|---|---|
+| **Borrowed looks** | A spot without a look gets one put together from the styled spots within about 30 m. Using the distance maps and where each photo was taken, every surface takes its colours from the nearby look that saw it from closest, so a wall looks the same from every spot. The ground right under the camera is taken from a neighbour too, even though the neighbour saw it from farther away (a little blurrier, but better than bare street). Where no neighbour saw a surface, the photo shows, tinted to match. For Snow, the snow on the ground stays exactly where the neighbour put it, while the buildings are still this spot's own photo. The app makes these in the background a moment after you arrive, for the spot you're on and the next ones along the street. | No AI call; about 3 seconds each |
+| **A neighbour as the example** | When you press **Make it here** next to a styled spot, the AI is shown that spot's look, moved into this view, as a second picture with "match its style, colours, light, weather and sky". The result is then nudged towards that look's colours and takes its sky. | One AI look, as usual |
+| **One sky per area** | A borrowed look takes the sky of the oldest look nearby, and a look made with an example takes the example's sky. The sky is the biggest and most visible part of a panorama. | Nothing extra |
+| **Carrying the look across a step** | While walking from one look to another, the spot ahead is first shown in the look you're leaving, on everything the spot you're leaving could see (checked with its distance map, so hidden corners and the rider aren't copied). After you arrive, that fades into the new spot's own look over about a second. Things that only the new spot can see show its own look straight away. | Done live in the viewer; walking stays at 60 fps |
+
+A spot's own look always wins over a borrowed one: borrowed looks fill in until the AI has made one for that spot.
+
+**How it's measured.** For each step of the demo route, both looks are drawn from the halfway point, as the viewer shows them mid-step, and compared wherever both show the same surface. Over eight spots of the first demo route (steps of 3–6 m) the look changed per step by:
+
+| | Snow | Watercolour |
+|---|---|---|
+| Each spot's own look (before) | 17.7 | 16.3 |
+| With the methods above | 11.7 (a third less) | 7.6 (about half) |
+| The sky alone, before → after | 7.5 → 1.5 | 6.4 → 1.4 |
+
+Snow can't go much lower: its buildings are each spot's own photo on purpose, and the photos themselves differ by about 16 from spot to spot. Matching colours separately for sky, ground and walls was also tested and left out: what still differs is texture and where the snow lies, not colour.
 
 ### Tours: one look for the whole street
 
@@ -148,10 +192,10 @@ Weather comes from **Open-Meteo**'s historical records for that place and hour; 
 
 | What | Where | Kept |
 |---|---|---|
-| Depth maps (fitted and raw), rider masks | `data/panos/<id>/` | Until the depth model changes |
+| Depth maps (fitted and raw), rider masks, the street under the rider | `data/panos/<id>/` | Until the depth model changes |
 | Mapillary reconstructions | `data/eval/sfm/` | Permanently (shared by nearby panoramas) |
 | Exported panoramas | `data/panos/<id>/` | Permanently |
-| Looks (also each tour stop's look) | `data/panos/<id>/looks/` | Until the look model or its instructions change |
+| Looks (also each tour stop's look, and borrowed looks with the spots they came from) | `data/panos/<id>/looks/` | Until the look model or its instructions change |
 | Routes and their looks | `data/routes/<id>.json` | Permanently (the demo route is part of the project) |
 | Weather, capture-time choices, settings, searches | Browser storage (capture time also in `meta.json` on Export) | Until the browser clears it |
 | AI models (~1 GB for depth) | Hugging Face cache in your home folder | Downloaded once |
@@ -162,9 +206,9 @@ Weather comes from **Open-Meteo**'s historical records for that place and hour; 
 | Area | Limit |
 |---|---|
 | Depth | Where Mapillary has no reconstruction, distances are estimated from a 2.2 m camera height and can be off. Objects right next to the camera (a lamp post beside the path) can still double a little mid-step. |
-| Rider mask | Comes from an AI model, so a bag or bit of arm can be missed. |
+| Rider | The mask comes from an AI model, so a bag or bit of arm can be missed. The street put in its place comes from photos a few metres away, so lines can be a little off where they join (a crossing stripe can jump) and the ground there is softer. Looks made before the patch still show the rider. |
 | Weather | Historical weather covers a ~25 km area, so it can disagree with the photo; the time check needs a visible sun. |
 | Compare | Things present in only one year (cars, people) show as ghosts. |
-| Looks | About 85 a day on the free tier. The model sees the whole panorama at low resolution, so looks are soft up close, so looks are soft up close. Single looks from the Looks card are made per spot; only tours share one look along the street. |
+| Looks | About 85 a day on the free tier. The model sees the whole panorama at low resolution, so looks are soft up close. Borrowed looks can stretch the ground right under the camera (seen from the neighbour, farther away), and are made once: a newer look nearby doesn't remake them. For Snow the buildings still differ as much as the photos do. Carrying the look across a step only happens between two looks: walking from a look onto a plain photo is a normal fade. |
 
 **Coming next:** highlighting what changed between years. See [PLAN.md](PLAN.md).

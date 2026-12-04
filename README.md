@@ -33,7 +33,7 @@ The first depth request downloads Depth Anything V2 and SegFormer (~500 MB); a p
 Optional precomputing (resumable):
 
 ```bash
-python -m backend.scripts.precompute_depth --demo-route        # depth for the 20 demo stops
+python -m backend.scripts.precompute_depth --demo-route        # depth for the 10 demo stops
 python -m backend.scripts.precompute_depth --calibrate --all   # fit stored depth to Mapillary's reconstruction
 python -m backend.eval.walk_consistency                        # measure mid-step doubling on the demo route
 python -m backend.scripts.spike_hosted_looks                   # side-by-side look sheets (uses quota)

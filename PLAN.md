@@ -7,7 +7,7 @@ A web app with a **2D map beside our own three.js 360° viewer**. Anywhere Mapil
 - **walk** between panoramas with smooth, depth-warped transitions;
 - **time-travel** between capture years at one spot (switch, blend, wipe) and see **what changed**;
 - see the **real weather and sun** at capture time;
-- **reimagine** the street with one of three looks (**Snow, Rainy night, Cyberpunk night**), on one pano or a whole tour that looks like one street.
+- **reimagine** the street with a look: ten presets (weather and light: **Snow, Rainy night, Cyberpunk night, Sunlight, Autumn, Film noir**; painted: **Watercolour, Oil painting, Ukiyo-e, Pixel art**) or one you describe, on one pano, or with a preset on a whole tour that looks like one street.
 
 Everything works without the backend except making new depth and looks, which fail soft with an explanation. The project grew out of the VibeWalk proposal (search, vibes, preview, tours, depth, multi-view consistency); React was not adopted (plain TS + three.js).
 
@@ -46,14 +46,19 @@ Key interfaces: `PanoSource` (`findNearest`, fast `getMetadata`, background `get
 | 5 | Looks (local ML) | ✅ approved |
 | 5b | Hosted looks, three presets | built; Snow put on the actual photo (12-01), **owner review pending** |
 | 5c | Viewer effects from the `test` branch (instant grade, fog without depth, dynamic resolution) | built (12-01), **owner review pending** |
+| 5d | More looks (seven presets back) and your own look | built 12-01, **owner review pending** |
 | 6 | Tours | ✅ approved |
 | 6b | Realism pass | ✅ approved |
 | 6c | One shared street | built; walking accepted (11-30); shared Snow tour to be remade after the Snow review |
-| 7 | Change highlighting | after 5b/5c/6c approval (then tag `stage-5b`, `stage-5c`, `stage-6c`) |
+| 6d | Consistent looks while walking (borrowed looks, a neighbour as reference, look carried across steps) | built 12-01, **owner review pending** |
+| 6e | The street under the rider (the photographer removed from the bottom of each pano) | built 12-01, **owner review pending** |
+| 7 | Change highlighting | after 5b/5c/5d/6c/6d/6e approval (then tag `stage-5b` … `stage-6e`) |
 | 8 | Evaluation and user study | |
 | 9 | Extras | |
 
 ## 5. Stages
+
+> **Demo route (12-01):** 10 stops, every panorama of the sequence, 3.0–3.1 m apart (~28 m from the same start); it was 20 stops over ~101 m with half the steps 6 m. Results below that name stop numbers were measured on the old route (IDs in [SPIKE_RESULTS.md](SPIKE_RESULTS.md)). Walking on the new route: doubling 0.43°, pop area 7.6% (old route 0.75°, 29%).
 
 ### Done (0–6b)
 
@@ -90,7 +95,7 @@ Not done from these stages, by decision: IC-Light (shading composite instead), I
 **Open**
 - [ ] **Snow quality** (owner, 11-30: "it doesn't look like snow, it just looks white; the snow on the ground and on the buildings isn't there; the picture looks poor quality").
   - *Why:* the model sees the whole pano at 496×240 (~1.4 px per degree) while the viewer shows ~19 px per degree, so the look is upscaled ~14×: facades come back soft and repainted, and the ground is flat white with no settled-snow detail (piles, edges, tracks, shading).
-  - *Fix, in order (measure each on the review sheet, stops 3, 8, 14):*
+  - *Fix, in order (measure each on the review sheet, stops 2, 5, 8):*
     1. **More pixels per degree:** make the look from overlapping perspective views (e.g. 8 × 90°, each under 512 px, ~4× sharper), stitched back with feathered blends and the same seed and reference look so they agree. Costs ~4× the quota per look: weigh against fewer looks a day.
     2. **Keep the real buildings:** use the look only where snow settles (up-facing surfaces and the sky, from depth normals), and keep the photo with a cold, overcast grade on facades, so windows and signs stay sharp.
     3. **Snow that reads as snow:** shading from the ground's own relief and depth normals, a fine snow texture and sparkle, darker tyre tracks, softer edges and piles at kerbs and walls (in the look's prompt or as a viewer layer, whichever looks better).
@@ -103,12 +108,13 @@ Not done from these stages, by decision: IC-Light (shading composite instead), I
     - The model's snow is used only where it painted snow and, with depth, on up-facing surfaces or at ground height, so posts, bollards and walls stay the photo. The mask is snapped to the photo's edges (guided filter).
     - The sky is the look's colour only (its detail floated as blobs above the real skyline).
     - Input is exactly 2:1 (480×240) and the prompt no longer asks for footprints (they came out giant near the camera); `HOSTED_VERSION` is `hosted-v5`.
-    - The model's picture is kept as `<key>.model.jpg`; `scripts/refinish_snow.py` redoes the finish without a call. Strength and Photo detail are removed; a look is shown whole.
+    - The model's picture is kept as `<key>.model.jpg`; `scripts/refinish_snow.py` redoes the finish without a call. Strength and Photo detail were removed, then put back on the owner's request (Looks → Options; a look starts whole).
+    - **Holes beside objects (v5):** the street showed through around a bollard where the model drew it off and too big; `fill_holes` gives those holes the model's nearby snow where the photo looks like the street. Left: a faint brown smudge where the model's bollard sat, beside the real one.
     - Remaining: the model's snow on cars right beside the camera can smear.
   - *Not done:* item 1 (tiled perspective views, ~4× quota per look) is left until the owner has seen 2 + 3, because the quota is tight. Item 4 (real winter capture) is not done either.
-  - **Next:** the owner reviews Snow at demo stop 8 (already made and re-finished, no quota; HANDOFF step 7). To change the composite, edit `pipeline/snow.py` and run `python -m backend.scripts.refinish_snow` to redo stored Snow looks from their `<key>.model.jpg` (no calls). If approved, remake the demo Snow tour (6c Open).
-  - *Done when:* at stop 8, viewed at normal zoom, the facades are as sharp as the photo, the ground and roofs show textured settled snow, and the owner approves. Then remake the demo Snow tour (shared street).
-- [ ] Owner's review of the three looks on demo stops 3, 8 and 14 (`python -m backend.eval.looks_sheet --make` makes the missing ones); loop prompts and viewer defaults until approved. Rainy night and Cyberpunk are reviewed after Snow; then 5b is approved and tagged.
+  - **Next:** the owner reviews Snow at demo stop 5 (already made and re-finished, no quota; HANDOFF step 7). To change the composite, edit `pipeline/snow.py` and run `python -m backend.scripts.refinish_snow` to redo stored Snow looks from their `<key>.model.jpg` (no calls). If approved, remake the demo Snow tour (6c Open).
+  - *Done when:* at demo stop 5, viewed at normal zoom, the facades are as sharp as the photo, the ground and roofs show textured settled snow, and the owner approves. Then remake the demo Snow tour (shared street).
+- [ ] Owner's review of the three looks on demo stops 2, 5 and 8 (`python -m backend.eval.looks_sheet --make` makes the missing ones); loop prompts and viewer defaults until approved. Rainy night and Cyberpunk are reviewed after Snow; then 5b is approved and tagged.
 - [ ] Demo-route looks for Rainy night and Cyberpunk in shared-street mode (Snow is done). Tried 11-30: Cloudflare refused with its daily limit while our ledger showed 6,296 of 10,000, so the ledger undercounts (reference images or Cloudflare's rounding); run after 00:00 UTC, one preset a day.
 
 **Done when:** each preset is made in ≤ 20 s with no seam and keeps the buildings, signs and lamp post; the owner approves all three; no keys / no network / empty quota fail soft; attribution (Mapillary + model) is on screen and in every look `.json`.
@@ -133,7 +139,29 @@ Not done from these stages, by decision: IC-Light (shading composite instead), I
 
 Not taken from the branch: painterly style prompts, per-preset negative prompts, Quick as the default size and style-model warm-up at start (those presets, the Quality control and SD as the main engine are gone since 5b; warm-up could return only if the local SD fallback is used again); the snow cover and puddle fixes (layers since removed); larger/more snowflakes (5b reworked the flakes). The branch's unbuilt ideas: a time-of-day slider goes to Stage 9 (item 5); tile-based upscaling is 5b Open item 1; IP-Adapter was already rejected.
 
-**Done when:** picking each preset changes the street within one frame with or without the backend; the hosted look fades in with no brightness jump at stops 3, 8 and 14; a pano without depth shows fog; walking with Rainy night holds 60 fps at 1440×860, and the overlay shows the pixel ratio dropping and recovering under a throttled GPU (DevTools CPU 4× slowdown); the owner approves the grade.
+**Done when:** picking each preset changes the street within one frame with or without the backend; the hosted look fades in with no brightness jump at stops 2, 5 and 8; a pano without depth shows fog; walking with Rainy night holds 60 fps at 1440×860, and the overlay shows the pixel ratio dropping and recovering under a throttled GPU (DevTools CPU 4× slowdown); the owner approves the grade.
+
+### Stage 5d: More looks and your own look
+
+5b cut the Looks card to three presets (Snow, Rainy night, Cyberpunk night) and removed the prompt box. Bring them back on the hosted engine (FLUX.2 [klein] on Workers AI), within the free quota.
+
+- [x] **Removed presets, all seven back:** Sunlight, Autumn, Film noir, Watercolour, Oil painting, Ukiyo-e, Pixel art (chips after the first three; drop any by deleting it from `LOOK_PRESETS`, `stylize.PRESETS` and `hosted.PROMPTS`).
+  - Instruction prompts in `hosted.PROMPTS`. `HOSTED_VERSION` not bumped: no existing prompt changed, and a bump would orphan every stored look and demo tour.
+  - `LOOK_PRESETS`, viewer effects in `looks/effects.ts` (Sunlight and Autumn grades from the `test` branch; Film noir a dark colourless night with glow; Autumn is a weather preset with `regions`, as in `stylize.default_scope`), review-sheet checks (`eval/looks_sheet.py`, new `--presets`).
+  - Painterly (Watercolour, Oil painting, Ukiyo-e, Pixel art, or painting words in a typed look; `isArtistic`): prompts ask for real strokes, washes or flat colour and say "not a photograph"; Photo detail is 0 whatever the slider says (`effectiveDetail`; the slider is disabled); no weather effects or grade.
+- [x] **Your own look:** a box under the chips (Enter or **Make**), sent as `LookParams.prompt` with `engine: "hosted"` (the backend no longer requires a preset). `hosted.prompt_for` wraps it in the keep-the-street instruction. The model paints the air it asks for (a "foggy autumn morning" came back foggy even with "calm clear air" in the wrapper, so that phrase was dropped), so the viewer adds no fog or wet ground to typed looks, only falling snow or rain and glow from the words. Trimmed, capped at 300 characters; part of the cache key; the status line names it in quotes, shortened.
+- [x] **Quota:** typed looks count like presets in "looks left today". Tours take presets only (`tourable`: a typed look in the Looks card doesn't offer a tour).
+- [x] UI: ten chips wrap in the card; the prompt box sits under them with Make. Checked at 1440×860 and 390×800 (headless Chrome, `scripts/visual_check.py` now knows all presets).
+- [x] Docs: Goal, CLAUDE.md (Looks), HOW_IT_WORKS.md, HANDOFF.md.
+
+**Results (stop 8 of the old 20-stop route, 12-01; those looks were cleared):** all seven made in ~8–20 s each; CLIP review 7/7 (Sunlight 0.99, Autumn 0.91, Film noir 0.84, Watercolour 0.85, Oil painting 0.84, Ukiyo-e 0.81, Pixel art 0.68). The first painterly captions ("a photo with a painterly filter") failed clear paintings, because CLIP can't separate that wording from a painting, so they compare with "a photo". By eye: every street keeps its layout and buildings; Autumn **added autumn trees** at the left edge despite "do not add new trees"; Sunlight replaced the clouds with an almost clear sky; Pixel art's pixels are soft once stretched over 360°. Typed "a foggy autumn morning": foggy, street kept, 8 s.
+
+**Open:**
+- [ ] Owner's review of the seven at demo stops 2, 5 and 8 (`python -m backend.eval.looks_sheet --presets sunlight autumn film-noir watercolour oil-painting ukiyo-e pixel-art --make`, ~19 looks; Watercolour exists at stops 2 and 5); decide which presets stay.
+- [ ] Autumn: stop the added trees (prompt change → bump `HOSTED_VERSION`, or keep as is).
+- [ ] Not tried by hand in the app yet: fail-soft with no keys, empty quota or backend off for typed looks (the code path is the presets').
+
+**Done when:** each restored preset passes the review sheet at stops 2, 5 and 8 and the owner approves it; a typed prompt (e.g. "foggy autumn morning") makes a look that keeps the street, with matching viewer effects; no keys, empty quota and backend off all fail soft.
 
 ### Stage 6c: One shared street
 
@@ -174,6 +202,54 @@ Side by side, the shared tour keeps the same bare trees, buildings, parked cars 
 - [ ] **Decide:** `data/routes/demo.json` still lists the Snow tours whose images were cleared on 11-30 (the Tour card says they're made, but stops show the photo). Remove those entries, or remake the tours.
 
 **Done when:** walking doubling and pop area ≥ 40% below baseline (**met**: −81% / −66%; owner: walking "good for now", 11-30); neighbouring stops of a shared Snow tour look like one snowy street, with warp error well below the independent tour's; walking still holds 60 fps (no viewer code changed); everything fails soft to raw depth and independent looks. Shared tours are judged again after the Snow fix.
+
+### Stage 6d: Consistent looks while walking
+
+**Problem:** outside a tour every pano's look was made on its own, so neighbours disagreed (different snow patches, sky, strokes, lit windows), and walking showed a swap mid-step. Walking from a styled pano into one without a look dropped back to the photo or the light grade. Tours already solved this with the shared street (6c B); this task brings the same ideas to free walking, measured first.
+
+**Built:**
+- [x] **1. Measure it** (`backend/eval/walk_consistency.py --looks PRESET --kind independent|neighbour|borrowed|any [--keys STOP:KEY …]`, log `data/eval/look_consistency.jsonl`): both panos' stored looks rendered from the step's midpoint through their depth; **lookL1** = mean |RGB| difference where both see the surface (what the crossfade shows), changeShare (> 40), sky / ground split, photoL1 (the photos' own difference) and editL1 (look minus its photo; misleading once a look carries a neighbour's pixels, so lookL1 is the main number).
+- [x] **2. Borrowed looks** (`api/neighbours.py` `NeighbourLooks.borrow`, `POST /looks/borrow`): a pano without a look gets one baked from styled neighbours of the same look within 30 m (`appearance.bake`, oldest source first so it gives the sky; near ground trusted further than in tours, `BORROW_MAG` 4–8×, since there is no own look to fill in; refused when they saw < 30%). Snow is finished on this pano's photo, but up-facing surfaces the neighbours saw keep their finished snow (`snow_on_photo(trusted=…)`). Saved as a normal look with `consistency: "borrowed"`; a look made for the pano always wins (`params.ts` `lookRank`). The app asks ~1.5 s after arriving, for the pano and its two nearest links (`LooksController.onArrive`), so walking on shows it; the card says "taken from the looks nearby" and offers **Make it here**.
+- [x] **3. Neighbour as reference** (`NeighbourLooks.make_with_reference`; `POST /looks` with `at` + `reference`): **Make it here** next to a styled pano shows the model that look carried into this view (`REFERENCE_HINT`), colour-locks to it (0.5) and takes its sky where it saw the sky. `consistency: "neighbour"`, `anchor` = the reference's key. Falls back to a plain look when the reference can't be used.
+- [x] **4. Carry the old look across the step** (`viewer/carryShader.ts`, `PanoViewer.setupStepCarry` / `stepLookCarry`): walking look → look, the next pano's depth mesh shows the previous pano's look wherever that pano's depth agrees (rig never carried); after arrival the carried look fades out over 1.1 s, newly seen surfaces showing the own look at once. Chained steps keep fading the carry from the step before. `viewer.carryLooks = false` for A/B. Look → photo keeps the plain crossfade (the carry left hard-edged photo patches there).
+- [x] **5. One sky per area:** borrowed looks take the oldest neighbour's sky; looks made with a reference take the reference's. (Not in the viewer itself: items 2–4 already brought the sky difference to ~1.5.)
+- [x] **6. Colour matching per region: measured, not built.** Per region (sky, ground, rest) the mean colour shift between neighbouring looks is mostly 0–7 against a per-pixel difference of 12–46: what's left is texture and snow layout, which a colour match can't fix.
+- [x] **7. Weather that doesn't jump:** falling snow and rain were placed relative to the viewer's frame, which re-centres on each new pano, so every flake jumped by the step (3–6 m) at arrival; they now live in absolute world space (`particles.ts` `uOrigin`). Fog has no state to restart.
+
+**Results (stops 1–8 of the old 20-stop route, 12-01; 7 steps of 3–6 m; numbers = look change per step, 0–255):**
+
+| | Snow lookL1 | changeShare | sky | Watercolour lookL1 | changeShare | sky |
+|---|---|---|---|---|---|---|
+| Independent looks | 17.7 | 11.9% | 7.5 | 16.3 | 11.3% | 6.4 |
+| Reference chain (each stop with the previous as reference) | 13.1 (−26%) | 9.4% | 2.0 | – | – | – |
+| Borrowed between independent keyframes 1, 5, 8 | 13.2 (−25%) | 9.4% | 3.0 | – | – | – |
+| **App flow:** 1 on its own, 5 and 8 with a reference, borrowed between | **11.7 (−34%)** | 8.5% | 1.5 | **7.6 (−53%)** | 3.8% | 1.4 |
+| Photos alone (floor for Snow's buildings) | 15.9 | | | 15.9 | | |
+
+- Watercolour meets the −40% goal; Snow reaches −34%: its buildings and cars are each pano's own photo by design, and those photos differ by 15.9 on their own.
+- The carry is not in these numbers (it changes *when* the difference shows, not how big it is). In headless Chrome, walking stop 3 → 2 with Snow: with the carry one set of tyre tracks moves with the street mid-step; without it two sets cross-fade. 60 fps held walking with Snow (median 16.7 ms, p95 16.8 ms, one 50 ms frame in 4 s).
+- Borrowed looks take ~3 s each, no quota; 0.72–0.86 of the view comes from the neighbours on the demo route.
+- Cost of the experiment: 26 hosted looks (Snow 7 independent + 2 keyframes + 7 chain; Watercolour 8 + 2); Cloudflare then refused calls for the day.
+
+**Open:**
+- [ ] Owner walks it (HANDOFF steps 21–25) and approves.
+- [ ] Borrowed near ground is stretched from a neighbour's distant view (streaks in painted styles); tune `BORROW_MAG` or fill it with the light grade by eye.
+- [ ] Borrowed looks are made once; a newer real look nearby doesn't remake them.
+- [ ] Later, only if needed: make the look ahead while walking (quota: at most two panos ahead); one styled surface for the whole street (the 6c "not built" mesh or appearance map).
+
+**Done when:** on demo stops 1–8 (of the old 20-stop route) with Snow and one painted preset, the per-step look difference falls at least 40% below independent looks (**met for Watercolour, −53%; Snow −34%, limited by its photo buildings**); walking into a pano with no look shows a borrowed look rather than the photo (**yes, made in the background**); no extra model calls for borrowed looks (**yes**); walking still holds 60 fps (**yes, headless**); the owner approves by walking it.
+
+### Stage 6e: The street under the rider
+
+**Goal** (owner, 12-01): the person who took the photos shouldn't be seen at the bottom of the screen. The demo photos were taken by a cyclist with the camera above their head; `rig.png` marked them (32° below the horizon down at stop 0), but the viewer only blurred a fixed band 54° down when standing still, so looking down showed the rider.
+
+- [x] **From the neighbours' photos** (`pipeline/nadir.py`, `NeighbourLooks.clean_nadir`, `POST /nadir`, `GET /panos/<id>/nadir.png`): the rider's area gets the depth of the ground at the camera's height (measured on this pano's depth around the rider: 1.89–2.06 m on the demo stops); each neighbour (≤ 12 m, with depth) is carried onto that ground where nothing nearer blocked its view and never from its own rider; per pixel the nearest neighbour wins, colour-matched by a smooth local gain measured on the ground around the rider; what none saw is inpainted (Telea, quarter size). Saved as RGBA rows from v = 0.55 down (2048 wide, ~0.9 MB), ~1 s per pano, made once.
+- [x] **In the viewer** (`depth/nadirPatches.ts`, `viewer.setNadir`, `lookShader.ts` `photoAt`): the patch replaces the photo under the rider, standing still and walking (both depth meshes); the old blur stays as the fallback. The app asks ~1.2 s after arriving, for the pano and its two nearest links, so walking on finds them ready. Off with ⚙ hide rider.
+- [x] **In looks:** the backend lays the patch over the photo before making a look or a tour stop (`LooksService.without_rider`), so new looks have no rider.
+- [x] Measured on demo stops 2, 5 and 9: 100%, 100% and 96% of the rider's area from neighbours (stop 9, the route's end, has one neighbour; 4% inpainted). Checked in headless Chrome at stop 2 looking down both ways (rider gone after ~2 s on a first visit, at once on a reload); walking held 60 fps (median 16.7 ms; one 166 ms frame on the first walk while patches were being made, 33 ms at worst on repeats).
+- Tried and dropped: requiring the neighbours' depth to agree with the assumed ground (only 29% filled: the true ground is 1.9–2.1 m down, not 2.2); a Poisson blend for the colour step (the step was a bug: the colour match was measured inside the rider, where the neighbours had been masked).
+
+**Open:** owner's look (HANDOFF steps 27–30). Lines can be a few cm off where parts meet (crossing stripes at stop 5); the patch is softer than the photo; looks made before a pano's patch still show the rider (remake, or lay the patch over them too).
 
 ### Stage 7: Change highlighting
 

@@ -82,15 +82,25 @@ Berlin is the backup. It has 7 years, includes winter captures (Dec 2021, Jan 20
 
 ## Demo route
 
-**Helsinki Market Square, sequence `nwixHmVg87G1YMDtRul9QI`** (2026-05-05, by `kino`, 7680×3840). 20 stops, about 101 m, running west along the square past City Hall and the Presidential Palace.
+**Helsinki Market Square, sequence `nwixHmVg87G1YMDtRul9QI`** (2026-05-05, by `kino`, 7680×3840). Since 12-01: **10 stops, every panorama of the sequence, ~3.1 m apart (~28 m)**, running west along the square past City Hall. The camera took a panorama every ~0.76 s, so these are as close as stops can be here.
 
 | | |
 |---|---|
-| Start | `60.16786, 24.95529` |
-| End | `60.16780, 24.95347` |
-| Other years at the stops | 2017, 2018, 2019, 2021, 2023, 2024, 2025 (mean 7.7 years available per stop) |
+| Start | `60.16785, 24.95533` (an 8-year spot: 2017–2026) |
+| End | `60.16784, 24.95484` |
 
-Pano IDs in order:
+Pano IDs in order (read by `backend/scripts/precompute_depth.py` `demo_route_ids`):
+
+```
+984020397915259 4306556579595747 1524947362563592 1726553675372627 1097441593455620
+1873157123301745 1209583347769177 2063500207608032 842108448942899 979065667837489
+```
+
+Stage 6 turns this into `data/routes/demo.json` (`python -m backend.scripts.precompute_route --make-demo`). It can be extended west along the same sequence (34 panoramas over the original 101 m) or east along the harbour, where the six 8-year spots continue.
+
+### Earlier demo route (20 stops, until 12-01)
+
+The first demo route took 20 of the sequence's 34 panoramas over ~101 m (to `60.16780, 24.95347`), so half its steps were 6 m; other years at its stops: 2017–2025 (mean 7.7 per stop). The results measured on it in PLAN and HANDOFF (stops 3, 8, 14; stops 1–8) used these IDs:
 
 ```
 984020397915259 1524947362563592 1097441593455620 1873157123301745 2063500207608032
@@ -98,8 +108,6 @@ Pano IDs in order:
 862770033502438 2087561951810797 1621802525605072 1456103472404241 973878238567771
 1320984976616228 1250014946911299 1400741415407516 1865228450825708 979593971290413
 ```
-
-Stage 6 turns this into `data/routes/demo.json`. It can be extended in either direction, e.g. east along the harbour, because the six 8-year spots continue there.
 
 ### Multi-year spots in Helsinki (for the time-travel demo)
 
