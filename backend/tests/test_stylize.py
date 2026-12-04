@@ -158,6 +158,18 @@ def test_engine_param() -> None:
     assert "engine" not in LookParams.from_dict({"preset": "snow"}).to_dict()
     with pytest.raises(BadParams):
         LookParams.from_dict({"preset": "snow", "engine": "elsewhere"})
+    # A typed look (12-01): hosted, with the prompt in the params (and so the cache key).
+    typed = LookParams.from_dict({"prompt": "  a street on Mars ", "engine": "hosted"})
+    assert typed.preset is None and typed.to_dict()["prompt"] == "a street on Mars"
     with pytest.raises(BadParams):
-        LookParams.from_dict({"prompt": "a street on Mars", "engine": "hosted"})
-    assert set(PRESETS) == {"snow", "rainy-night", "cyberpunk"}
+        LookParams.from_dict({"prompt": "x" * 301, "engine": "hosted"})
+    assert len(PRESETS) == 10 and {"snow", "rainy-night", "cyberpunk", "watercolour"} <= set(PRESETS)
+
+
+def test_every_preset_has_a_hosted_prompt() -> None:
+    from backend.pipeline.hosted import KEEP, PROMPTS, prompt_for
+
+    assert set(PROMPTS) == set(PRESETS)
+    typed = prompt_for(None, " a foggy autumn morning ")
+    assert "a foggy autumn morning." in typed and KEEP in typed
+    assert prompt_for("snow", "ignored") == PROMPTS["snow"]

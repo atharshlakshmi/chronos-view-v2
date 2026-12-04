@@ -3,6 +3,7 @@
     python -m backend.eval.walk_consistency                       # demo route, label "baseline"
     python -m backend.eval.walk_consistency --label calibrated --depth-file depth_cal.png
     python -m backend.eval.walk_consistency --frames 6            # also save A/B frame pairs
+    python -m backend.eval.walk_consistency --looks snow --kind real --stops 1 8   # looks (below)
 
 For each step A→B of a route, both panos are rendered from the walk's midpoint through their
 own depth (`consistency.splat_to`, camera rig removed, cracks filled). Then distinct corners
@@ -21,6 +22,25 @@ lands within FB_PX of the start, so repetitive cobblestones can't fake a match):
 doublingUp / doublingGround split the doubling at the horizon (facades, poles and signs above;
 mostly ground below). Dense optical flow was used first and dropped: on cobblestones it
 reported ~1.7° where checked corners moved 0.66°.
+
+Looks (`--looks PRESET`, consistent looks while walking, 12-01): instead of the photos, each
+pano's stored hosted look of that preset is rendered from the step's midpoint the same way,
+and the two renders are compared where both see the same surface:
+
+- lookL1: mean |RGB| difference (0–255) of the two looks: how much the look changes when the
+  walk hands over from A's look to B's, whatever the viewer does with it in between.
+- changeShare: share of those pixels that differ by more than CHANGE_L1: what visibly swaps.
+- skyL1 / groundL1: lookL1 on the sky and below the horizon.
+- photoL1: the same for the two photos (the floor: real differences between captures).
+- editL1: mean |(look A − photo A) − (look B − photo B)|: how differently the two looks
+  change their photos. Capture differences cancel out, so this is the look's own share;
+  for Snow, whose buildings are the photo by design, it is the main number.
+
+`--kind` picks which stored look stands for each pano: `independent` (made by the model on
+its own), `neighbour` (made with a neighbour as reference; the first stop of a chain is
+independent), `borrowed` (baked from neighbours, no model call; the keyframes it borrows
+from are independent) or `any` (what the app shows: a look made for the pano first, else a
+borrowed one). Runs go to data/eval/look_consistency.jsonl.
 
 Rows below −55° (the camera rig) are ignored, as in `warp_error`. The viewer also fits a
 per-step depth ratio (depthAgree.ts); this measures the raw depth, which is what the shared
@@ -54,6 +74,14 @@ MAX_CORNERS = 3000
 FILL = 2
 OVERSAMPLE = 4  # dense enough that magnified near ground has no cracks
 RIG_LAT = -55.0
+CHANGE_L1 = 40.0  # |RGB| mean difference that reads as a different look, not a shade
+# Per --kind: which `consistency` values stand for a pano, in order of preference.
+KINDS: dict[str, tuple[str | None, ...]] = {
+    "independent": (None,),
+    "neighbour": ("neighbour", None),
+    "borrowed": ("borrowed", None),
+    "any": (None, "neighbour", "borrowed"),
+}
 
 
 def load_photo(data_dir: Path, pano_id: str) -> np.ndarray:
@@ -214,6 +242,118 @@ def run(route_id: str, label: str, depth_file: str, frames: int, poses_from: str
     return record
 
 
+def stored_look(data_dir: Path, pano_id: str, preset: str, kind: str, key: str | None = None) -> np.ndarray | None:
+    """The pano's newest stored hosted look of `preset` of that kind (see the module doc), or
+    the one whose key starts with `key`."""
+    index = pano_dir(data_dir, pano_id) / "looks" / "index.json"
+    try:
+        looks = json.loads(index.read_text()).get("looks", [])
+    except (OSError, json.JSONDecodeError):
+        return None
+    looks = [
+        info for info in looks
+        if info.get("params", {}).get("engine") == "hosted" and info["params"].get("preset") == preset
+        and (pano_dir(data_dir, pano_id) / "looks" / f"{info['key']}.jpg").exists()
+    ]
+    pick: list[dict[str, Any]] = [i for i in looks if key and i["key"].startswith(key)]
+    for want in () if pick else KINDS[kind]:
+        pick = [i for i in looks if i["params"].get("consistency") == want]
+        if kind == "any" and want == "neighbour" and not pick:
+            continue
+        if pick:
+            break
+    if not pick:
+        return None
+    info = max(pick, key=lambda i: i.get("createdAt", 0))
+    bgr = cv2.imread(str(pano_dir(data_dir, pano_id) / "looks" / f"{info['key']}.jpg"), cv2.IMREAD_COLOR)
+    return None if bgr is None else cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+
+
+def compare_looks(a: Splat, b: Splat, pa: Splat, pb: Splat) -> dict[str, float]:
+    h = a.dist.shape[0]
+    lat = (0.5 - (np.arange(h) + 0.5) / h) * 180
+    both = a.covered & b.covered & (lat > RIG_LAT)[:, None]
+    if both.mean() < 0.05:
+        return {"overlap": round(float(both.mean()), 3)}
+    diff = np.abs(a.rgb.astype(np.float32) - b.rgb.astype(np.float32)).mean(-1)
+    sky = both & (a.dist >= SKY_M * 0.99) & (b.dist >= SKY_M * 0.99)
+    ground = both & (lat < 0)[:, None] & ~sky
+    photo = np.abs(pa.rgb.astype(np.float32) - pb.rgb.astype(np.float32)).mean(-1)
+    pboth = pa.covered & pb.covered & (lat > RIG_LAT)[:, None]
+
+    def m(sel: np.ndarray, x: np.ndarray = diff) -> float:
+        return round(float(x[sel].mean()), 2) if sel.sum() > 100 else float("nan")
+
+    def f(x: Splat) -> np.ndarray:
+        return x.rgb.astype(np.float32)
+
+    edit = np.abs((f(a) - f(pa)) - (f(b) - f(pb))).mean(-1)
+    eboth = both & pboth
+
+    return {
+        "lookL1": m(both),
+        "changeShare": round(float((diff[both] > CHANGE_L1).mean()), 4),
+        "skyL1": m(sky),
+        "groundL1": m(ground),
+        "photoL1": m(pboth, photo),
+        "editL1": m(eboth, edit),
+        "editGround": m(eboth & (lat < 0)[:, None], edit),
+        "overlap": round(float(both.mean()), 3),
+    }
+
+
+def run_looks(
+    route_id: str, preset: str, kind: str, label: str, stops: tuple[int, int], frames: bool,
+    keys: dict[int, str] | None = None,
+) -> dict[str, Any]:
+    """Look consistency along a route (see the module doc); stops are route indices, inclusive."""
+    data_dir = load_settings().data_dir
+    route = json.loads((data_dir / "routes" / f"{route_id}.json").read_text())
+    all_stops = route["stops"]
+    poses = route_poses(data_dir, all_stops)
+    lo, hi = stops
+    pairs: list[dict[str, Any]] = []
+    for i in range(lo, min(hi, len(all_stops) - 1)):
+        ids = all_stops[i]["panoId"], all_stops[i + 1]["panoId"]
+        depth_paths = [pano_dir(data_dir, p) / "depth.png" for p in ids]
+        looks = [stored_look(data_dir, p, preset, kind, (keys or {}).get(j)) for p, j in zip(ids, (i, i + 1))]
+        if not all(p.exists() for p in depth_paths) or any(x is None for x in looks):
+            print(f"{i}→{i + 1}: no depth or no {kind} {preset} look, skipped")
+            continue
+        mid = Pose((poses[i].position + poses[i + 1].position) / 2, poses[i].world_to_cam)
+        depths = [load_depth_png(d) for d in depth_paths]
+        rigs = [load_rig(data_dir, p) for p in ids]
+
+        def render(rgb: np.ndarray, depth: np.ndarray, pose: Pose, rig: np.ndarray | None) -> Splat:
+            return splat_to(rgb, depth, pose, mid, WIDTH, HEIGHT, exclude=rig, fill=FILL, oversample=OVERSAMPLE)
+
+        la, lb = (render(x, d, p, r) for x, d, p, r in zip(looks, depths, (poses[i], poses[i + 1]), rigs))
+        pa, pb = (render(load_photo(data_dir, pid), d, p, r) for pid, d, p, r in zip(ids, depths, (poses[i], poses[i + 1]), rigs))
+        stats = compare_looks(la, lb, pa, pb)
+        pairs.append({"from": ids[0], "to": ids[1], "step": f"{i}-{i + 1}", **stats})
+        print(f"{i}→{i + 1}: " + "  ".join(f"{k} {v}" for k, v in stats.items()))
+        if frames:
+            out = data_dir / "eval" / "walk" / "frames" / f"looks_{label}_{preset}_{i:02d}-{i + 1:02d}.jpg"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            cv2.imwrite(str(out), cv2.cvtColor(np.concatenate([la.rgb, lb.rgb], axis=0), cv2.COLOR_RGB2BGR))
+
+    def mean(key: str) -> float:
+        vals = [p[key] for p in pairs if key in p and not math.isnan(p[key])]
+        return round(float(np.mean(vals)), 3) if vals else float("nan")
+
+    summary = {k: mean(k) for k in ("lookL1", "changeShare", "skyL1", "groundL1", "photoL1", "editL1", "editGround", "overlap")}
+    record = {
+        "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "route": route_id, "label": label, "preset": preset,
+        "kind": kind, "stops": [lo, hi], "steps": len(pairs), "changeL1": CHANGE_L1, **summary, "pairs": pairs,
+    }
+    out = data_dir / "eval" / "look_consistency.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.open("a") as f:
+        f.write(json.dumps(record) + "\n")
+    print(f"{label} {preset} ({kind}): {len(pairs)} steps  " + "  ".join(f"{k} {v}" for k, v in summary.items()))
+    return record
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--route", default="demo")
@@ -221,8 +361,16 @@ def main() -> None:
     ap.add_argument("--depth-file", default="depth.png")
     ap.add_argument("--frames", type=int, default=0, help="save this many A/B frame pairs")
     ap.add_argument("--poses", choices=("app", "sfm"), default="app", help="app = as the viewer; sfm = reconstruction shots")
+    ap.add_argument("--looks", metavar="PRESET", help="compare stored looks of this preset instead of photos")
+    ap.add_argument("--kind", choices=tuple(KINDS), default="any")
+    ap.add_argument("--stops", type=int, nargs=2, default=(0, 9), metavar=("FIRST", "LAST"))
+    ap.add_argument("--keys", nargs="*", default=[], metavar="STOP:KEY", help="use this look (key prefix) at a stop")
     args = ap.parse_args()
-    run(args.route, args.label, args.depth_file, args.frames, args.poses)
+    if args.looks:
+        keys = {int(k.split(":")[0]): k.split(":")[1] for k in args.keys}
+        run_looks(args.route, args.looks, args.kind, args.label, tuple(args.stops), args.frames > 0, keys)
+    else:
+        run(args.route, args.label, args.depth_file, args.frames, args.poses)
 
 
 if __name__ == "__main__":

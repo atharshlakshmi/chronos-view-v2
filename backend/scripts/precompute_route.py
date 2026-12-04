@@ -47,7 +47,7 @@ def make_demo(settings) -> None:  # noqa: ANN001
     stops = [mapillary.stop_from_meta(mapillary.image_meta(i)) for i in demo_route_ids()]
     route = {
         "id": "demo",
-        "name": "Helsinki Market Square (demo, 20 stops)",
+        "name": f"Helsinki Market Square (demo, {len(stops)} stops)",
         "createdAt": time.time(),
         "stops": stops,
         "looks": [],
@@ -55,7 +55,9 @@ def make_demo(settings) -> None:  # noqa: ANN001
     path = settings.data_dir / "routes" / "demo.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     old = json.loads(path.read_text()) if path.exists() else {}
-    route["looks"] = old.get("looks", [])
+    # Only tours made for exactly these stops (a tour of another stop list would show gaps).
+    ids = {s["panoId"] for s in stops}
+    route["looks"] = [l for l in old.get("looks", []) if set(l.get("stops", {})) == ids]
     path.write_text(json.dumps(route, indent=2))
     print(f"wrote {path} ({len(stops)} stops)")
 

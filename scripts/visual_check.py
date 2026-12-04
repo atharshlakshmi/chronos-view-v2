@@ -128,7 +128,8 @@ async def run(a: argparse.Namespace) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pano")
-    ap.add_argument("--preset", choices=["snow", "rainy-night", "cyberpunk"])
+    ap.add_argument("--preset", choices=["snow", "rainy-night", "cyberpunk", "sunlight", "autumn", "film-noir",
+                                         "watercolour", "oil-painting", "ukiyo-e", "pixel-art"])
     ap.add_argument("--views", default="0:-15:90", help="yaw:pitch:fov,...")
     ap.add_argument("--out", default="data/eval/visual")
     ap.add_argument("--url", default="http://localhost:5173")

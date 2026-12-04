@@ -250,7 +250,7 @@ class TourService:
             ctx.progress(span[0], f"stop {i + 1}/{n}")
             try:
                 image = self._image(stop)
-                rgb = decode_equirect(image)
+                rgb = self.looks.without_rider(stop["panoId"], decode_equirect(image))
             except Exception as err:  # noqa: BLE001 - skip the stop, keep the tour going
                 failed[pid] = f"{type(err).__name__}: {err}"
                 ctx.update({"failed": failed})
@@ -363,7 +363,7 @@ class TourService:
             stop = stops[i]
             try:
                 image = self._image(stop)
-                rgb = decode_equirect(image)
+                rgb = self.looks.without_rider(stop["panoId"], decode_equirect(image))
                 sha1 = sha1_bytes(image)
                 depth_m = self.looks.depth_for(ctx, stop["panoId"], rgb, sha1, lambda f, m: None)
             except Exception as err:  # noqa: BLE001 - skip the stop, keep the tour going

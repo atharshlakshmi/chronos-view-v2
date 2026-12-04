@@ -130,7 +130,7 @@ def test_bad_requests(env) -> None:  # noqa: ANN001
     assert _post(client, {"preset": "snow"}, pano="../x").status_code == 400
     assert client.get("/panos/abc123/looks/..%2Fmeta.jpg").status_code in (400, 404)
     presets = client.get("/looks/presets").json()
-    assert {p["id"] for p in presets} == {"snow", "rainy-night", "cyberpunk"}
+    assert len(presets) == 10 and {"snow", "rainy-night", "cyberpunk", "pixel-art"} <= {p["id"] for p in presets}
     assert client.get("/health").json()["features"]["looks"] is True
 
 
@@ -156,6 +156,13 @@ def test_hosted_look_needs_no_depth_and_has_its_own_cache(env) -> None:  # noqa:
     assert look["stats"]["width"] == 1024 and look["stats"]["seamPass"] is True
     assert look["modelVersion"].startswith(f"{hosted.HOSTED_VERSION}|")
     assert not (data / "panos/abc123/depth.png").exists() and fake.calls == [] and loads == []
+    # A typed look goes to the hosted model too, wrapped in the keep-the-street instruction.
+    typed = _post(client, {"prompt": "a foggy autumn morning", "engine": "hosted"})
+    assert typed.status_code == 202
+    tjob = app.state.jobs.wait(typed.json()["job"]["id"], 30).to_dict()
+    assert tjob["status"] == "done", tjob
+    assert "a foggy autumn morning" in tjob["result"]["stats"]["prompt"]
+    assert tjob["result"]["label"] == "a foggy autumn morning"
     # The local look with the same preset is a different look.
     local = _post(client, {"preset": "snow"})
     assert local.status_code == 202

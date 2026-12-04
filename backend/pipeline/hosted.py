@@ -306,6 +306,10 @@ def hosted_look(
 # v4 (12-01): Snow is finished on the photo itself (pipeline/snow.py, LooksService.finish_on_photo).
 # v5 (12-01): exact 2:1 input (480×240; no more squashed looks); Snow without footprints
 # (they came out giant near the camera).
+# 12-01: the seven presets cut in 5b came back, plus a typed prompt (`prompt_for`). Adding a
+# prompt changes no existing look, so the version stays; edit one of these → bump it.
+# Painterly prompts (from the teammate's `test` branch) ask for real strokes, washes or flat
+# colour and say "not a photograph": milder wording came back as a filtered photo.
 HOSTED_VERSION = "hosted-v5"
 # Output size of a hosted look (2 tiles: ~115 Neurons with the seam pass, ~85 looks a day).
 HOSTED_SIZE = (1024, 512)
@@ -339,4 +343,63 @@ PROMPTS: dict[str, str] = {
         "magenta, cyan and orange neon. Calm clear air. Keep the street layout and the shapes "
         "of the buildings. Sharp, photorealistic."
     ),
+    "sunlight": (
+        "Relight this street photo as a clear, sunny late morning. Warm direct sunlight on the "
+        "building fronts that face the sun, crisp natural shadows cast by buildings, posts, "
+        "cars and people, the shaded sides cool and a little darker, a clear blue sky with a "
+        "few small white clouds. Change only the light; do not add or remove anything. "
+        f"{KEEP} Sharp, photorealistic photograph."
+    ),
+    "autumn": (
+        "Turn this street photo into a crisp autumn afternoon. Trees that are already there "
+        "have golden, orange and red leaves, and fallen leaves lie scattered on the pavement "
+        "and gathered along the kerbs. Low warm sun, long soft shadows, people in coats and "
+        "scarves. Calm clear air. Do not add new trees or anything else. "
+        f"{KEEP} Sharp, photorealistic photograph."
+    ),
+    "film-noir": (
+        "Turn this street photo into a 1940s film noir night scene in black and white. Dark "
+        "night sky, hard chiaroscuro light from the street lamps, deep black shadows, bright "
+        "pools of lamp light on the pavement, lit windows, the cobbles shining as if after "
+        "rain. Calm clear air, grainy 35mm film. "
+        f"{KEEP} Black-and-white photograph, no colour."
+    ),
+    "watercolour": (
+        "Repaint this street photo as a loose watercolour painting on cold-press paper: "
+        "wet-on-wet washes, bleeding pigment, soft ink linework, white paper showing through "
+        "in the sky and the highlights, delicate colours. Keep the street layout, the camera "
+        "view and the shapes of the buildings. It must look painted by hand, not like a "
+        "photograph."
+    ),
+    "oil-painting": (
+        "Repaint this street photo as an impressionist oil painting in the style of Monet: "
+        "thick impasto brush strokes, visible palette-knife texture and canvas weave, rich "
+        "vibrant colours, soft light. Keep the street layout, the camera view and the shapes "
+        "of the buildings. An oil painting, not a photograph."
+    ),
+    "ukiyo-e": (
+        "Repaint this street as a Japanese ukiyo-e woodblock print in the style of Hiroshige: "
+        "flat areas of colour, bold black outlines, a limited palette of indigo, vermilion "
+        "and cream, washi paper grain, stylised clouds in the sky. Keep the street layout, "
+        "the camera view and the shapes of the buildings. A woodblock print, not a photograph."
+    ),
+    "pixel-art": (
+        "Redraw this street as 16-bit pixel art, a retro video game background: chunky "
+        "visible square pixels, a limited palette of about 32 colours, dithering, crisp hard "
+        "edges, no smooth gradients. Keep the street layout, the camera view and the shapes "
+        "of the buildings. Pixel art, not a photograph."
+    ),
 }
+
+
+def prompt_for(preset: str | None, prompt: str = "") -> str:
+    """The instruction sent to the model: a preset's own, or a typed description wrapped so
+    the model keeps the street. Unlike the presets, a typed look gets the air it asks for
+    from the model (a "foggy morning" came back foggy despite "calm clear air"), so the
+    viewer adds no fog to it (looks/effects.ts)."""
+    if preset:
+        return PROMPTS[preset]
+    return (
+        f"Change this street photo to show: {prompt.strip()}. {KEEP} "
+        "The result keeps the same street, seen from the same spot."
+    )

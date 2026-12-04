@@ -96,9 +96,12 @@ def bake(
     height: int,
     own: np.ndarray | None = None,
     order: list[int] | None = None,
+    mag: tuple[float, float] = (MAG_LO, MAG_HI),
 ) -> Baked:
     """The stop's look from the keyframes (indices in `order`, default: the nearest ones),
-    filled with `own` (the stop's own look) or else the colour-matched photo."""
+    filled with `own` (the stop's own look) or else the colour-matched photo. `mag`: the
+    keyframe/stop distance ratios of full and no trust (borrowed looks, with no own look
+    to fall back on, accept a softer near ground over the bare photo)."""
     idx = sorted(order if order is not None else nearest_keyframes(pose, keyframes))
     d = cv2.resize(depth.astype(np.float32), (width, height), interpolation=cv2.INTER_NEAREST)
     sky = d >= SKY_M * 0.99
@@ -115,8 +118,8 @@ def bake(
     dmin = np.where(solid, dist, np.inf).min(axis=0)
     rel = np.where(solid, dist / np.maximum(dmin, 1e-6) - 1.0, np.inf)
     share = np.where(solid, np.exp(-((rel / TIE) ** 2)), 0.0).astype(np.float32)
-    mag = dmin / np.maximum(d, 1e-3)
-    quality = np.clip((MAG_HI - mag) / (MAG_HI - MAG_LO), 0, 1).astype(np.float32)
+    ratio = dmin / np.maximum(d, 1e-3)
+    quality = np.clip((mag[1] - ratio) / (mag[1] - mag[0]), 0, 1).astype(np.float32)
     owner = np.full((height, width), -1, np.int64)
     has_solid = solid.any(axis=0)
     owner[has_solid] = np.array(idx)[np.argmin(np.where(solid, dist, np.inf), axis=0)][has_solid]

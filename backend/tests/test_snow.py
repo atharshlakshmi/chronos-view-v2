@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from backend.pipeline.snow import snow_on_photo
+from backend.pipeline.snow import fill_holes, snow_on_photo
 
 
 def _scene() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -48,3 +48,22 @@ def test_wide_photos_are_capped() -> None:
     look = np.full((512, 1024, 3), 100, np.uint8)
     out, stats = snow_on_photo(photo, look)
     assert out.shape[1] == 4096 and stats["finishWidth"] == 4096
+
+
+def test_holes_beside_objects_are_filled_but_the_object_and_ruts_stay() -> None:
+    """The model's bollard is drawn too big: the street around the real one gets snow, the
+    bollard stays the photo, and a patch on open ground (a rut) is left alone."""
+    rng = np.random.default_rng(1)
+    h, w = 2048, 4096  # 11.4 px per degree, as finished looks
+    p = np.clip(0.35 + rng.normal(0, 0.05, (h, w, 1)), 0, 1).repeat(3, axis=2).astype(np.float32)
+    p[1400:1440, 1200:1240] = (0.75, 0.65, 0.3)  # a yellow bollard
+    mask = np.ones((h, w), np.float32)
+    mask[1380:1460, 1180:1260] = 0  # the model's hole: wider than the bollard
+    mask[1400:1440, 2800:2840] = 0  # a patch on open ground, no object
+    up = np.ones((h, w), np.float32)
+    up[1400:1440, 1200:1240] = 0  # depth: the bollard's sides don't face up
+    sky = np.zeros((h, w), np.float32)
+    fill = fill_holes(p, mask, up, sky, w / 360)
+    assert fill[1385:1395, 1185:1255].mean() > 0.8  # street beside the bollard: snow
+    assert fill[1405:1435, 1205:1235].mean() < 0.1  # the bollard: photo
+    assert fill[1400:1440, 2800:2840].max() < 0.05  # the rut: as the model made it

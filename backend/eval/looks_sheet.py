@@ -1,10 +1,11 @@
-"""Stage 5b review sheet: the three hosted looks on a few demo stops, plus a CLIP check that
+"""Stage 5b review sheet: the hosted looks (all ten presets since 12-01) on a few demo stops, plus a CLIP check that
 each look really is what its name says: for Cyberpunk and Rainy night not just a colour
 tint over the photo, for Snow a realistic photo rather than a painting.
 
-    python -m backend.eval.looks_sheet                     # stops 3 8 14, stored looks only
+    python -m backend.eval.looks_sheet                     # stops 2 5 8, stored looks only
     python -m backend.eval.looks_sheet --make              # make missing looks via the backend
     python -m backend.eval.looks_sheet --stops 8 --no-clip
+    python -m backend.eval.looks_sheet --presets watercolour pixel-art --make
 
 Looks are the ones the app shows (hosted, default seed), found in data/panos/<id>/looks/.
 --make asks the running backend (POST /looks, ~115 Neurons each) for any that are missing.
@@ -60,6 +61,31 @@ CHECKS: dict[str, list[tuple[str, str, bool]]] = {
             "a normal city street in daylight with pink and purple lights",
             True,
         ),
+    ],
+    # Back on 12-01. Light and season presets must stay photos; painterly ones must read as
+    # the medium rather than a photo (the test branch's complaint about the old styles). With
+    # "a photo with a painterly filter" as the alternative CLIP failed clear paintings
+    # (0.20, 0.19 at stop 8): it can't tell that wording apart from a painting.
+    "sunlight": [
+        ("a photo of a city street on a sunny day with clear blue sky and sharp shadows", "a photo of a city street on an overcast grey day", False),
+    ],
+    "autumn": [
+        ("a photo of a city street in autumn with orange and yellow leaves", "a photo of a city street in summer with green trees", True),
+    ],
+    "film-noir": [
+        ("a black and white film noir photo of a city street at night", "a black and white photo of a city street in daylight", True),
+    ],
+    "watercolour": [
+        ("a watercolour painting of a city street", "a photo of a city street with a soft filter", True),
+    ],
+    "oil-painting": [
+        ("an oil painting of a city street", "a photo of a city street", True),
+    ],
+    "ukiyo-e": [
+        ("a woodblock print illustration of a city street", "a photo of a city street", True),
+    ],
+    "pixel-art": [
+        ("pixel art of a city street from a retro video game", "a blurry photo of a city street", True),
     ],
 }
 SHEET_W, SHEET_H = 768, 384
@@ -134,10 +160,11 @@ def label(img: np.ndarray, text: str) -> np.ndarray:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--stops", type=int, nargs="+", default=[3, 8, 14], help="demo route indices")
+    ap.add_argument("--stops", type=int, nargs="+", default=[2, 5, 8], help="demo route indices")
     ap.add_argument("--make", action="store_true", help="make missing looks via the backend")
     ap.add_argument("--backend", default="http://localhost:8000")
     ap.add_argument("--no-clip", action="store_true")
+    ap.add_argument("--presets", nargs="+", choices=sorted(PRESETS), default=list(PRESETS), help="default: all")
     a = ap.parse_args(argv)
     settings = load_settings()
     ids = demo_route_ids()
@@ -149,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
         image = stored.read_bytes() if stored.exists() else mapillary.image_bytes(pid)
         photo = decode_equirect(image)
         cells = [label(cv2.resize(photo, (SHEET_W, SHEET_H), interpolation=cv2.INTER_AREA), f"stop {i}: photo")]
-        for preset in PRESETS:
+        for preset in a.presets:
             look = stored_look(settings, pid, preset)
             if look is None and a.make:
                 make_look(a.backend, pid, image, preset)

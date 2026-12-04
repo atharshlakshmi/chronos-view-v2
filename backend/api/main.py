@@ -8,11 +8,20 @@ Routes
   GET  /depth/{panoId}             cached depth info (404 if none)
   GET  /panos/{panoId}/depth.png   16-bit depth PNG (centimetres); ?optional=1 -> 204 if none
   GET  /panos/{panoId}/rig.png     camera rig mask (8-bit, 255 = rig); ?optional=1 -> 204 if none
+  GET  /panos/{panoId}/nadir.png   the street under the rider (RGBA, rows from nadir.V0 down);
+                                   ?optional=1 -> 204 if none
+  POST /nadir                      form: at, neighbours (JSON placements): make nadir.png from
+                                   the neighbours' photos; 409 without depth for the pano
   GET  /looks/presets              preset ids and labels
-  POST /looks                      form: panoId, params (JSON), image?, force?
+  POST /looks                      form: panoId, params (JSON), image?, force?, at?, reference?
                                    200 {status: "done", look} when cached, else 202 {status, job};
                                    params.engine "hosted": 503 without Cloudflare keys, 429 when
-                                   today's free quota is used up
+                                   today's free quota is used up. at + reference (JSON placements
+                                   {panoId, lat, lng, heading, rotation, key}): made with that
+                                   styled neighbour's look as the reference (api/neighbours.py)
+  POST /looks/borrow               form: at, params, sources (JSON list of placements with key),
+                                   image?: a look baked from styled neighbours (no model call);
+                                   409 when they can't make it
   GET  /looks/{panoId}             looks made for this pano (current model)
   GET  /panos/{panoId}/looks/{key}.jpg   a look image
   GET  /routes                     saved routes (data/routes/*.json)
@@ -44,6 +53,7 @@ from backend.api.calibration import SfmCalibrator
 from backend.api.depth_service import BadImage, DepthService, Models
 from backend.api.jobs import Job, JobQueue
 from backend.api.looks_service import LooksService
+from backend.api.neighbours import NeighbourLooks, NotEnough, Placed
 from backend.api.tour_service import BadTour, TourService
 from backend.eval.timing import TimingSink
 from backend.pipeline.depth import DEPTH_PIPELINE_VERSION
@@ -52,6 +62,15 @@ from backend.pipeline.hosted import EditModel, MissingCredentials, QuotaExceeded
 from backend.pipeline.stylize import BadParams, LookParams, Stylizer
 
 MAX_UPLOAD = 60 * 1024 * 1024
+
+
+async def _read(image: UploadFile | None) -> bytes | None:
+    if image is None:
+        return None
+    data = await image.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "Image too large")
+    return data
 
 
 def _hf_models(settings: Settings, device: torch.device) -> Callable[[], Models]:
@@ -105,6 +124,7 @@ def create_app(
     )
 
     tours = TourService(settings.data_dir, jobs, looks)
+    neighbours = NeighbourLooks(looks, jobs)
 
     app = FastAPI(title="Chronos-View backend", version="0.6.0")
     app.add_middleware(
@@ -202,6 +222,34 @@ def create_app(
             raise HTTPException(404, "No rig mask for this pano yet")
         return FileResponse(png, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
+    @app.get("/panos/{pano_id}/nadir.png", response_model=None)
+    def nadir_png(pano_id: str, optional: bool = False) -> FileResponse | Response:
+        png = looks.nadir_path(check_id(pano_id))
+        if neighbours.nadir_info(pano_id) is None:
+            if optional:
+                return Response(status_code=204)
+            raise HTTPException(404, "No nadir patch for this pano yet")
+        return FileResponse(png, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+    @app.post("/nadir")
+    async def make_nadir(at: Annotated[str, Form()], neighbours_: Annotated[str, Form(alias="neighbours")] = "[]") -> JSONResponse:
+        try:
+            place = Placed.from_dict(json.loads(at))
+            raw = json.loads(neighbours_)
+            if not isinstance(raw, list):
+                raise BadParams("neighbours must be a list")
+            near = [Placed.from_dict(n) for n in raw[:8]]
+        except (BadParams, json.JSONDecodeError) as err:
+            raise HTTPException(422, f"Bad params: {err}") from err
+        check_id(place.pano_id)
+        try:
+            job, info = neighbours.clean_nadir(place, near)
+        except NotEnough as err:
+            raise HTTPException(409, str(err)) from err
+        if job is None:
+            return JSONResponse({"status": "done", "nadir": info})
+        return JSONResponse({"status": job.status, "job": job.to_dict()}, status_code=202)
+
     @app.get("/looks/presets")
     def look_presets() -> list[dict[str, Any]]:
         return looks.presets()
@@ -212,19 +260,30 @@ def create_app(
         params: Annotated[str, Form()],
         image: Annotated[UploadFile | None, File()] = None,
         force: Annotated[bool, Form()] = False,
+        at: Annotated[str | None, Form()] = None,
+        reference: Annotated[str | None, Form()] = None,
     ) -> JSONResponse:
         check_id(pano_id)
         try:
             look_params = LookParams.from_dict(json.loads(params))
+            place = Placed.from_dict(json.loads(at)) if at and reference else None
+            ref = Placed.from_dict(json.loads(reference), need_key=True) if at and reference else None
         except (BadParams, json.JSONDecodeError) as err:
             raise HTTPException(422, f"Bad params: {err}") from err
-        data = None
-        if image is not None:
-            data = await image.read(MAX_UPLOAD + 1)
-            if len(data) > MAX_UPLOAD:
-                raise HTTPException(413, "Image too large")
+        data = await _read(image)
         try:
-            job, info = looks.request(pano_id, data, look_params, force=force)
+            if place is not None and ref is not None and not force:
+                if place.pano_id != pano_id:
+                    raise HTTPException(422, "at.panoId must be the pano")
+                if data is None:
+                    # The reference path needs the photo (the plain path may answer from cache).
+                    hit = looks.find(pano_id, look_params)
+                    if hit is not None:
+                        return JSONResponse({"status": "done", "look": hit})
+                    raise FileNotFoundError("Upload the image")
+                job, info = neighbours.make_with_reference(place, look_params, ref, data)
+            else:
+                job, info = looks.request(pano_id, data, look_params, force=force)
         except BadImage as err:
             raise HTTPException(422, str(err)) from err
         except FileNotFoundError as err:
@@ -233,6 +292,33 @@ def create_app(
             raise HTTPException(503, str(err)) from err
         except QuotaExceeded as err:
             raise HTTPException(429, str(err)) from err
+        if job is None:
+            return JSONResponse({"status": "done", "look": info})
+        return JSONResponse({"status": job.status, "job": job.to_dict()}, status_code=202)
+
+    @app.post("/looks/borrow")
+    async def borrow_look(
+        at: Annotated[str, Form()],
+        params: Annotated[str, Form()],
+        sources: Annotated[str, Form()],
+        image: Annotated[UploadFile | None, File()] = None,
+    ) -> JSONResponse:
+        try:
+            place = Placed.from_dict(json.loads(at))
+            look_params = LookParams.from_dict(json.loads(params))
+            raw = json.loads(sources)
+            if not isinstance(raw, list):
+                raise BadParams("sources must be a list")
+            srcs = [Placed.from_dict(s, need_key=True) for s in raw]
+        except (BadParams, json.JSONDecodeError) as err:
+            raise HTTPException(422, f"Bad params: {err}") from err
+        check_id(place.pano_id)
+        try:
+            job, info = neighbours.borrow(place, look_params, srcs, await _read(image))
+        except NotEnough as err:
+            raise HTTPException(409, str(err)) from err
+        except BadParams as err:
+            raise HTTPException(422, str(err)) from err
         if job is None:
             return JSONResponse({"status": "done", "look": info})
         return JSONResponse({"status": job.status, "job": job.to_dict()}, status_code=202)

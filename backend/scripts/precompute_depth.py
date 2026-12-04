@@ -2,7 +2,7 @@
 
     python -m backend.scripts.precompute_depth 984020397915259 1524947362563592 ...
     python -m backend.scripts.precompute_depth --file ids.txt        # whitespace-separated IDs
-    python -m backend.scripts.precompute_depth --demo-route          # the 20 stops in SPIKE_RESULTS.md
+    python -m backend.scripts.precompute_depth --demo-route          # the demo stops in SPIKE_RESULTS.md
     python -m backend.scripts.precompute_depth --rig-only --all      # add rig.png to stored depth
     python -m backend.scripts.precompute_depth --calibrate --all     # fit stored depth to Mapillary's reconstruction
 
@@ -33,7 +33,7 @@ from backend.pipeline.depth import DEPTH_PIPELINE_VERSION
 from backend.pipeline.device import select_device
 
 def demo_route_ids() -> list[str]:
-    """The 20 stop IDs listed under '## Demo route' in SPIKE_RESULTS.md."""
+    """The stop IDs listed under '## Demo route' in SPIKE_RESULTS.md (before its first ###)."""
     text = (REPO_ROOT / "SPIKE_RESULTS.md").read_text()
     section = text.split("## Demo route", 1)[1].split("\n## ", 1)[0]
     section = section.split("###", 1)[0]

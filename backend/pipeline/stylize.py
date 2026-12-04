@@ -64,8 +64,9 @@ class Preset:
     edges_scale: float = 0.0
 
 
-# Stage 5b (11-29): three presets only, made by the hosted model (pipeline/hosted.py, which
-# holds their instruction prompts); these prompts are for the offline local fallback.
+# Looks are made by the hosted model (pipeline/hosted.py holds their instruction prompts);
+# these prompts are for the offline local fallback. Stage 5b (11-29) cut the list to three;
+# the other seven came back on 12-01 (owner), with their local prompts as before.
 PRESETS: dict[str, Preset] = {
     p.id: p
     for p in (
@@ -93,6 +94,57 @@ PRESETS: dict[str, Preset] = {
             "light, haze, rain, cinematic",
             strength=0.68,
         ),
+        Preset(
+            "sunlight",
+            "Sunlight",
+            "the same city street on a clear day, warm direct sunlight, crisp shadows, "
+            "photorealistic, high detail",
+            strength=0.42,
+            control_scale=1.0,
+        ),
+        Preset(
+            "autumn",
+            "Autumn",
+            "the same city street in autumn, golden and red leaves on the trees and the "
+            "ground, warm low sun, photorealistic",
+            strength=0.55,
+            regions=(0.55, 0.45, 0.4),
+            edges_scale=0.45,
+        ),
+        Preset(
+            "film-noir",
+            "Film noir",
+            "film noir photograph of a city street at night, black and white, high contrast, "
+            "dramatic shadows, fog, 1940s",
+            strength=0.55,
+        ),
+        Preset(
+            "watercolour",
+            "Watercolour",
+            "a loose watercolour painting of a city street, soft washes, paper texture, "
+            "ink outlines",
+            strength=0.62,
+        ),
+        Preset(
+            "oil-painting",
+            "Oil painting",
+            "impressionist oil painting of a city street, thick brush strokes, rich colour, "
+            "canvas texture",
+            strength=0.62,
+        ),
+        Preset(
+            "ukiyo-e",
+            "Ukiyo-e",
+            "ukiyo-e woodblock print of a city street, flat colours, bold outlines, "
+            "Hokusai style",
+            strength=0.68,
+        ),
+        Preset(
+            "pixel-art",
+            "Pixel art",
+            "pixel art of a city street, 16-bit video game style, limited palette, crisp pixels",
+            strength=0.7,
+        ),
     )
 }
 
@@ -113,7 +165,10 @@ def default_scope(preset: str | None, prompt: str) -> str | None:
 
 # Tour consistency layers: "warp" = warp-and-refine from the previous stop's look;
 # "warp+colour" adds a LAB colour lock to the first stop's look.
-CONSISTENCY = ("warp", "warp+colour", "shared")  # shared: Stage 6c appearance map (tour_service.run_shared)
+CONSISTENCY = ("warp", "warp+colour", "shared", "neighbour", "borrowed")
+# shared: Stage 6c appearance map (tour_service.run_shared). Walking (12-01, api/neighbours.py):
+# neighbour = made by the model with a styled neighbour as reference (anchor = its key);
+# borrowed = baked from styled neighbours, no model call (anchor = hash of their keys).
 # img2img strength for areas the previous stop's look already covers (warp-and-refine).
 KNOWN_STRENGTH = 0.38
 
@@ -197,8 +252,6 @@ class LookParams:
         engine = d.get("engine") or None
         if engine is not None and engine not in ENGINES:
             raise BadParams(f"engine must be one of {ENGINES}")
-        if engine == "hosted" and preset is None:
-            raise BadParams("Hosted looks need a preset")
         return LookParams(
             preset, prompt, seed, strength, sun, steps, size, consistency, anchor, scope, engine
         )

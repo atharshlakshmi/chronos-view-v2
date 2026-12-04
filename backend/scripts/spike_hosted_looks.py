@@ -1,6 +1,6 @@
 """Stage 5b spike: hosted looks on a few demo stops, side by side, with time and Neurons.
 
-    python -m backend.scripts.spike_hosted_looks                       # stops 3 8 14, all presets, klein-4b
+    python -m backend.scripts.spike_hosted_looks                       # stops 2 5 8, all presets, klein-4b
     python -m backend.scripts.spike_hosted_looks --models klein-4b klein-9b --stops 3
     python -m backend.scripts.spike_hosted_looks --no-seam --presets cyberpunk
 
@@ -65,7 +65,7 @@ def label(img: np.ndarray, text: str) -> np.ndarray:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--stops", type=int, nargs="+", default=[3, 8, 14], help="demo route indices")
+    ap.add_argument("--stops", type=int, nargs="+", default=[2, 5, 8], help="demo route indices")
     ap.add_argument("--presets", nargs="+", default=list(PROMPTS), choices=list(PROMPTS))
     ap.add_argument("--models", nargs="+", default=["klein-4b"], choices=list(MODELS))
     ap.add_argument("--size", default="1024x512")

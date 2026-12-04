@@ -25,7 +25,7 @@ from backend.api.cache import cache_key, pano_dir, sha1_bytes, write_json_atomic
 from backend.api.depth_service import MAX_INPUT_WIDTH, DepthService, decode_equirect
 from backend.api.jobs import Job, JobCancelled, JobContext, JobQueue
 from backend.eval.timing import TimingSink, timed
-from backend.pipeline import hosted, snow
+from backend.pipeline import hosted, nadir, snow
 from backend.pipeline.depth import load_depth_png
 from backend.pipeline.stylize import (
     PRESETS,
@@ -139,7 +139,7 @@ class LooksService:
                 raise FileNotFoundError(f"No image for {pano_id}: upload one or Export the pano first")
             image = stored.read_bytes()
         # Hosted Snow is finished on the photo at up to 4096 px (pipeline/snow.py).
-        rgb = decode_equirect(image, snow.MAX_WIDTH if params.engine == "hosted" else MAX_INPUT_WIDTH)
+        rgb = self.without_rider(pano_id, decode_equirect(image, snow.MAX_WIDTH if params.engine == "hosted" else MAX_INPUT_WIDTH))
         image_sha1 = sha1_bytes(image)
         key = self.key_for(image_sha1, params)
         if params.engine == "hosted":
@@ -226,14 +226,13 @@ class LooksService:
         t0 = time.perf_counter()
         try:
             if params.engine == "hosted":
-                assert params.preset is not None
                 editor = self.editor()
                 model_id = getattr(editor, "model_id", "hosted")
                 ctx.progress(a + (b - a) * 0.05, "sending to the model")
-                with timed("look.hosted", self.timings, panoId=pano_id, preset=params.preset):
+                with timed("look.hosted", self.timings, panoId=pano_id, preset=params.preset or "custom"):
                     res = hosted.hosted_look(
                         rgb,
-                        f"{hosted.PROMPTS[params.preset]} {prompt_extra}".strip(),
+                        f"{hosted.prompt_for(params.preset, params.prompt)} {prompt_extra}".strip(),
                         editor,
                         refs=refs,
                         out_size=hosted.HOSTED_SIZE,
@@ -281,7 +280,20 @@ class LooksService:
         out.parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(out), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
 
-    def finish_on_photo(self, pano_id: str, photo: Any, look: Any, params: LookParams) -> tuple[Any, dict[str, Any]]:
+    def nadir_path(self, pano_id: str) -> Path:
+        return pano_dir(self.data_dir, pano_id) / "nadir.png"
+
+    def without_rider(self, pano_id: str, rgb: Any) -> Any:
+        """The photo with the street under the rider (nadir.png, api/neighbours.py) laid over
+        it, so new looks are made without the person who took the photos. Unchanged if none."""
+        patch = cv2.imread(str(self.nadir_path(pano_id)), cv2.IMREAD_UNCHANGED)
+        if patch is None or patch.ndim != 3 or patch.shape[2] != 4:
+            return rgb
+        return nadir.apply_patch(rgb, cv2.cvtColor(patch, cv2.COLOR_BGRA2RGBA))
+
+    def finish_on_photo(
+        self, pano_id: str, photo: Any, look: Any, params: LookParams, **opts: Any
+    ) -> tuple[Any, dict[str, Any]]:
         """Hosted Snow (12-01): the look's snow and light put on the photo itself, at the
         photo's resolution, so the city stays the original (pipeline/snow.py). Other looks
         pass through."""
@@ -293,7 +305,7 @@ class LooksService:
                 depth_m = load_depth_png(self.depth.paths(pano_id)[0])
             except (OSError, ValueError):
                 depth_m = None
-        return snow.snow_on_photo(photo, look, depth_m)
+        return snow.snow_on_photo(photo, look, depth_m, **opts)
 
     def save(
         self,
