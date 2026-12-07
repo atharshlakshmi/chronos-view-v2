@@ -305,10 +305,10 @@ main > section:not(.hero) {
   color: var(--muted);
 }
 
-/* the four facts */
+/* the three facts */
 .facts {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   border-top: 1px solid var(--line);
 }
 .facts div {
@@ -373,31 +373,22 @@ figcaption {
   color: var(--faint);
 }
 
-/* years */
-.years {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-}
-.years figure,
+/* looks */
 .looks figure {
   position: relative;
   margin: 0;
   overflow: hidden;
   border-radius: var(--radius);
 }
-.years img,
 .looks img {
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: cover;
   transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-.years figure:hover img,
 .looks figure:hover img {
   transform: scale(1.04);
 }
-.years figcaption,
 .looks figcaption {
   position: absolute;
   left: 12px;
@@ -410,12 +401,6 @@ figcaption {
   background: rgb(0 0 0 / 0.6);
   border-radius: 999px;
 }
-.years figure:last-child figcaption {
-  color: #000;
-  background: #fff;
-}
-
-/* looks */
 .looks {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -488,12 +473,9 @@ figcaption {
     display: none;
   }
   .facts {
-    grid-template-columns: 1fr 1fr;
-  }
-  .split {
     grid-template-columns: 1fr;
   }
-  .years {
+  .split {
     grid-template-columns: 1fr;
   }
   .looks {
