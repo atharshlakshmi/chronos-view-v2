@@ -49,7 +49,7 @@ export class Toolbar {
 
   constructor(el: HTMLElement, handlers: ToolbarHandlers, walkOptions: readonly WalkOption[]) {
     el.innerHTML = `
-      <span class="topbar__brand">${icons.logo}<span>Chronos View</span></span>
+      <span class="topbar__brand">${icons.logo}<span>#VibeWalk</span></span>
       <span class="topbar__spacer"></span>
       <button type="button" class="icon-btn toolbar__looks" aria-expanded="false"
         title="Looks (L)" aria-label="Looks (L)">${icons.wand}</button>

@@ -1,5 +1,5 @@
 /*
- * Chronos View UI. The panorama fills the window; everything else floats over it on
+ * #VibeWalk UI (repo: chronos-view-v2). The panorama fills the window; everything else floats over it on
  * "glass" panels: top bar + capture card (top left), mini-map (top right), activity pill
  * (bottom left), years timeline (bottom centre), credits (bottom right).
  * Colours: see the theme block at the end (black panels, white = on, yellow for the sun,
@@ -246,7 +246,7 @@ select option {
   max-height: calc(100vh - 2 * var(--gap) - 60px);
   overflow-y: auto;
   scrollbar-width: none;
-  width: min(20rem, calc(100vw - 2 * var(--gap)));
+  width: min(17rem, calc(100vw - 2 * var(--gap))); /* owner 12-07: narrower (was 20rem) */
 }
 
 /* ---------- top bar ---------- */
@@ -948,8 +948,8 @@ input[type='range'] {
   top: var(--gap);
   right: var(--gap);
   z-index: 3;
-  width: 260px;
-  height: 172px;
+  width: 200px; /* owner 12-07: smaller (was 260 × 172) */
+  height: 132px;
   overflow: hidden;
   background: #11141a;
   border: 1px solid var(--line-strong);
@@ -1485,8 +1485,8 @@ input[type='range'] {
     font-size: 14px;
   }
   #map-pane.minimap {
-    width: 140px;
-    height: 104px;
+    width: 116px;
+    height: 86px;
   }
   #map-pane.minimap.is-expanded {
     width: calc(100vw - 2 * var(--gap));

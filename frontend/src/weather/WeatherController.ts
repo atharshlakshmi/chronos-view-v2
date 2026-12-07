@@ -7,7 +7,7 @@ import type { PanoMetadata, TimeCorrection } from '../core/types';
 import type { Activity } from '../ui/activity';
 import { weatherIcon } from '../ui/icons';
 import type { HistoricalView, WeatherPanel } from '../ui/weatherPanel';
-import type { Mat3, Vec3 } from '../viewer/viewMath';
+import type { Mat3 } from '../viewer/viewMath';
 import { hourAt, type KeyValueStore, type OpenMeteoClient, type WeatherSeries } from './openMeteo';
 import { sunDay, sunDirection, sunPhase, sunPosition, type SunPosition } from './sun';
 import { chooseCorrection, type RgbaImage } from './timeCorrection';
@@ -24,11 +24,9 @@ import { describeWeatherCode } from './wmo';
 const SUN_CHECK_IDLE_MS = 1500;
 /** Panos of one sequence to try before giving up on finding the sun. */
 const SUN_CHECK_TRIES = 3;
-const PREFS_KEY = 'chronos.wx.prefs';
 const MANUAL_PREFIX = 'chronos.timefix.';
 
 export interface WeatherDeps {
-  viewer: { setSunMarker(dir: Vec3 | null): void };
   panel: WeatherPanel;
   client: OpenMeteoClient;
   /** Small RGBA copy of a pano (for finding the sun), or null if unavailable. */
@@ -42,10 +40,6 @@ export interface WeatherDeps {
   activity?: Pick<Activity, 'set' | 'end'>;
 }
 
-interface Prefs {
-  sunMarker: boolean;
-}
-
 type CheckState =
   | { kind: 'manual'; hours: number }
   | { kind: 'stored'; hours: number }
@@ -53,7 +47,6 @@ type CheckState =
   | { kind: 'unclear'; tries: number }
   | { kind: 'pending'; tries: number };
 
-const DEFAULT_PREFS: Prefs = { sunMarker: true };
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -61,7 +54,6 @@ const fmt = (v: number | null, digits: number, unit: string): string =>
   v === null ? '–' : `${v.toFixed(digits)} ${unit}`;
 
 export class WeatherController {
-  private prefs: Prefs;
   private meta: PanoMetadata | null = null;
   private series: WeatherSeries | null = null;
   private seriesStatus: 'loading' | 'ready' | 'unavailable' = 'loading';
@@ -69,17 +61,9 @@ export class WeatherController {
   private checkTimer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;
 
-  constructor(private readonly d: WeatherDeps) {
-    this.prefs = { ...DEFAULT_PREFS, ...this.readJson<Partial<Prefs>>(PREFS_KEY) };
-  }
+  constructor(private readonly d: WeatherDeps) {}
 
   // ---------- inputs from the panel ----------
-
-  setSunMarker(on: boolean): void {
-    this.prefs.sunMarker = on;
-    this.savePrefs();
-    this.render();
-  }
 
   /** The user picks how to read the recorded time; remembered for the whole sequence. */
   setTimeChoice(hours: number): void {
@@ -282,7 +266,6 @@ export class WeatherController {
     const sun = sunPosition(at, meta.lat, meta.lng);
     const hour = this.series ? hourAt(this.series, at) : null;
     this.d.panel.show(this.view(meta, at, offset, sun, hour));
-    this.d.viewer.setSunMarker(this.prefs.sunMarker ? sunDirection(sun) : null);
   }
 
   private view(
@@ -344,16 +327,7 @@ export class WeatherController {
       timeNote: this.timeNote(meta),
       timeOptions: this.timeOptions(meta),
       timeSelected: this.correctionHours(meta),
-      sunMarker: this.prefs.sunMarker,
     };
-  }
-
-  private savePrefs(): void {
-    try {
-      this.d.store?.setItem(PREFS_KEY, JSON.stringify(this.prefs));
-    } catch {
-      // not remembered
-    }
   }
 
   private readJson<T>(key: string): T | null {

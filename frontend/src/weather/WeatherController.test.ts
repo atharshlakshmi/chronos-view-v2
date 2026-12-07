@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PanoMetadata } from '../core/types';
 import type { HistoricalView, WeatherPanel } from '../ui/weatherPanel';
-import { panoRotation, type Vec3 } from '../viewer/viewMath';
+import { panoRotation } from '../viewer/viewMath';
 import type { KeyValueStore, OpenMeteoClient, WeatherSeries } from './openMeteo';
 import { WeatherController } from './WeatherController';
 
@@ -50,9 +50,7 @@ function setup(store = memoryStore()) {
     setOpen: vi.fn(),
     show: (v: HistoricalView) => (views.hist = v),
   } as unknown as WeatherPanel;
-  let marker: Vec3 | null = null;
   const ctl = new WeatherController({
-    viewer: { setSunMarker: (d) => (marker = d) },
     panel,
     client: { series: async () => SERIES } as unknown as OpenMeteoClient,
     image: async () => null,
@@ -60,23 +58,19 @@ function setup(store = memoryStore()) {
     busy: () => false,
     store,
   });
-  return { ctl, views, marker: () => marker, store };
+  return { ctl, views, store };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe('WeatherController', () => {
   it('shows the weather, local time and sun at the capture hour', async () => {
-    const { ctl, views, marker } = setup();
+    const { ctl, views } = setup();
     ctl.show(META);
     await settle();
     expect(views.hist!.summary).toMatch(/^Rain, 19\.0 °C/);
     expect(views.hist!.rows[0]).toEqual(['Local time', '2019-06-30 19:38 (UTC+3)']);
     expect(views.hist!.timeOptions.map((o) => o.hours)).toEqual([0, -3]);
-    // 19:38 local in a Helsinki June: the sun is low in the west-northwest.
-    expect(marker()![0]).toBeLessThan(0);
-    ctl.setSunMarker(false);
-    expect(marker()).toBeNull();
   });
 
   it('re-reads the weather for a corrected time, remembered per sequence', async () => {

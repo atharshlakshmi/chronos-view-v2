@@ -418,12 +418,8 @@ export async function startApp(): Promise<void> {
   });
 
   // ---------- weather and sun (Stage 3; no backend needed) ----------
-  const weatherPanel = new WeatherPanel(card, {
-    onSunMarker: (on) => weather.setSunMarker(on),
-    onTimeChoice: (h) => weather.setTimeChoice(h),
-  });
+  const weatherPanel = new WeatherPanel(card);
   const weather = new WeatherController({
-    viewer,
     panel: weatherPanel,
     client: new OpenMeteoClient(),
     store: browserStore(),
