@@ -39,7 +39,7 @@ Less-used settings are folded away (**Options** in Looks; **Walking options** an
 | Walk | Click an arrow on the ground for one step, or hold ↑ to keep walking; letting go slows you onto the nearest panorama. Walking pace by default; **Shift + ↑** glides; **⚙ → Speed** picks Walk, Brisk or Glide. |
 | Feel | A smooth path with no corner at each panorama, the view turning with the street, light motion blur while moving, and the person who took the photos removed: look down and you see the street under them, not their bike. All can be switched off in ⚙. |
 | Same capture run | Walking stays on one capture run; when a step does cross to another, the new photo starts in the old one's colours and eases into its own. |
-| Walking effect | **⚙ → Walking**: **Depth warp** (default, real parallax; needs depth for both panoramas, else that step uses the proxy), **Proxy warp** (flat ground and a stand-in wall) or **Crossfade**. |
+| Walking effect | **⚙ → Walking** (or **J** to switch): **Depth warp** (default, real parallax; needs depth for both panoramas, else that step uses a simpler stand-in of flat ground and a wall) or **Original (jump)**, Mapillary's own cut: you're at the next panorama at once while the two photos dissolve in about a quarter of a second, with no motion. These are the two we compare. |
 
 ### Time travel
 
@@ -74,7 +74,9 @@ Open with the wand or `L`. A look takes about **10 seconds**; it grows in over t
 The moment you pick a look, the street takes on its mood (grey winter light, or a night sky) while the real look is made; the look then fades in over it. If no look can be made (no key, the day's quota used, offline), this lighter version stays and the card says so. **Weather effects** adds fog by real distance (a haze towards the horizon where depth isn't ready yet) and 3D falling snow or rain, hidden behind buildings. Under **Options**, **Strength** blends from the photo (0%) to the look (100%, the default) and **Photo detail** lays the photo's own windows, signs and textures over the look's colours (0%, the default, shows the look as made). **Photo / Look** (`B`) switches between the original and the look. Looks are saved, so a spot shows its look at once next time, even offline.
 
 **Walking with a look on:** neighbouring spots look like the same street.
-- A spot without a look **borrows** one from the styled spots around it a moment after you arrive (and the next spots along the street too), with no AI call and nothing taken from the daily limit. The card says "taken from the looks nearby"; **Make it here** asks the AI for this spot's own.
+- A spot without a look **borrows** one from the styled spots around it a moment after you arrive, with no AI call and nothing taken from the daily limit. The card says "taken from the looks nearby"; **Make it here** asks the AI for this spot's own.
+- **The look follows you:** once a spot shows a look, the spots one step **ahead, behind, left and right** of where you're looking get it too, a moment later and in the background, so stepping any way keeps the look instead of dropping back to the photo. They borrow it first; if borrowing doesn't work there, the AI makes it with this spot's look as the example, but only while more than 10 looks are left today.
+- At the spot the app opens at, all ten presets are already made, and the four spots around it have them too.
 - A look the AI makes next to a styled spot is shown that spot's look as an example, so it matches it and shares its sky.
 - While you walk, the spot ahead first shows the look you are leaving on everything both spots can see, then settles into its own over about a second, instead of the two swapping halfway.
 
@@ -86,9 +88,10 @@ Open with the route button or `T`.
 |---|---|
 | Find a place | Searches OpenStreetMap (press Enter) and flies there. |
 | Build a route | **Follow street** (along the street you face) or **Record my walk** (up to 25 stops). The **Helsinki Market Square** demo route ships with the app: 10 stops about 3 m apart, every panorama along that stretch of the square. |
-| Look and Consistency | Pick a look (**Photo** or any of the ten presets; your own descriptions are for single spots only) and how it's made: **Shared street** (default; one look for the whole street, so a building looks the same from every stop) or **Independent** (each stop on its own). If the route already has that combination, it shows straight away, with how many stops are ready; if not, the card offers to make it. |
+| Look | Pick a look (**Photo** or any of the ten presets; your own descriptions are for single spots only). It's made as one look shared along the whole street, so a building looks the same from every stop. If the route already has it, it shows straight away, with how many stops are ready; if not, the card offers to make it. |
 | Make … for all stops | Makes the picked combination for the whole route; finished stops turn amber on the map and can be walked while the rest are made. |
 | Prev / Play / Next | Walks the route for you. |
+| **Demos** | Three buttons at the top of the card play the same 20 steps on their own route: **Street** (along the market square) or **Corner** (turning off the street, across the Esplanadi and on along the next street, to see the light change across streets) on their own, at a brisk cycling pace (about 20 seconds): **Our walk** (depth warp, the rider removed, colours matched, panoramas loaded ahead), **Our walk in Snow** (the same with one shared snowy street) and **The original** (what Mapillary does: a cut from one photo to the next, the rider still there, at the same pace). A demo first loads what its stops need ("Loading the stops…"), then walks; everything it needs is stored in the project, so it plays without the backend. Click the row again (■) or press ↑/↓ to stop; your own settings come back, and the demo's look stays on screen. |
 
 ### Saving and credits
 
@@ -131,17 +134,20 @@ A depth map records how far away each point of the panorama is. The backend make
 
 **The street under the rider.** The demo photos were taken by a cyclist with the camera above their head, so the bottom of every panorama is the rider and the bike. The panoramas taken a few metres ahead and behind saw that patch of ground without anyone on it. Once a panorama and its neighbours have depth maps, the backend:
 
-1. Treats the rider's area as flat ground at the camera's height (measured from the ground around the rider).
-2. Takes each point of that ground from the nearest neighbour that could see it (never from the neighbour's own rider), and evens out its brightness so it matches the ground around it.
-3. Fills in anything no neighbour saw by smoothing in from around it.
+1. **Lines the neighbours up.** Their recorded positions can be a metre or two off (more where there's no reconstruction). So each neighbour's view of the street around the rider is compared with this photo, and the neighbour is nudged until the cobbles and lines match. A neighbour that can't be matched isn't used.
+2. **Finds the whole rider.** The AI mask sometimes misses a helmet seen from above, or a grey disc the camera painted over the ground. Whatever the photo shows near straight down that the lined-up neighbours saw as plain street is added to it.
+3. Treats the rider's area as flat ground at the camera's height (measured from the ground around the rider).
+4. Takes each point of that ground from the nearest neighbour that could see it (never from the neighbour's own rider), and evens out its brightness so it matches the ground around it.
+5. Fills in anything no neighbour saw with **LaMa**, an open AI model that fills holes in photos with texture that continues around it (cobbles, road lines, crossings), looking straight down so the street isn't stretched.
+6. **Checks the result** as you'd see it looking down. If it doesn't look like the street around it (wrong colour, sky or a car pasted in, a visible edge), it is thrown away, and the rider's area is filled by LaMa from the street around it instead. Before LaMa (12-07) that fill was a plain blur of the street's colours.
 
-The patch is saved next to the depth map, made once (about a second), and laid over the photo by the viewer, so the bike lane, kerbs and crossings carry on where the bike was. New AI looks are made from the cleaned photo too. Without a patch yet, the bottom of the panorama is blurred as before.
+The patch is saved next to the depth map, made once (about five seconds), and laid over the photo by the viewer, so the bike lane, kerbs and crossings carry on where the bike was. New AI looks are made from the cleaned photo too. Without a patch yet, the bottom of the panorama is blurred as before. On the demo street every stop gets a patch from its neighbours. Off it, about a third do; the rest get the plain fill, mostly where the photos were taken 10 m apart.
 
 Everything is saved next to the panorama, so it is made only once.
 
 ### Smooth walking
 
-Each panorama is drawn as a 3D shell pushed out by its depth map and placed where it was taken; the camera moves between the two shells while they fade across. Per pixel, the app prefers the panorama that saw that spot from nearest, hides the rider so the other panorama's street shows instead, and keeps everything ready early (the next panorama and its depth load while you are still walking). Because the depth now agrees with Mapillary's reconstruction, things mid-step stay single instead of sliding apart into two copies: on the demo street the doubling dropped by about 80%.
+Each panorama is drawn as a 3D shell pushed out by its depth map and placed where it was taken; the camera moves between the two shells while they fade across. Per pixel, the app prefers the panorama that saw that spot from nearest, hides the rider so the other panorama's street shows instead, and keeps everything ready early. After every move, the panoramas you might step to next (ahead, behind, the other arrows, one more along the street) are downloaded and decoded in the background, and the ones ahead and behind are already on the graphics card, so a step starts in the very next frame. While you hold a key, the panorama after the one you're walking to is prepared first. Because the depth now agrees with Mapillary's reconstruction, things mid-step stay single instead of sliding apart into two copies: on the demo street the doubling dropped by about 80%.
 
 Falling snow and rain stay where they are in the world as you walk. (They used to jump a few metres at each arrival, because the viewer re-centres itself on every new panorama.)
 
@@ -206,7 +212,7 @@ Weather comes from **Open-Meteo**'s historical records for that place and hour; 
 | Area | Limit |
 |---|---|
 | Depth | Where Mapillary has no reconstruction, distances are estimated from a 2.2 m camera height and can be off. Objects right next to the camera (a lamp post beside the path) can still double a little mid-step. |
-| Rider | The mask comes from an AI model, so a bag or bit of arm can be missed. The street put in its place comes from photos a few metres away, so lines can be a little off where they join (a crossing stripe can jump) and the ground there is softer. Looks made before the patch still show the rider. |
+| Rider | The street put in its place comes from photos a few metres away, so it is softer than the photo. Where the neighbours can't be used, LaMa fills it from the street around: cobbles and lines carry on, but it's invented, and a car the camera sat on can be only partly covered (the car reaches beyond the area that's filled). A rider sitting off to the side that the AI mask misses completely is only partly covered, and a shadow that doesn't touch the rider stays. Painted looks made before the patch still show the rider. |
 | Weather | Historical weather covers a ~25 km area, so it can disagree with the photo; the time check needs a visible sun. |
 | Compare | Things present in only one year (cars, people) show as ghosts. |
 | Looks | About 85 a day on the free tier. The model sees the whole panorama at low resolution, so looks are soft up close. Borrowed looks can stretch the ground right under the camera (seen from the neighbour, farther away), and are made once: a newer look nearby doesn't remake them. For Snow the buildings still differ as much as the photos do. Carrying the look across a step only happens between two looks: walking from a look onto a plain photo is a normal fade. |

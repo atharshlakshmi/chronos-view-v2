@@ -1,6 +1,6 @@
 # HANDOFF: current status
 
-Living document, updated at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-12-01 (Snow on the actual photo; Stage 5c built).
+Living document, updated at the end of every stage (ritual in [CLAUDE.md](CLAUDE.md)). Last updated 2026-12-07 (Stage 4c built: three demos, every look at the start, looks that follow you, LaMa under the rider; 4b still waiting for review).
 
 ## Status
 
@@ -12,6 +12,8 @@ Living document, updated at the end of every stage (ritual in [CLAUDE.md](CLAUDE
 | **5d** More looks and your own look | built 12-01: the seven cut presets and the prompt box are back on the hosted model; CLIP 7/7 at stop 8; **owner review pending** (stops 3 and 14 not made) |
 | **6c** One shared street | built; walking accepted by the owner ("good for now"); shared Snow tours judged again after the Snow fix |
 | **6d** Consistent looks while walking | built 12-01: borrowed looks, a neighbour as reference, the look carried across steps, one sky per area, weather that doesn't jump; look change per step −34% (Snow) / −53% (Watercolour); **owner review pending** (walk it) |
+| **4b** Depth warp vs the jump | built 12-03 … 12-06: Depth warp and Original (jump) only; the rider hidden off the route too (neighbours lined up, missed riders found, bad patches replaced by a fill); nearby panos preloaded (steps start in one frame); depth-warp ideas measured, none of the cheap ones helped; **owner review pending** |
+| **4c** Demos and looks that follow you | built 12-07: three one-click demos of the same 20 steps (ours, ours in Snow, the original), all ten looks at the start pano with its four neighbours, looks made for the panos around you, LaMa fills under the rider; **owner review pending** (tested together with 4b) |
 | 7–9 | not started |
 
 City: **Helsinki Market Square**; demo route `data/routes/demo.json`: **10 stops, every panorama of the sequence, 3.0–3.1 m apart (~28 m)** since 12-01 (it was 20 stops over ~101 m with half the steps 6 m; old IDs in SPIKE_RESULTS.md). Stop numbers in older results below refer to the 20-stop route. **Cached data was cleared on 11-30**; demo depth was rebuilt on 12-01 (`precompute_depth --demo-route`), but looks still have to be remade as tours. The numbers in these docs were measured before the clear. 5b and 6c were built by two Claude sessions working on `main` in the same folder (see CLAUDE.md hard rules).
@@ -19,15 +21,17 @@ City: **Helsinki Market Square**; demo route `data/routes/demo.json`: **10 stops
 ## What exists
 
 - **Map and viewer:** MapLibre (OpenFreeMap) with Mapillary coverage, multi-year dots, route line and place search; our three.js viewer levelled by SfM rotation; nav arrows; URL keeps pano and view.
-- **Walking:** depth warp (proxy and crossfade as options) at a walking pace along smooth curves, through panos while ↑ is held; turn with the street, motion blur, rider mask, smooth light between captures. Depth is **fitted to Mapillary's 3D reconstruction** (6c), which cut mid-step doubling by ~80%.
+- **Walking:** depth warp, or Mapillary's original jump for comparison (Stage 4b A, 12-03; **J** switches), starting in the next frame because the panos you may step to are decoded and uploaded ahead (4b D), at a walking pace along smooth curves, through panos while ↑ is held; turn with the street, motion blur, rider mask, smooth light between captures. Depth is **fitted to Mapillary's 3D reconstruction** (6c), which cut mid-step doubling by ~80%.
 - **Time travel:** year chips in the capture card, Compare (blend/wipe) aligned by gradient matching and depth re-projection.
 - **Weather and sun:** Open-Meteo at the capture hour, local time, sun marker, per-sequence capture-time check.
 - **Looks:** ten presets (Snow, Rainy night, Cyberpunk night; Sunlight, Autumn, Film noir; painted: Watercolour, Oil painting, Ukiyo-e, Pixel art) or your own description, in ~10 s from FLUX.2 [klein] on Cloudflare Workers AI (free quota ledger); shown as finished pictures (Snow is put on the actual photo at full resolution by the backend, 12-01) with depth weather effects (glow on bright lights, gusting snow, fainter rain, fog capped at 120 m; no viewer wet ground on hosted looks). The old local SD looks stay on disk, unused.
 - **Consistent looks while walking (12-01):** a pano without a look borrows one from styled neighbours within 30 m (baked through depth, no model call; made in the background ~1.5 s after arriving, for the pano and its two nearest links); **Make it here** next to a styled pano sends that pano's look as a reference and takes its sky; walking look → look, the next pano first shows the previous pano's look on surfaces it saw and settles into its own over ~1 s; falling snow and rain no longer jump at arrival. Measured on demo stops 1–8 (`walk_consistency --looks`).
-- **Tours:** search, Follow street / Record my walk, one job per route; **Shared street** (default) gives the route one look, Independent makes each stop separately; Prev/Play/Next. Snow on the demo route measured 5.17 shared vs 12.79 independent (plain photos 9.6); those looks were cleared and are remade after the Snow fix.
+- **Tours:** search, Follow street / Record my walk, one job per route; one look shared along the whole route (the per-stop choice was removed 12-07); Prev/Play/Next. Snow on the demo route measured 5.17 shared vs 12.79 independent (plain photos 9.6); those looks were cleared and are remade after the Snow fix.
 - **Backend:** FastAPI, single-worker job queue: `/depth`, `/looks`, `/routes`, `/tours`, `/jobs`, `/health` (with quota). Logs in `data/eval/` (timings, tours, consistency, quota).
-- **The street under the rider (12-01):** looking down shows the street, not the photographer: each pano's `nadir.png` is made from its neighbours' photos through depth (~1 s, no AI), asked for after arriving, shown over the photo, and used for new looks.
-- **Tests:** 153 Vitest, 82 pytest (fake models and editor, no network).
+- **The street under the rider (12-01, 4b C 12-06):** looking down shows the street, not the photographer: each pano's `nadir.png` is made from its same-sequence neighbours' photos through depth (~5 s, no AI), after lining them up on the street around the rider and finding riders the AI mask missed; a patch that doesn't fit the street is replaced by the rider's area filled from the street around it. Shown over the photo, used for new looks and Snow re-finishes.
+- **Demos (4c, 12-07):** Tour card → **Demos**: ▶ Our walk, ▶ Our walk in Snow, ▶ The original. Each walks the 20 steps of `data/routes/demo-walk.json` (the 10 demo stops and the next 11 panos of that capture run, ~3.1 m apart, ~63 m) on its own at half of glide speed (~20 s), after loading what the stops need. Depth, rider patches and the shared Snow tour for all 21 stops are stored in `data/`.
+- **Looks follow you (4c D):** with a look on, the links ahead, behind, left and right of the view get it too (borrowed; made with a reference only while > 10 looks are left).
+- **Tests:** 169 Vitest, 89 pytest (fake models and editor, no network).
 
 ## How to test
 
@@ -41,7 +45,7 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 **6c: shared street tours**
 4. (After the Snow fix, once the demo Snow tours are remade, shared street and independent.) Tour (`T`) → Route → **Helsinki Market Square (demo)** → Look: **Snow · shared street**. Prev/Next through stops 1–6: the same buildings, trees, cars and sky keep the same snow from stop to stop; only the ground right under the camera differs a little.
 5. Compare with **Snow · independent**: the market side, trees and sky change from stop to stop. The look list shows each one's warp error (lower is steadier).
-6. A new route (**Follow street**, 6–8 stops): pick Look **Snow** and Consistency **Shared street**; the card says it isn't made yet → **Make Snow for all stops**: keyframes first, then every stop; finished stops turn amber, and the card then says "20/20 stops" (or N/N) with the warp error. Switching Consistency or Look shows that combination at once if it exists, else offers to make it.
+6. A new route (**Follow street**, 6–8 stops): pick Look **Snow** (always shared along the route); the card says it isn't made yet → **Make Snow for all stops**: keyframes first, then every stop; finished stops turn amber, and the card then says "20/20 stops" (or N/N) with the warp error. Switching Consistency or Look shows that combination at once if it exists, else offers to make it.
 
 **5b: looks**
 7. **Snow on the photo (12-01):** demo stop 5, `L` → **Snow** (already made, no quota). Every building, window, awning, sign and car is the original photo, as sharp as with the look off. The street and pavements carry the model's snow with tyre tracks and line up with the real kerbs and crossings (no doubled stripes). The sky is a smooth grey with nothing floating above the roofs. Posts and bollards are intact. `B` switches to the original and the city is the same. Known weak spot: a car right beside the camera can get a smeared snow patch.
@@ -64,7 +68,7 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 26. `python -m backend.eval.walk_consistency --looks snow --kind independent` then `--kind any` (or `--kind borrowed --keys ...`, see PLAN) prints the per-step numbers.
 
 **Looks back (12-01)**
-17. `L`: ten chips and a "Your own look…" box. The seven new presets made on 12-01 were cleared with the rest of `data/panos`; make them for the review sheet (step 20, ~21 looks) and check: **Sunlight** (clear sky, hard shadows), **Autumn** (coloured leaves; known: the model added trees at the left), **Film noir** (black-and-white night, glowing lamps), **Watercolour**, **Oil painting**, **Ukiyo-e**, **Pixel art** (the street repainted, layout kept). For the painted ones Options → Photo detail is greyed out and there is no fog or falling snow.
+17. `L`: a look menu (Original, then ten presets under Photographic and Painted) and a "Your own look…" box. The seven new presets made on 12-01 were cleared with the rest of `data/panos`; make them for the review sheet (step 20, ~21 looks) and check: **Sunlight** (clear sky, hard shadows), **Autumn** (coloured leaves; known: the model added trees at the left), **Film noir** (black-and-white night, glowing lamps), **Watercolour**, **Oil painting**, **Ukiyo-e**, **Pixel art** (the street repainted, layout kept). For the painted ones Options → Photo detail is greyed out and there is no fog or falling snow.
 18. Type "a foggy autumn morning" and press Enter (one look, ~115 Neurons): a foggy street in ~8 s, the status line names it in quotes. Typing alone sends nothing.
 19. With a typed look active, open Tour: it offers no "Make … for all stops" until a preset is picked.
 20. Make the review sheet: `python -m backend.eval.looks_sheet --presets sunlight autumn film-noir watercolour oil-painting ukiyo-e pixel-art --make` (stops 2, 5, 8; Watercolour exists at 2 and 5, so ~19 looks), then decide which presets stay.
@@ -77,13 +81,42 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 15. Open `http://localhost:5173/?debug`: a small overlay shows the frame time and pixel ratio. Hold ↑ to walk with Rainy night: about 16.7 ms. With DevTools → Performance → CPU 4× slowdown the ratio drops in 0.25 steps (floor 0.75) and recovers afterwards.
 16. `.venv/bin/python scripts/visual_check.py 1657815338866363 --preset snow --views 0:-10:90 --out /tmp/check` saves screenshots (stop the backend first so a missing look is not made).
 
+**4b: walk modes, preloading, rider hiding (12-03 … 12-06)**
+31. ⚙ → Walking lists only **Depth warp** and **Original (jump)**. Press **J**: a short note says which; in Original each ↑ is a cut with a ~0.27 s dissolve and the view kept. J again: back to the depth warp. The choice survives a reload.
+32. Open `http://localhost:5173/?debug#src=mapillary&pano=4306556579595747` (demo stop 1), wait ~2 s, then click the ↑ arrow a few times, a second apart: each step moves at once (overlay `start` ≈ 15 ms, one frame; it was ~42 ms) and the overlay's `walk:` count goes up in `depth`, never `proxy`. Hold ↑ for 10 s then ↓ for 10 s: no pause at any pano. `tex` stays around 15–18 and `pre` at most 8 however long you walk.
+33. Off the route (a street you haven't visited): the first steps can use the proxy (no depth yet); after standing ~10 s, steps there use the depth warp too.
+34. **Rider, demo route:** at each demo stop look straight down (`&pitch=-89` in the URL): the street, no cyclist. Already made (`nadir-v4`, with the 11 stops of the demo walk).
+35. **Rider, off the route** (all made already):
+    - `378199493808008`: a green helmet the AI mask never found; now cobbles.
+    - `1045309900513475`: a grey disc painted by the camera; now street.
+    - `1495706038133348` and `1516318759495352`: blue helmets whose neighbours are 10 m away; filled by LaMa from the street around (cobbles and lines carry on), no purple smear, no pasted car.
+    - `192079672764963`: a camera on a car roof; cobbles instead of the roof.
+36. A new pano off the route: its patch arrives ~5–10 s after its depth. `data/panos/<id>/nadir.json` says how it was made: `alignment` (per neighbour: score before/after, metres moved), `riderShare` vs `detectorShare` (how much more than the AI mask was found), and `fallback` with a reason when the street around was used instead.
+37. ⚙ → untick hide the rider: the photographer comes back; tick it: gone.
+38. Numbers: `python -m backend.eval.nadir_check --demo-route --segment` (rider pixels left 0 on all 10, seam ≈ 1.1); `python -m backend.eval.walk_consistency` (doubling ≈ 0.43°; PLAN 4b B has the table of the depth ideas that didn't beat it).
+39. Snow looks made before a pano had its patch: `python -m backend.scripts.refinish_snow <pano>` re-finishes them on the patched photo (no model call).
+
+**4c: demos, looks at the start, looks that follow you, LaMa (12-07)**
+40. Open the app (it starts at demo stop 1), press **T**: the Tour card shows search beside its title, then **Demos** as three rows. With the demo route open (Route → Helsinki Market Square · 21 stops) and Look → Snow: the card says "Ready on all 21 stops" with a full yellow meter (hover it for the warp error), and the bottom shows ‹ ▶ › with the route's progress. Nothing wraps or crowds at 390 px wide.
+41. **▶ Our walk:** "Loading the stops…", the view jumps to the start of the street looking along it, then walks 20 steps on its own in ~20 s without stopping, the note counting "Step k of 20". Smooth parallax, no rider when you look down mid-walk (drag down), no pause at any pano. With `?debug` the overlay ends at `depth 20 · proxy 0`. At the end you stand on the last pano; your own walk mode, speed and hide-rider settings are back (⚙).
+42. **▶ Our walk in Snow:** the same walk, snowy on every step (one shared snowy street: the same snow on the same building from step to step), falling snow, no step that shows the plain photo. It plays with Photo detail 20% (owner: a little more detail), so cobbles and road lines show through the snow; ⚙/Looks → Options goes back to your own value afterwards.
+43. **▶ The original:** the same 20 steps as Mapillary does them: each step a cut with a quick dissolve and no motion, at the same pace (~20 s), the rider visible when you look down, no colour easing.
+44. While a demo plays, press ↑ or click its button again (■): it stops at once and walking is yours again. The demos also play with the backend stopped.
+45. **Looks at the start:** reload the app (no `#` in the address) and pick each of the ten presets in Looks: each shows at once (stored). Step one pano ahead, back, or to the side streets: the look stays (borrowed for those four). `.venv/bin/python scripts/cache_looks.py --check` prints the table.
+46. **Looks follow you:** somewhere new with a look on (e.g. a preset made at one pano): wait ~5 s, then step any way: the look is there instead of the photo. The console shows `[looks] no borrowed look` when a borrow was refused; then the look is made (one of the day's looks) while more than 10 are left.
+47. **LaMa:** look straight down at `1495706038133348` (blue helmet), `192079672764963` (a car roof) and `1020008359441176` (a grey disc on a crossing): cobbles, road lines and the crossing's stripes carry on where the rider was, instead of a plain blur. `nadir.json` says `"fill": "lama"`. `python -m backend.eval.nadir_check --demo-route --segment` gives rider left 0 and seam ≈ 1.1; add `--telea` to compare with the old fill.
+48. **New look:** every panel is near black, flat colours, no gradients; the current year, the picked look and Make are white with black text, the sun icon and progress bars yellow, Compare violet. The Tour card has one Look select (no Shared / Per stop) and no divider lines. At 390 px wide, start Compare: the bar sits above the credits, and every credit line stays readable.
+49. **Look menu:** Looks (`L`) shows one menu instead of ten chips. Picking a preset shows it (outlined amber while on); Original goes back to the photo; a typed look shows as "Your own look". Nothing wraps at 390 px.
+50. **Corner route:** Tour → Demos → **Corner**, then each demo: 20 steps off Pohjoisesplanadi, across the Esplanadi and on along Eteläesplanadi (two turns). **Our walk:** the colours stay steady as the streets turn and the light changes; **The original:** the same steps as cuts. **Our walk in Snow:** one snowy look on both streets (the same overcast light round the corners). Switching back to **Street** plays the first route.
+51. **Smoother walking (12-07):** Tour → Demos → **Street** → ▶ Our walk: no hitch at any pano (before, one still frame about every second). **Corner** → ▶ Our walk: the view turns left with the street, then right, and ends looking along Eteläesplanadi; the turns ease in and out instead of jerking at each pano. Hold ↑ round any bend to the left: the view now follows it.
+
 **Checks:** `pytest`; `cd frontend && npm test && npm run lint && npm run typecheck && npm run build`.
 
 ### Regression checklist (whole app)
 
 - **Layout:** panorama fills the window; mini-map top right (`M`); one card at a time in the left column; ⚙ shows Imagery, Walking, Speed, Depth view, backend status, and the Walking options / Keyboard shortcuts folds; nothing at the bottom except credits until Compare; at 390 × 800 with Compare and Looks → Options open, nothing overlaps; the spinner lists tasks and Cancel works.
 - **Map and viewer:** a click on coverage loads the nearest pano; drag, zoom and keys work; horizon level, north correct; reload reopens the same spot; credits visible.
-- **Walking:** one step per arrow click; held ↑ walks without stopping and brakes on release; Shift + ↑ glides; ⚙ → Speed survives a reload; no bob; turns with the street; motion blur only while moving; the next pano's rider never shows on the street ahead; stays in one capture year; crossing to another capture eases its colours; Depth/Proxy/Crossfade selectable.
+- **Walking:** one step per arrow click; held ↑ walks without stopping and brakes on release; Shift + ↑ glides; ⚙ → Speed survives a reload; no bob; turns with the street; motion blur only while moving; the next pano's rider never shows on the street ahead; stays in one capture year; crossing to another capture eases its colours; ⚙ → Walking offers only Depth warp and Original (jump); **J** switches and shows a short note; in Original each step is a cut with a ~0.27 s dissolve, no motion, view kept; `?debug` counts steps as depth / proxy / jump.
 - **Depth:** `V` shows depth with no seam; with the backend stopped the menu says offline and walking still works.
 - **Time travel:** several years at Market Square; switching keeps the view; Compare blends and wipes, `,` `.` nudge; both photographers credited.
 - **Weather and sun:** weather, local time and sun ring on the visible sun (2019, 2024, 2025); the time check corrects 2019 and 2023 by −3 h; manual choice remembered.
@@ -99,7 +132,11 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 - Where Mapillary has no reconstruction, depth keeps the 2.2 m ground scale (≈ 1.5× too short for facades). Objects right next to the camera can still double mid-step (remaining walking doubling ≈ 0.75°).
 - Depth isn't computed while walking (jobs wait for 1.2 s standing still), so a first walk off the precomputed route can use the proxy warp.
 - Rider mask: AI-made, can miss a bag or an arm; a little rider can show just under the path.
-- **The street under the rider (12-01):** made from photos 3 m away, so it's softer than the photo, and lines can be off by a few centimetres where two neighbours' parts or the photo meet (crossing stripes at stop 5). Where no neighbour has depth it is inpainted (smooth, no texture); a pano gets its patch only once it and a neighbour have depth, and it's made once (better neighbours later don't remake it). Looks made before the patch still show the rider. The first walk after patches start being made showed one 166 ms frame in headless Chrome (repeat walks: 33 ms at worst).
+- **The street under the rider (`nadir-v4`, 12-07):** made from photos 3 m away, so it's softer than the photo.
+  - Where the neighbours can't be lined up (10 m apart, or GPS too far off), or their street doesn't fit, LaMa fills the rider's area from the street around it (18 of 28 panos in the off-route sample): textured, but invented. A camera on a car can be only half covered (952386368903336: the car reaches beyond the 55° the fill looks at).
+  - A rider off to the side of straight down that the AI mask misses entirely is only partly covered (996893431299093). A shadow not touching the rider stays.
+  - A pano gets its patch only once it and a neighbour have depth, ~5 s per patch; it's made once.
+  - Painted looks made before the patch still show the rider (Snow can be re-finished: step 39).
 
 **Weather**
 - ERA5 weather (~25 km, hourly) can disagree with the photo; without Open-Meteo the time zone is a longitude guess. `suncalc` pinned to 1.9.0.
@@ -120,7 +157,8 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 **UI and tooling**
 - The compare bar can cover a nav arrow when looking down; year dots on the map appear at zoom ≥ 15.
 - The dev plugin can write to `data/panos/`: don't run Vite with `--host` on an untrusted network. The build warns about a chunk over 500 kB.
-- Saving any `.py` file restarts the `--reload` backend and kills running jobs.
+- Saving any `.py` file restarts the `--reload` backend and kills running jobs (12-07: it killed a tour a third of the way in; tours resume).
+- **Demos:** the Snow demo had two slow frames in headless Chrome (one 167 ms, likely a look uploaded at a step start). A demo's look stays on screen after it ends (your other settings come back). The photos still come from Mapillary: the demos need the internet, not the backend. The first demo after opening the app waits a second or two for the stops to load.
 
 ## Decisions log
 
@@ -157,11 +195,25 @@ Start the backend and the frontend ([README.md](README.md)), open http://localho
 | 12-01 | No overlay: a look is a finished picture (Strength and Photo detail removed). Snow is put on the actual photo in the backend (`pipeline/snow.py`): photo pixels toned to the look's light, the model's snow where it painted snow (mask snapped to photo edges), its sky; full-resolution upload, capped at 4096 px | Owner: an overlay makes no sense; the snow has to be on the actual photo and the city must look the same as the original |
 | 12-01 | Viewer snow layer (photo facades at Photo detail 90%, settled snow from depth) tried and reverted | Owner: the viewer's snow looks bad; keep the falling snow, take the snow from the model |
 | 12-01 | Hosted prompts v3: no baked falling snow, rain streaks, haze or steam; Snow asks for trampled, uneven snow with ruts, slush, footprints and banks; crisp, saturated lights at night | The viewer draws falling snow, rain, fog and glow (baked in at 496 px they smear and double up); the owner's complaint was flat white snow |
+| 12-07 | Stage 4c: three demos on a new 21-pano route (`demo-walk`), played by the app itself at half of glide speed (owner: 50% slower); the original paced like a depth step | The owner wants to show the three side by side; the same route, view and pace make it a fair comparison. The 10-stop `demo` route stays for the evals |
+| 12-07 | LaMa (big-lama, Apache-2.0, TorchScript from Hugging Face) fills under the rider; Telea stays as the fallback | Owner's choice (4b C6): the soft fill had no texture; LaMa continues cobbles and lines in 0.6 s on MPS |
+| 12-07 | Looks follow you: the links ahead, behind, left and right get the look (borrow, else made with a reference while > 10 looks are left) | Owner: the look shouldn't change to normal when moving. Borrowing costs nothing; the reserve keeps the quota for the owner's own looks |
+| 12-07 | The nine looks already stored at the start pano (12-01) kept, not remade | Straight down they show the model's own swirl, not the rider; remaking costs quota for no visible gain |
+| 12-07 | A new theme laid over the old styles at the end of `style.css`: near-black panels, white for what's on, yellow for the sun and progress, flat colours | Owner, over three rounds ("prettier"; "black and beige, no gradients"; "too much like Claude: yellow and white, blacker"). One block is easy to judge and to undo; colour meanings kept (the sun's amber became yellow) |
+| 12-07 | Walking: the view follows left turns (signed angles; it ignored them before), eased over 0.3 s; demos start each step without a timer | Measured per frame on the corner route: peak turn 65 → 33°/s, jumps at each pano ≤ 2°/s; the straight demo lost a frame at every pano |
+| 12-07 | Tours are always Shared; the Consistency choice left the Tour card | Owner: "I only need the shared". Older per-stop tours stay in the route files but aren't shown |
+| 12-07 | Experiment models deleted (SAM ViT-B, SAM 2.1 small, Depth Anything V2 Large; 1.7 GB) | Owner's choice; the app never used them |
+| 12-03 | Two walk modes only: Depth warp and Mapillary's own cut (Original); proxy and crossfade stay as fallbacks, not choices | The report compares our warp with what street viewers do; the cut copies MapillaryJS's motionless transition |
+| 12-05 | Tap anywhere to move removed | Owner: not useful enough |
+| 12-06 | Preloading: 8 decoded panos (ahead, behind, other links, one more step each way), 2 at a time, the two likeliest uploaded to the GPU while standing; a held key decodes the step after the current one first | Steps waited ~42 ms to decode and upload; now they start in the next frame. Also fixed a leak of 2 GPU textures per step |
+| 12-06 | Rider hiding v3: neighbours lined up on fine texture around the rider (shadows excluded), riders found where the photo disagrees with the lined-up neighbours, patches checked looking down, a bad patch replaced by a fill from the street around (not the blur) | Off the route positions were 1–2.5 m off and the AI mask missed helmets. A static per-sequence mask failed (frames are levelled, the rider moves), SegFormer and SAM couldn't segment helmets from above. The viewer's blur didn't hide a large helmet, so a soft fill beats it |
+| 12-06 | Depth-warp ideas 1, 2 and 10 not adopted | Each made mid-step doubling worse on the demo route (0.46–0.50° vs 0.43°); Large is also 2× slower and CC-BY-NC |
 | 11-30 | Docs reorganised: PLAN summarises approved stages, HANDOFF tests only open stages plus one regression checklist, README is setup only | Owner: simpler, shorter, no repetition |
 | 11-30 | 5b: hosted looks get their own job lane; viewer defaults stay in the frontend (offline); no procedural snow on top of hosted Snow; CLIP review check per preset (Snow judged on realism) | A 10 s look waited minutes behind GPU jobs; the hosted Snow already covers up-facing surfaces; Snow's complaint was realism, and "white paint" vs snow was not separable for CLIP |
 
 ## Next steps
 
+- **Stage 4b + 4c review** (steps 31–51): play the three demos, walk both modes, check the rider (now LaMa-filled off the route), the looks at the start and that they follow you. Pick which viewer-side depth-warp ideas to try next, if any (PLAN 4b B: 4 layered depth, 5 moving things, 9 mesh detail; they need a frame-based measure first). Tag `stage-4b` and `stage-4c` on approval.
 0. **Walk the consistent looks** (steps 21–25) and approve or send back; tune `BORROW_MAG` (near-ground smear) and `CARRY_FADE_MS` by eye if needed.
 1. **Snow review:** look at Snow at stop 5 (step 7, already made) once Cloudflare accepts calls again (delete `data/eval/quota.json` if the card still says used up), then the owner reviews it. If it's still flat or soft: PLAN 5b item 1 (tiled views, ~4× quota, owner decides). If approved: remake the demo Snow tour.
 2. Owner reviews Rainy night and Cyberpunk (step 7); tag `stage-5b` / `stage-6c` on approval.

@@ -1,5 +1,51 @@
 # chronos-view-v2: Plan
 
+## ▶ Next task: Stage 4c, three demos and looks that follow you (owner, 12-07)
+
+**Goal:** three demos for the presentation, stored in this folder so each plays with one click; every look stays on when you walk away from where it was made; the soft fill under the rider gets real street texture (LaMa). Stage 4b (below in Stages) is still waiting for the owner's review: both are tested together.
+
+### A. A 20-step demo route
+- [x] `data/routes/demo-walk.json`: 21 panoramas of the demo sequence in a row (Helsinki, Market Square, sequence `nwixHmVg87G1YMDtRul9QI` frames 66–86, ~3.1 m apart, ~65 m west). The first 10 are today's demo route; the 10-stop `demo.json` stays as it is (the evals use it).
+- [x] Depth, calibration and rider patches stored for all 21 (`precompute_depth`, `nadir_check --save`): depth was already there from the old 20-stop route; patches made with LaMa (v4), all 21 from the neighbours, rider left 0, seam 1.08.
+
+- [x] A second route, `data/routes/demo-corners.json` (owner 12-07: "to see the lighting consistency across streets"): the same capture run, frames 110–130, turning south off Pohjoisesplanadi, across the Esplanadi by the market and west along Eteläesplanadi (two turns, the light on the streets changes with their direction). Same day and minutes, so nothing on the street changes. Depth, rider patches and a shared Snow tour stored. **Street / Corner** beside the Demos label picks the route for all three demos.
+
+### B. Three demos, each with a Play button
+- [x] **1. Our walk:** depth warp, the rider removed, colours matched across steps, panoramas preloaded, at half of Shift's glide speed (owner, 12-07: "50% slower"; 3.25 m/s, ~1 s a step, ~20 s for the route).
+- [x] **2. Our walk in Snow:** the same with the Snow look on every stop (one shared-street Snow tour on the route, so it looks like one snowy street).
+- [x] **3. The original:** what Mapillary does: its cut from one photo to the next, the rider visible, no colour easing, no look, at the same pace.
+- [x] Played from the Tour card (**Demos**: three ▶ buttons, ■ stops). Before moving, a demo loads the stops' depth, rider patches and looks (activity pill), then walks the 20 steps on its own. Your own settings (walk mode, hide rider, colours, speed, look) come back when it ends.
+- [x] Everything a demo needs is stored in `data/` (depth, patches, looks, the route), so it plays without the backend; photos still come from Mapillary.
+
+### C. Every look stored at the start
+- [x] The pano the app opens at gets all ten presets made and stored, plus D's neighbours for each (`scripts/cache_looks.py`, driving the app headlessly so the stored looks are exactly the ones the app asks for). Quota: ~10 looks.
+
+### D. Looks that follow you
+- [x] With a look on, the panoramas one step **ahead, behind, left and right** get it too (today: this pano and the two nearest links), so walking never drops back to the photo. Borrowed from the styled panos nearby first (no quota); if that's refused, made with this pano's look as the reference, while more than 10 looks are left today.
+
+### E. LaMa for the fill under the rider (owner, 12-07; was 4b C6)
+- [x] Where no neighbour saw the street under the rider (and the soft fallback fill), fill with **LaMa** (big-lama, Apache-2.0, from Hugging Face) instead of OpenCV's soft fill, in the view looking straight down. Telea stays as the fallback if the model can't load. `NADIR_VERSION` → `nadir-v4` (all patches remade); measured with `nadir_check` before and after.
+
+**Built 12-07:**
+- Demos checked in headless Chrome (1440×860): each walks its 20 steps in ~10–11 s including loading (~20 s after the owner halved the speed; re-checked: Our walk 21 s, the original 19 s, still 60 fps). Our walk: 20 depth-warp steps, 0 proxy, step start 14 ms, 60 fps (one 83 ms frame). Snow: 20 depth steps, snowy on every one, 0 proxy, 60 fps median (two slow frames, one 167 ms, likely a look upload). The original: 20 cuts at the same pace, no frame over 34 ms. No console errors. The Demos section fits at 390×800.
+- The Snow tour on the route (shared street, keyframes at stops 0, 4, 8, 12, 16, 20): mean warp error 7.17, ~20 looks of quota.
+- The app opens at demo stop 1 (4306556579595747). Nine presets were already made there on 12-01 (kept: looking down they show the model's own swirl, not the rider), Snow is borrowed. `scripts/cache_looks.py` then gave all ten to the four panos around it (ahead, behind, both side streets): all borrowed except one Snow, which was refused and made with a reference (1 look).
+- LaMa: the 21 walk stops all patched from their neighbours (rider left 0, seam 1.08). Off the route (28 panos): 10 from the neighbours (seam 1.16), 18 filled by LaMa, rider left ≈ 0; by eye the helmets, a car roof and a painted disc on a crossing become street with cobbles and stripes. One camera on a car is only half covered (the car reaches beyond the fill's view).
+
+### G. A calmer Tour card (owner, 12-07: "less congested, more aesthetic")
+- [x] Search beside the title; small uppercase section labels (Demos, Route, Look) with their numbers on the right; each demo a row (round ▶/■, name, one line, a progress line while it plays); the route select with a × to close it; Record walk / Follow street as small pills; Look and Consistency (Shared / Per stop) side by side; "Snow · shared street: 21/21 stops · warp error 7.17." replaced by a meter and "Ready on all 21 stops" (warp error in its tooltip); the Make button only when something is left to make; Prev / Play / Next as icons with the route's progress. Checked at 1440×860 and 390×800.
+
+### H. A prettier look for the whole app (owner, 12-07: "prettier, nicer colours")
+- [x] One theme over every panel (end of `style.css`), after three rounds with the owner (12-07: "prettier", then "black and beige, no gradients", then "too much like Claude: yellow and white accents, a blacker background"): near-black panels, white text, what's on (picked look, current year, primary buttons, switches) as a plain white fill, yellow for the sun and progress, violet for Compare, green only for coverage; flat colours, 8 px corners. Credits sit on a quiet dark strip; at phone width the Compare bar sits above them. Checked at 1440×860 and 390×800.
+- [x] Smoother walking (owner: "improve the walking smoothness", measured per frame in headless Chrome): the demos lost one frame at every pano (the next step started on a timer: now at once); the view never turned with the street to the **left** (`wrapDeg` gave 0–360° for a signed difference) and jerked at each pano on bends (it copied the path's direction, smooth in direction but not in curvature): now signed (`walkPath.followTurn`, tested) and eased over 0.3 s. Corner route: peak turn rate 65 → 33°/s, per-frame jumps at panos from up to 31 to ≤ 2°/s, the view ends along the street.
+- [x] Tours are always **Shared** (owner: "I only need the shared"): the Consistency select is gone from the Tour card, and so are its divider lines.
+- [x] The ten look chips became one menu (owner: "make the looks a drop down menu"): Original, then Photographic and Painted groups; a typed look shows as "Your own look". `scripts/visual_check.py --preset` picks through it.
+
+### F. Housekeeping
+- [x] The experiment models (SAM ViT-B, SAM 2.1 small, Depth Anything V2 Large; 1.7 GB) deleted from the Hugging Face cache (12-07).
+
+**Done when:** each demo plays its 20 steps with one click, without stopping to load, at 60 fps; Snow shows on every step; the original shows the cut and the rider; ten looks are stored at the start and stepping one pano any way keeps the look; LaMa fills show street texture and score no worse with `nadir_check`.
+
 ## 1. Goal
 
 A web app with a **2D map beside our own three.js 360° viewer**. Anywhere Mapillary has 360° imagery, users can:
@@ -43,6 +89,8 @@ Key interfaces: `PanoSource` (`findNearest`, fast `getMetadata`, background `get
 | 2 | Time travel | ✅ approved |
 | 3 | Weather and sun at capture time | ✅ approved (built after 4) |
 | 4 | Backend, depth, smooth walking | ✅ approved |
+| 4b | Depth warp vs the jump: two walk modes, better depth warp, better rider hiding, preload nearby panos | built (12-06): A, C, D done; B measured (no cheap depth idea helped). **Owner review pending** |
+| 4c | Three demos (our walk, in Snow, the original), every look stored at the start, looks that follow you, LaMa fill | **in progress (12-07)** |
 | 5 | Looks (local ML) | ✅ approved |
 | 5b | Hosted looks, three presets | built; Snow put on the actual photo (12-01), **owner review pending** |
 | 5c | Viewer effects from the `test` branch (instant grade, fog without depth, dynamic resolution) | built (12-01), **owner review pending** |
@@ -74,6 +122,116 @@ Key interfaces: `PanoSource` (`findNearest`, fast `getMetadata`, background `get
 | **6b Realism** | Walking pace along Hermite curves, turn with the street, motion blur, rider mask (`rig.png`), depth blend with soft depth test, looks drawn over the photo (Strength, Photo detail, depth weather effects), weather presets per region, calmer UI (one card at a time, folds, years in the capture card) | 60 fps held walk (p95 16.7 ms) |
 
 Not done from these stages, by decision: IC-Light (shading composite instead), IP-Adapter, browser depth, the Colab notebook, map waypoint clicks, body motion (built, removed at the owner's request).
+
+### Stage 4b: Depth warp vs the jump (owner, 12-03; built 12-06, owner review pending)
+
+**Goal:** the report compares two ways of walking: **our depth warp** and **the original jump** (the hard cut street viewers usually do). The app keeps only these two. We then make the depth warp better, fix how the rider is hidden (the owner finds it not working), and preload nearby panoramas on every move. (Tap anywhere to move was built on 12-03 and removed on 12-05 at the owner's request: not useful enough.) Plan first, then build one part at a time, with a stop for review after each.
+
+#### A. Two walk modes only
+- [x] `transitions/registry.ts` `WALK_OPTIONS`: keep **Depth warp** (default) and add **Original (jump)**. Take **Proxy warp** and **Crossfade** out of the dropdown. Keep their code: the proxy stays as the depth warp's fallback when a pano has no depth, and the crossfade stays for map clicks and long jumps (`app.ts` ~695). Year switches keep `yearSwitchTransition`.
+- [x] **Original (jump)** (`transitions/jump.ts`) copies **Mapillary's own cut**: the step MapillaryJS (mapillary.com's open-source viewer) takes when it can't move, its "motionless" transition. Checked in its source on 12-03 (`StateBase.ts`, `TraversingState.ts`, `ImageGLRenderer.ts`):
+  - the camera **jumps straight** to the new pano (no travel, `travel` 0 → 1 at the first frame, `warp: 'none'`);
+  - the two photos **dissolve** into each other over **~267 ms** (16 frames at 60 fps; alpha +1/40 per frame × 2.5). Each photo is shown flat from its own centre, with no parallax. Easing is `smootherstep` for a single step and linear for the middle of a held run;
+  - the **view direction and zoom are kept** across the step (360° images);
+  - the duration is fixed, whatever the step length;
+  - held keys queue steps at that pace (one every ~267 ms).
+
+  For the record: when both images have a Mapillary reconstruction mesh and are ≤ 20 m apart, MapillaryJS instead **moves** the camera linearly over ~667 ms through those coarse meshes with a crossfade. We copy only the cut, as the owner asked. Its `Instantaneous` mode (no dissolve at all) isn't the site's default.
+- [x] Old saved choices (`proxy`, `crossfade` in `WALK_PREF_KEY`) fall back to Depth warp. **J** toggles the mode (a short note says which), listed in ⚙ → Keyboard shortcuts.
+- [x] Fair comparison: both modes hide the rider the same way at rest (nadir patch or blur). The jump skips "Smooth light between captures", as Mapillary has none. The `?debug` overlay counts walk steps as `depth · proxy · jump`, so a proxy step is never reported as depth warp.
+- **A built 12-03:** checked in headless Chrome on demo stop 1: the menu has the two modes, J switches and remembers, one depth step and six jumps (held ↑ ≈ one cut every 0.4 s with loading), 60 fps, no new console errors. Panos off the demo route have no depth, so they have no rider patch in either mode (the blur shows instead).
+
+#### B. Make the depth warp better (ideas, to measure and pick from)
+Measure first with `walk_consistency` (doubling, pop area) and headless videos of the demo route, and keep a numbers table per idea. Cheap ideas come first.
+1. **Better depth edges:** snap depth edges to the photo's edges (joint bilateral / guided filter upsampling of `depth_raw`). The mesh tears where the photo has an edge, not a few pixels off, so fewer halos around poles and people.
+2. **Better depth model:** Depth Anything V2 **Large** instead of Base, higher-res views (more than 10 views, or 518 → ~770 tiles), or a panorama-native model from Hugging Face (e.g. Depth Any Camera / PanDA family). Check the seams between views and the timing (~3 s now).
+3. **Use Mapillary's own geometry more:** fit the scale per region instead of one global factor (near ground, left and right facades) to the `sfm_cluster` points. Check whether the Graph API `mesh` field gives a usable coarse mesh to fix the depth's shape, not just its scale.
+4. **Fill disocclusions with a layered depth image (LDI):** behind every foreground edge (lamp post, car), precompute a background layer (depth and colour, inpainted from the neighbours or with LaMa) as a second mesh. Stepping past a pole then shows the wall behind it, not a stretched streak. This is the biggest remaining source of "pop".
+5. **Moving things (cars, people, bikes):** segment them, give them near-zero weight in the blend, and hand them over from A to B with a hard switch at mid-step instead of a ghostly double.
+6. **Blend weights:** add a resolution term (prefer the pano that sees a surface with more pixels) and a stretch term (triangle stretch in the mesh) to today's angle weights. Make the sky a single far layer that cross-fades, with no parallax.
+7. **Colour/exposure within a sequence:** neighbouring panos often differ in auto-exposure. Apply `colourMatch` to every walk step, not only steps that cross captures, and check it doesn't flicker.
+8. **Motion feel:** tune `WALK_SPEEDS` and the blend window (`smoothstep(0.2, 0.8)`). Try a slight FOV breath and look-ahead turning. Motion blur strength vs the artefacts it hides.
+9. **Mesh detail:** 512×256 is uniform. Use more triangles near the horizon and at depth edges, fewer at the poles of the sphere. Keep 60 fps.
+10. **Upright facades** (found 12-03): the model leans walls back. On demo stop 1 a facade 21 m away reads 30 m at +8° pitch, so the warp shears walls as you move. Fit vertical planes (from the `sfm_cluster` points, or straighten the depth per column above the ground line) before the mesh is built. This may be a large share of the remaining doubling.
+11. **Stretch goal, offline:** a Gaussian-splat (or similar) model of the 10-stop demo route (OpenSplat/Brush run on Apple Silicon) as an upper bound on quality, shown as a third clip in the report only, not in the app.
+
+**Measured 12-06** (`walk_consistency` on the demo route, 9 steps; each idea written as an alternative depth file and compared with `--depth-file`, logged in `data/eval/consistency.jsonl` under `4b-*`):
+
+| Idea | doubling ° | pop area | slide ° | Kept? |
+|---|---|---|---|---|
+| Baseline (calibrated Base depth) | **0.429** | **0.076** | 0.719 | — |
+| 1. Guided filter, r 4 px (edges snapped to the photo) | 0.461 | 0.097 | 0.759 | no: worse |
+| 1. Guided filter, r 8 px | 0.484 | 0.100 | 0.768 | no: worse |
+| 2. Depth Anything V2 **Large** (same views, calibrated the same way) | 0.457 | 0.098 | 0.683 | no: worse doubling, 2× slower (~6 s), and CC-BY-NC |
+| 10. Upright facades (horizontal distance may not grow up a smooth column) | 0.499 | 0.084 | 0.718 | no: worse |
+| Baseline with Mapillary's reconstruction poses (`--poses sfm`) | 0.449 | 0.081 | 0.730 | (check: pose isn't the limit) |
+
+- **3** is mostly in place already: the calibration fits a 7-term, direction-dependent correction (`local`) to the `sfm_cluster` points, not one global factor. Straightening walls on top of it (10) undid part of that fit. The Graph `mesh` field wasn't tried.
+- **7** is already the case: every depth-warp step photo→photo or look→look grades the incoming pano to the screen (`matchColour`, relaxing over 2.2 s), not only steps across captures.
+- **6** (sky): sky pixels sit at the far distance (65000), so the two skies already cross-fade with no parallax. The resolution/stretch terms weren't tried: they change only the viewer's blend, which `walk_consistency` doesn't see, so they need a new viewer-side measure first.
+- **Not started, for the owner to choose:** 4 (layered depth for disocclusions: needs a background layer per pano), 5 (moving things: needs a "movers" mask and a mid-step switch in the shaders; a single frame can't tell a parked car from a moving one), 8 (motion feel: by eye), 9 (adaptive mesh: needs a viewer-side measure), 11 (splats, offline).
+- **Conclusion:** the depth tweaks that are cheap to try all made doubling worse. The remaining ~0.43° median looks like the depth model's own error, which edge snapping, a bigger model or straight walls don't fix. Next candidates are viewer-side (4, 5, 9), which need a frame-based measure of the real viewer.
+
+#### C. Hide the rider better (owner, 12-05: "not working")
+**Checked 12-05** (headless screenshots looking down, hide on/off, demo stops 0/2/5/9 and panos off the route; `nadir.json` of all 25 stored patches):
+- **Demo route:** the rider is gone on every stop, but the patch is blotchy, with rectangular seams, smeared kerbs and road lines that break at its edge.
+- **Off the route it often failed completely,** for four reasons:
+  - **(a)** The patch was asked for once, 1.2 s after arriving. Before depth existed, the backend said "no depth yet" and the app never asked again during that visit.
+  - **(b)** Depth jobs crashed (`KeyError: 'url'`) when Mapillary sent an `sfm_cluster` with no download URL, so those panos never got depth, a patch or the depth warp.
+  - **(c)** Patches were made from neighbours of **other captures** (another year's parked car and light pasted under the rider, a purple tint) or from **no neighbours** (pure smudge), with the camera height stuck at the 4 m limit, and then **kept forever**.
+  - **(d)** The AI mask **found no rider at all** on 3 of 25 panos (a helmeted cyclist seen from above: rider share 0), so their patch hides nothing. On others it misses a hand or the handlebar, and the rider's shadow is never covered.
+
+**Fixed 12-05:**
+- [x] (a) The patch is asked for once this pano **and** a neighbour within 12 m have depth, retried whenever depth arrives, with at most a 10 s wait for a neighbour (`app.ts` `tryNadir`).
+- [x] (b) A cluster without a URL counts as "no reconstruction" (not cached, so it's asked again later), and any unexpected Graph reply skips the fit instead of failing the depth job (`mapillary.sfm_cluster`, `calibration.py`; test `test_mapillary.py`).
+- [x] (c) Sources come from the pano's **own sequence** only (`nadirPatches.ts`). A measured camera height outside 1.2–3.0 m falls back to 2.2 m (`nadir.PLAUSIBLE_HEIGHT_M`). `NADIR_VERSION` is now `nadir-v2`, mirrored in `nadirPatches.ts`, which now ignores an older stored patch (the dev store used to serve any version), so every old patch is remade on the next visit.
+- Still bad after these fixes: 1495706038133348 still got a blue car roof and a purple tint from its own sequence's neighbours. Its neighbours are 10.5 m away and their positions were metres off. Fixed 12-06 below: rejected, and the rider filled from the street around.
+
+**Built 12-06** (`nadir-v3`; `pipeline/nadir.py`, measured with `python -m backend.eval.nadir_check`):
+- [x] **4 + 9. Neighbours lined up first** (`refine_pose`): each neighbour's photo, carried onto the ground, is matched with this photo on the street 25–60° from straight down. Only fine texture is compared, because the rider's shadow travels with the camera and "matched" with the neighbour moved onto us. Its position (±2 m) and heading (±7.5°) are nudged, with a small cost per metre, since a slide along a street with lengthwise lines barely changes the score. A neighbour that still doesn't match (correlation < 0.25) isn't used. Off the route positions were 1–2.5 m off; on the demo route the nudges are mostly ≤ 0.4 m.
+- [x] **1 + 2. Riders the detector misses** (`occluders`): anything within 40° of straight down that this photo shows but every lined-up neighbour saw as street (colour, or flat here where they saw texture: a nadir the camera's software painted grey). Kept only in parts touching the rider or straight down. Found: the green and blue helmets, a car roof, the grey disc.
+  - Tried first and dropped: a **per-sequence static mask** (these panoramas are levelled per frame, so the rider moves in the image; only the painted disc stays put), **SegFormer from above** (it calls the street "wall" and misses helmets) and **SAM ViT-B clicked at the nadir** (it picks a part: a reflection, the jacket). SAM 2 needs torchvision, which isn't installed.
+  - GrabCut grows a partly found helmet to the whole object in the fill below.
+- [x] **0. Nothing worse than before** (`check_patch`, looking straight down as it's seen): the patch is rejected if it is mostly inpainted, its colour differs from the street around it, it has things unlike that street (sky, a pasted car or rider), or its edge shows (seam > 2).
+  - The viewer's blur turned out not to hide a large helmet, so a rejected patch is replaced by the rider's area **filled from the street around it**. The fill is done in a view looking straight down (no pinwheel at the equirect's pole), grown by GrabCut and a disc around straight down. It is soft, but it hides the rider.
+  - Nothing found at all: a disc around straight down is filled the same way.
+  - Truly rejected patches (`rejected` in `nadir.json`) store no png, so the viewer blurs.
+- [x] **7. Looks made before the patch:** Snow is finished on the photo, so `python -m backend.scripts.refinish_snow` now starts from the patched photo, with no model call. Painted looks keep their rider until they are remade (quota). Only a current-version patch is used for new looks (an old v2 one could be the purple smear).
+- [x] **8. Measured** (12-06, `nadir_check --segment`, demo route + 24 panos off it, SegFormer counting rider pixels before/after):
+  - **Demo route:** 10/10 patched from the neighbours, rider left 0, seam 1.07.
+  - **Off the route:**
+    - 8 patched from the neighbours (rider left 0, seam 1.14);
+    - 16 filled from the street around (soft blob, no rider; their neighbours were 10+ m away, unalignable, or pasted sky/cars);
+    - before, all 24 got a patch, including the purple, sky and car-roof ones.
+  - The patch now takes ~5 s (was ~2 s), as a background job.
+- [ ] **3. The rider's shadow:** only covered when it touches the rider and the neighbours saw street there. A separate shadow stays.
+- [ ] **4 (rest). Full-resolution originals, sloped ground plane:** not done. On the demo route the patches already score a seam of ~1 (no visible edge).
+- [ ] **5. Graph-cut seams:** not needed while seams score ~1.
+- [ ] **6. LaMa** for the fill: owner chose it on 12-07; built in Stage 4c E.
+- **Known gaps:**
+  - A rider sitting off to the side of straight down that the detector misses entirely (996893431299093: a dark cyclist) is only partly covered.
+  - Panos whose same-sequence neighbours are 10 m apart (fast cyclists, 1495706038133348) always get the soft fill.
+
+#### D. Preload nearby panoramas on every move (owner, 12-05)
+**Goal:** every step, by arrow, key or a held key, starts at once with a sharp image, depth and the rider patch, because the panoramas you might go to next are already loaded.
+
+**Today:**
+- After arriving, every link's 2048 px preview is fetched into an 8-entry blob cache, but not decoded.
+- Only while a key is held, the one next pano is decoded mid-step (`prepareNext`).
+- Depth is fetched or made for the links and 4 steps along the street both ways (`prefetchDepth`, `depthAlongStreet`).
+- Rider patches are made for the 2 nearest links.
+- A click on an arrow still waits for the image to decode and upload (and for depth if it isn't cached).
+
+**Tasks:**
+- [x] **Measure first:** time from arrow press to the first moving frame (`?debug` overlay: `start <median> ms`, and `[walk] start` in the console), and steps drawn by the proxy (`walk: depth · proxy · jump`). Before (12-05, headless): median ~42 ms on and off the route, as each step decoded and uploaded its photo first.
+- [x] **What to preload** (`sources/preloader.ts` `PanoPreloader`, `app.ts` `preloadAround`): 300 ms after each arrival, the link ahead, the link behind, the other links by how well they're aimed, then once `depthAlongStreet` is known, one more step each way along the street. Each is decoded (`createImageBitmap` from the cached preview); metadata, depth (`prefetchDepth`, 4 steps each way as before) and the stored look for the current preset (`LooksController.prefetch`, first three) come too; rider patches as before (2 nearest links). Links of a pano are still asked for mid-step (fast from the area query).
+- [x] **GPU too:** the pano ahead and the one behind are uploaded as soon as they're decoded (`viewer.warmPhoto`, never while a step animates; at most 2 kept); a step uses that texture (`takeWarm`) instead of uploading. While a key is held or a step is queued, the pano after the current step goes to the front of the queue (`prepareNext`).
+- [x] **Budget and order:** 8 decoded panos at most, 2 decodes at once; anything no longer wanted is aborted or closed (and its warm texture freed). Found and fixed meanwhile: every step leaked 2 GPU textures (a depth mesh kept a disposed depth texture, which three.js uploaded again); textures now stay at ~15.
+- [x] Full-resolution images only for the pano you stand on, as before.
+- [x] **Done when** (12-06, headless, demo route, 3 rounds of held ↑/↓ then 30 single presses): 54 steps, **all depth warp, 0 proxy**; step start median **15 ms** (the next frame; was ~42 ms); held keys never stop at a pano; GPU textures 15–18 and JS heap 80–90 MB after 54 steps (flat); 60 fps throughout. Off the route steps start as fast, but panos there have no depth until the backend makes it, so the first walk there uses the proxy.
+- **Note:** a press while a step is running is queued (one slot): two presses during one step make one more step, as before.
+
+**Done when:** the app offers exactly Depth warp and Original (jump). The chosen depth-warp ideas each have a before/after number, and the better ones are kept. The rider is not visible on any demo stop or on the off-route sample (measured, and by eye), and no patch is worse than the blur. Steps start at once thanks to preloading. Walking still holds 60 fps.
 
 ### Stage 5b: Hosted looks, three presets
 
