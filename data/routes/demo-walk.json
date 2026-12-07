@@ -1,0 +1,452 @@
+{
+  "id": "demo-walk",
+  "name": "Helsinki Market Square (demo walk, 20 steps)",
+  "createdAt": 1796668363.809933,
+  "stops": [
+    {
+      "panoId": "984020397915259",
+      "lat": 60.167849595639,
+      "lng": 24.955332129978,
+      "heading": 256.85201763078,
+      "rotation": [
+        1.4405294851035,
+        1.6133251245066,
+        -1.2127416139599
+      ],
+      "capturedAt": 1777983241600,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "4306556579595747",
+      "lat": 60.167848906642,
+      "lng": 24.95527814384,
+      "heading": 262.14253700294,
+      "rotation": [
+        1.5023515140558,
+        1.5554471298274,
+        -1.1345304127623
+      ],
+      "capturedAt": 1777983242400,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1524947362563592",
+      "lat": 60.167847521348,
+      "lng": 24.95522153654,
+      "heading": 257.65416320374,
+      "rotation": [
+        1.4819652402433,
+        1.6393236049334,
+        -1.1653296788404
+      ],
+      "capturedAt": 1777983243240,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1726553675372627",
+      "lat": 60.167845922721,
+      "lng": 24.955165995142,
+      "heading": 260.01661957824,
+      "rotation": [
+        1.471563791537,
+        1.5870176743722,
+        -1.1577294134054
+      ],
+      "capturedAt": 1777983244080,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1097441593455620",
+      "lat": 60.167844436099,
+      "lng": 24.955112069102,
+      "heading": 263.72326548869,
+      "rotation": [
+        1.4703389973124,
+        1.5554496751226,
+        -1.0943095281651
+      ],
+      "capturedAt": 1777983244880,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1873157123301745",
+      "lat": 60.167843161965,
+      "lng": 24.955057251283,
+      "heading": 261.22701825004,
+      "rotation": [
+        1.4278141416702,
+        1.5792849819793,
+        -1.1332054447779
+      ],
+      "capturedAt": 1777983245680,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1209583347769177",
+      "lat": 60.167841650332,
+      "lng": 24.955003404049,
+      "heading": 260.89999973742,
+      "rotation": [
+        1.4499241802504,
+        1.6070376220664,
+        -1.1152809997459
+      ],
+      "capturedAt": 1777983246440,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "2063500207608032",
+      "lat": 60.167841166521,
+      "lng": 24.954948861077,
+      "heading": 258.62356211858,
+      "rotation": [
+        1.4504980114659,
+        1.6156019607798,
+        -1.1647677586397
+      ],
+      "capturedAt": 1777983247200,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "842108448942899",
+      "lat": 60.167839915979,
+      "lng": 24.954893363392,
+      "heading": 258.02467431018,
+      "rotation": [
+        1.454805115729,
+        1.6333520206375,
+        -1.1623083542137
+      ],
+      "capturedAt": 1777983247960,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "979065667837489",
+      "lat": 60.167838673331,
+      "lng": 24.954837857566,
+      "heading": 258.98809217929,
+      "rotation": [
+        1.4730753733749,
+        1.6212427349879,
+        -1.1498093206095
+      ],
+      "capturedAt": 1777983248720,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1609477401180634",
+      "lat": 60.167836934229,
+      "lng": 24.954780783627,
+      "heading": 256.56474137219,
+      "rotation": [
+        1.4417816416509,
+        1.6479592949884,
+        -1.1849246808103
+      ],
+      "capturedAt": 1777983249480,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1441776557270703",
+      "lat": 60.167835298584,
+      "lng": 24.954722357326,
+      "heading": 257.66586163062,
+      "rotation": [
+        1.4504622048659,
+        1.6141885651521,
+        -1.1908496907411
+      ],
+      "capturedAt": 1777983250240,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1657815338866363",
+      "lat": 60.167833857065,
+      "lng": 24.954666004807,
+      "heading": 258.73758786554,
+      "rotation": [
+        1.4681235736397,
+        1.6104837046366,
+        -1.1670321765423
+      ],
+      "capturedAt": 1777983250960,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1514199016926993",
+      "lat": 60.167832968424,
+      "lng": 24.954609417957,
+      "heading": 262.03498211006,
+      "rotation": [
+        1.4875838387902,
+        1.567946284706,
+        -1.1251078350057
+      ],
+      "capturedAt": 1777983251680,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "2036799503594150",
+      "lat": 60.167832017111,
+      "lng": 24.954552778905,
+      "heading": 261.12323575268,
+      "rotation": [
+        1.4695884505506,
+        1.6130945367243,
+        -1.103974482167
+      ],
+      "capturedAt": 1777983252400,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "2197755810969155",
+      "lat": 60.167831034781,
+      "lng": 24.954496630944,
+      "heading": 259.85154280612,
+      "rotation": [
+        1.4547688971196,
+        1.6217301686281,
+        -1.1274518723696
+      ],
+      "capturedAt": 1777983253120,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "981346650946316",
+      "lat": 60.167829901147,
+      "lng": 24.954438303989,
+      "heading": 260.06089212354,
+      "rotation": [
+        1.4465522855128,
+        1.6120069151013,
+        -1.1316006179486
+      ],
+      "capturedAt": 1777983253880,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "978726054711057",
+      "lat": 60.167828734948,
+      "lng": 24.954380154228,
+      "heading": 258.75442641309,
+      "rotation": [
+        1.4409560991498,
+        1.6189799258251,
+        -1.1578986978433
+      ],
+      "capturedAt": 1777983254640,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "862770033502438",
+      "lat": 60.16782766839,
+      "lng": 24.954322105307,
+      "heading": 259.86424061248,
+      "rotation": [
+        1.461825914344,
+        1.6048867455863,
+        -1.1438341541554
+      ],
+      "capturedAt": 1777983255400,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "2087561951810797",
+      "lat": 60.167826010023,
+      "lng": 24.954261248462,
+      "heading": 257.54238864326,
+      "rotation": [
+        1.4212536311129,
+        1.6381066965694,
+        -1.1693937193551
+      ],
+      "capturedAt": 1777983256200,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    },
+    {
+      "panoId": "1514088726910419",
+      "lat": 60.16782370309,
+      "lng": 24.954202917659,
+      "heading": 255.49710620595,
+      "rotation": [
+        1.4160261013487,
+        1.6765477517973,
+        -1.182985319825
+      ],
+      "capturedAt": 1777983256960,
+      "sequence": "nwixHmVg87G1YMDtRul9QI",
+      "attribution": "\u00a9 kino / Mapillary, CC-BY-SA 4.0"
+    }
+  ],
+  "looks": [
+    {
+      "id": "b9be1d01b1e4",
+      "label": "Snow",
+      "vibe": {
+        "preset": "snow",
+        "prompt": "",
+        "seed": 7,
+        "size": "standard",
+        "sun": null,
+        "engine": "hosted"
+      },
+      "consistency": "shared",
+      "keyframes": [
+        "984020397915259",
+        "1097441593455620",
+        "842108448942899",
+        "1657815338866363",
+        "981346650946316",
+        "1514088726910419"
+      ],
+      "stops": {
+        "984020397915259": {
+          "key": "65385c604f8087a86903b59af32fa78c6ebfe4bd",
+          "url": "/panos/984020397915259/looks/65385c604f8087a86903b59af32fa78c6ebfe4bd.jpg"
+        },
+        "4306556579595747": {
+          "key": "1329035f436969dc6566027623a872c48f2bd94e",
+          "url": "/panos/4306556579595747/looks/1329035f436969dc6566027623a872c48f2bd94e.jpg",
+          "warpError": 5.76,
+          "overlap": 0.74
+        },
+        "1524947362563592": {
+          "key": "ce90a574395c12e60667a1af91854778340c6513",
+          "url": "/panos/1524947362563592/looks/ce90a574395c12e60667a1af91854778340c6513.jpg",
+          "warpError": 5.78,
+          "overlap": 0.73
+        },
+        "1726553675372627": {
+          "key": "1e840b9aea639bec8ef267d2ce91bffca38a9c3c",
+          "url": "/panos/1726553675372627/looks/1e840b9aea639bec8ef267d2ce91bffca38a9c3c.jpg",
+          "warpError": 6.02,
+          "overlap": 0.741
+        },
+        "1097441593455620": {
+          "key": "c8283d00182ef83419f29b479f1d85dba6d56178",
+          "url": "/panos/1097441593455620/looks/c8283d00182ef83419f29b479f1d85dba6d56178.jpg",
+          "warpError": 6.41,
+          "overlap": 0.742
+        },
+        "1873157123301745": {
+          "key": "64f2a4b63e9cef04b276daccb746fb9820c8931d",
+          "url": "/panos/1873157123301745/looks/64f2a4b63e9cef04b276daccb746fb9820c8931d.jpg",
+          "warpError": 6.34,
+          "overlap": 0.67
+        },
+        "1209583347769177": {
+          "key": "89351c587c28f481e675929d87480ed05a41162f",
+          "url": "/panos/1209583347769177/looks/89351c587c28f481e675929d87480ed05a41162f.jpg",
+          "warpError": 7.03,
+          "overlap": 0.609
+        },
+        "2063500207608032": {
+          "key": "d9aa6e9cd85fa17326eaeb5f83b4cea8001b4e79",
+          "url": "/panos/2063500207608032/looks/d9aa6e9cd85fa17326eaeb5f83b4cea8001b4e79.jpg",
+          "warpError": 10.42,
+          "overlap": 0.695
+        },
+        "842108448942899": {
+          "key": "528fa4f250b7d8a7fffdedd9cd949328966b82a5",
+          "url": "/panos/842108448942899/looks/528fa4f250b7d8a7fffdedd9cd949328966b82a5.jpg",
+          "warpError": 7.2,
+          "overlap": 0.681
+        },
+        "979065667837489": {
+          "key": "f71fa6bec2d4db930346307cd0c9cc54b3d26dfc",
+          "url": "/panos/979065667837489/looks/f71fa6bec2d4db930346307cd0c9cc54b3d26dfc.jpg",
+          "warpError": 8.34,
+          "overlap": 0.671
+        },
+        "1609477401180634": {
+          "key": "57a9b0d440c42ded703966d1966b2a8d301aeaea",
+          "url": "/panos/1609477401180634/looks/57a9b0d440c42ded703966d1966b2a8d301aeaea.jpg",
+          "warpError": 6.81,
+          "overlap": 0.708
+        },
+        "1441776557270703": {
+          "key": "8846dac4988d6b73d2e082a047f948ab1fd6a952",
+          "url": "/panos/1441776557270703/looks/8846dac4988d6b73d2e082a047f948ab1fd6a952.jpg",
+          "warpError": 9.83,
+          "overlap": 0.732
+        },
+        "1657815338866363": {
+          "key": "4be86df04640cbed240b123bb219f19c34df512a",
+          "url": "/panos/1657815338866363/looks/4be86df04640cbed240b123bb219f19c34df512a.jpg",
+          "warpError": 7.83,
+          "overlap": 0.73
+        },
+        "1514199016926993": {
+          "key": "9bdbbf9e32303226d65a08a7d4bf0254a9a82a8d",
+          "url": "/panos/1514199016926993/looks/9bdbbf9e32303226d65a08a7d4bf0254a9a82a8d.jpg",
+          "warpError": 7.48,
+          "overlap": 0.741
+        },
+        "2036799503594150": {
+          "key": "9dd8356cb502b8cb7feafe94f2d2ade16a6d7b9d",
+          "url": "/panos/2036799503594150/looks/9dd8356cb502b8cb7feafe94f2d2ade16a6d7b9d.jpg",
+          "warpError": 5.75,
+          "overlap": 0.723
+        },
+        "2197755810969155": {
+          "key": "5d219cfdd50676c577c034039e11d58ca6a0370c",
+          "url": "/panos/2197755810969155/looks/5d219cfdd50676c577c034039e11d58ca6a0370c.jpg",
+          "warpError": 7.99,
+          "overlap": 0.741
+        },
+        "981346650946316": {
+          "key": "071237e3fe0f9d9e39a1a335e25dc36259195197",
+          "url": "/panos/981346650946316/looks/071237e3fe0f9d9e39a1a335e25dc36259195197.jpg",
+          "warpError": 6.01,
+          "overlap": 0.747
+        },
+        "978726054711057": {
+          "key": "ade1043395d880be84be6d717f24a8a0c24848cd",
+          "url": "/panos/978726054711057/looks/ade1043395d880be84be6d717f24a8a0c24848cd.jpg",
+          "warpError": 5.67,
+          "overlap": 0.715
+        },
+        "862770033502438": {
+          "key": "1f2a55d12310b2c57de64f0725dacc03259d4509",
+          "url": "/panos/862770033502438/looks/1f2a55d12310b2c57de64f0725dacc03259d4509.jpg",
+          "warpError": 8.08,
+          "overlap": 0.728
+        },
+        "2087561951810797": {
+          "key": "7e9efb40681e5ff44af46a49c2f4a5a8572ff1e3",
+          "url": "/panos/2087561951810797/looks/7e9efb40681e5ff44af46a49c2f4a5a8572ff1e3.jpg",
+          "warpError": 7.57,
+          "overlap": 0.733
+        },
+        "1514088726910419": {
+          "key": "2fb0faa9976991054830cf54deb6ef5c08b475ab",
+          "url": "/panos/1514088726910419/looks/2fb0faa9976991054830cf54deb6ef5c08b475ab.jpg",
+          "warpError": 7.0,
+          "overlap": 0.704
+        }
+      },
+      "meanWarpError": 7.17,
+      "createdAt": 1796669259.41379
+    }
+  ]
+}

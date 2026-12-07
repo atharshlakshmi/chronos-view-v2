@@ -24,6 +24,8 @@ from pathlib import Path
 import websockets
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# The Looks card's preset menu (12-07): pick a value as a user would.
+PICK = "(s => {{ s.value = '{}'; s.dispatchEvent(new Event('change')); }})(document.querySelector('.looks__pick'))"
 PORT = 9333
 
 
@@ -102,9 +104,9 @@ async def run(a: argparse.Namespace) -> None:
                     if a.preset:
                         await p.key("l")
                         await p.wait(0.8)
-                        await p.js("document.querySelector('[data-preset=\"\"]').click()")
+                        await p.js(PICK.format(""))
                         await p.wait(0.5)
-                        await p.js(f"document.querySelector('[data-preset=\"{a.preset}\"]').click()")
+                        await p.js(PICK.format(a.preset))
                         await p.wait(a.look_wait)
                         print("status:", await p.js("document.querySelector('.looks__status')?.textContent"))
                         if a.effects_off:
