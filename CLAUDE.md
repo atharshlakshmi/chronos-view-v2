@@ -2,7 +2,7 @@
 
 Read this first, then [HANDOFF.md](HANDOFF.md) (status, tests, issues) and [PLAN.md](PLAN.md) (roadmap). [HOW_IT_WORKS.md](HOW_IT_WORKS.md) is the plain-language guide for humans; [README.md](README.md) is setup.
 
-**What it is:** a course project: a time-travelling, weather-aware, restylable street explorer. A 2D map sits next to our own three.js 360° viewer; users walk with depth-warped transitions, switch capture years, see the weather and sun at capture time, and apply AI looks. (The older repo is `Chronos-View`.)
+**What it is:** **#VibeWalk** (the app's name on screen since 12-07; the repo, package and code names stay `chronos-view`), a course project: a time-travelling, weather-aware, restylable street explorer. A 2D map sits next to our own three.js 360° viewer; users walk with depth-warped transitions, switch capture years, see the weather and sun at capture time, and apply AI looks. (The older repo is `Chronos-View`.)
 
 ## Hard rules
 
@@ -19,6 +19,7 @@ Read this first, then [HANDOFF.md](HANDOFF.md) (status, tests, issues) and [PLAN
 ```
 frontend/              Vite + TS + three.js (no UI framework)
   vite-plugins/        dev-server store for data/panos (Local, Export, depth and look files)
+  landing/             the landing page (/landing/: index.html + img/ shots from the app; script and CSS in src/landing/)
   src/app.ts           wiring; src/timeTravel.ts: years, compare, alignment
   src/{map,viewer,sources,transitions,depth,weather,looks,tour,ui,backend,core}/
 backend/               Python 3.12 + FastAPI
@@ -42,7 +43,7 @@ python -m backend.eval.walk_consistency --looks snow --kind any   # look change 
 python -m backend.eval.nadir_check --demo-route --segment [--save] # rider hiding: rider left, seam, verdicts (also <ids>, --file, --telea)
 python -m backend.scripts.spike_hosted_looks             # needs CLOUDFLARE_* in .env
 
-cd frontend && npm install && npm run dev                # http://localhost:5173
+cd frontend && npm install && npm run dev                # http://localhost:5173 (landing page: /landing/)
 npm test && npm run lint && npm run typecheck && npm run build
 VITE_MAPILLARY_TOKEN= npm run dev                        # no-token state
 # http://localhost:5173/?debug: frame time + pixel ratio overlay (dynamic resolution)
@@ -60,7 +61,7 @@ VITE_MAPILLARY_TOKEN= npm run dev                        # no-token state
 **Sources and data**
 - `getMetadata()` must be fast; `getLinks()` runs in the background. Keep Graph API bboxes small. IDs are strings: never fetch with vector-tile IDs.
 - Timestamps: `captured_at` may be local time labelled UTC. Sun and weather use `capturedAt + timeCorrection.hours` (per sequence, `WeatherController.correctionFor`). Local times come from the Open-Meteo zone name (`weather/timeZone.ts`), never `utc_offset_seconds`.
-- Weather: `weather/` is pure logic; `WeatherController` wires it to `ui/weatherPanel.ts` and `viewer.setSunMarker`. The capture card is data only: nothing is drawn over the plain photo. Credit Open-Meteo (CC BY 4.0) wherever weather shows.
+- Weather: `weather/` is pure logic; `WeatherController` wires it to `ui/weatherPanel.ts` (12-07, owner: no capture-time menu and no sun marker in the view; the time is still corrected automatically). The capture card is data only: nothing is drawn over the plain photo. Credit Open-Meteo (CC BY 4.0) wherever weather shows.
 - Year alignment: `core/align.ts` estimates a yaw offset per sequence (with a per-pair depth scale, `estimateDepthScale`). Show any pano through `timeTravel.yawOffsetFor(meta)`; Compare passes `{ offset, depth, depthScale }` to `viewer.setCompare` (omit for a plain blend). Credit every pano on screen with `renderAttribution(el, meta, compareMeta)`.
 - Cache keys: `sha1(image bytes, op, params, model version)`.
 
@@ -106,7 +107,7 @@ VITE_MAPILLARY_TOKEN= npm run dev                        # no-token state
 - New source: implement `PanoSource`. New transition: `Transition.frame(t) → {mix, travel, warp}` listed in `transitions/registry.ts`. Never special-case sources or transitions in the viewer.
 
 **UI**
-- The panorama fills the window; everything floats on glass panels (`.glass`, `--glass` 0.9, plain blur: see-through panels over WebGL flicker). Regions: top bar + capture card top left, mini-map top right, activity pill bottom left, credits bottom right, compare bar bottom centre only while comparing. Years are chips in the capture card.
+- The panorama fills the window; everything floats on glass panels (`.glass`, `--glass` 0.9, plain blur: see-through panels over WebGL flicker). Regions: top bar + capture card top left (column 17rem), mini-map top right (200 × 132 px; 116 × 86 at phone width), activity pill bottom left, credits bottom right, compare bar bottom centre only while comparing. Years are chips in the capture card.
 - Top bar: logo, Looks, Tour, Export, ⚙ (one line at 390 px). ⚙, Looks and Tour open as cards in the left column, one at a time (the capture card steps aside); `ui/layout.ts` stops the column above bottom elements. New settings go in ⚙ or a fold (`<details class="fold">`), not new top-bar buttons; show controls only when they apply.
 - Report any wait > 250 ms with `activity.set/end/track` (unique ids per run; `cancel` for looks and tours).
 - Small corners (`--radius` 8px, `--radius-sm` 5px), flat colours, no gradients. Colours from `style.css` variables (theme block at the end, 12-07: near-black `--glass`, white `--on` = what's switched on (picked look, current year, primary button), yellow `--accent` = sun/progress, violet `--compare`, green only for coverage), icons in `ui/icons.ts`. Credits visible at every size. Check new UI at 1440×860 and 390×800, and that walking holds 60 fps.

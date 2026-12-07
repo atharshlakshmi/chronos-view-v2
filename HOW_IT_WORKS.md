@@ -1,4 +1,4 @@
-# How Chronos View works
+# How #VibeWalk works
 
 A plain-language guide to what the app does and how. Setup is in [README.md](README.md); status and test steps are in [HANDOFF.md](HANDOFF.md).
 
@@ -22,6 +22,7 @@ The panorama fills the window and everything else floats over it:
 |---|---|
 | Top left | The top bar (**Looks**, **Tour**, **Export**, ⚙), then a card with the capture date, weather and the other years photographed here (**Details** for the rest). Only one card is open at a time. |
 | Top right | A small map (`M` makes it bigger). |
+| Before the app | A landing page at `/landing/` introduces #VibeWalk with shots from the app and links into it. |
 | Bottom left | A spinner while anything loads or computes; click it to see every task and cancel looks or tours. |
 | Bottom centre | The compare bar, only while comparing two years. |
 | Bottom right | Credits: photographer, licence and map. Always visible. |
@@ -53,8 +54,7 @@ Less-used settings are folded away (**Options** in Looks; **Walking options** an
 | Feature | What it does |
 |---|---|
 | Capture card | Weather, temperature, cloud, rain and wind when the photo was taken; local time, sunrise and sunset. |
-| Sun ring | Marks where the sun was in the panorama (dashed if it had set). |
-| Time check | Some cameras record local time as world time. The app checks which reading puts the sun where the photo shows it, and lets you choose by hand. |
+| Time check | Some cameras record local time as world time. The app checks which reading puts the sun where the photo shows it and uses that one. |
 | Depth view | `V` colours the panorama by distance: red near, blue far, dark sky. |
 
 ### Looks (AI styles)
@@ -203,7 +203,7 @@ Weather comes from **Open-Meteo**'s historical records for that place and hour; 
 | Exported panoramas | `data/panos/<id>/` | Permanently |
 | Looks (also each tour stop's look, and borrowed looks with the spots they came from) | `data/panos/<id>/looks/` | Until the look model or its instructions change |
 | Routes and their looks | `data/routes/<id>.json` | Permanently (the demo route is part of the project) |
-| Weather, capture-time choices, settings, searches | Browser storage (capture time also in `meta.json` on Export) | Until the browser clears it |
+| Weather, capture-time corrections, settings, searches | Browser storage (capture time also in `meta.json` on Export) | Until the browser clears it |
 | AI models (~1 GB for depth) | Hugging Face cache in your home folder | Downloaded once |
 | Panorama images | Fetched from Mapillary each time | Not saved |
 

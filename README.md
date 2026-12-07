@@ -1,6 +1,6 @@
 # chronos-view-v2
 
-Walk real streets in 360°, travel between capture years, see the weather and sun when each photo was taken, and restyle the street with AI. A 2D map sits next to our own three.js panorama viewer. Built on free services only: Mapillary, MapLibre + OpenFreeMap, Open-Meteo, Nominatim, Hugging Face models and the Cloudflare Workers AI free tier.
+**#VibeWalk** (this repo's app; code name `chronos-view`). Walk real streets in 360°, travel between capture years, see the weather and sun when each photo was taken, and restyle the street with AI. A 2D map sits next to our own three.js panorama viewer. Built on free services only: Mapillary, MapLibre + OpenFreeMap, Open-Meteo, Nominatim, Hugging Face models and the Cloudflare Workers AI free tier.
 
 - What the app does and how: [HOW_IT_WORKS.md](HOW_IT_WORKS.md)
 - Status, test steps and known issues: [HANDOFF.md](HANDOFF.md)
@@ -45,7 +45,7 @@ python -m backend.scripts.spike_hosted_looks                   # side-by-side lo
 
 ```bash
 cd frontend && npm install
-npm run dev                                   # http://localhost:5173
+npm run dev                                   # http://localhost:5173 (landing page: /landing/)
 npm test && npm run lint && npm run build     # Vitest, ESLint, typecheck + build
 ```
 
