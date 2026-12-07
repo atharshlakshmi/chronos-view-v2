@@ -16,6 +16,11 @@ import { placeOf } from '../looks/params';
 
 /** First row of the patch as a fraction of the pano's height (backend nadir.V0). */
 export const NADIR_V0 = 0.55;
+/**
+ * Backend nadir.NADIR_VERSION: an older stored patch is ignored (the dev store serves any
+ * file), so the backend remakes it.
+ */
+export const NADIR_VERSION = 'nadir-v4';
 /** Neighbours this close can see the ground under the rider (backend MAX_NADIR_M). */
 const NEAR_M = 12;
 const LOCAL_ROUTE = '/__chronos/panos';
@@ -63,12 +68,22 @@ export class NadirPatches {
     if (!backend || this.making.has(meta.panoId) || this.refused.has(meta.panoId)) return null;
     this.making.add(meta.panoId);
     try {
+      // Same capture run only: another day brings other parked cars, light and shadows,
+      // which the patch pasted in (12-05).
       const near = nearby
-        .filter((m) => m.panoId !== meta.panoId && haversineM(meta, m) <= NEAR_M)
+        .filter(
+          (m) =>
+            m.panoId !== meta.panoId &&
+            haversineM(meta, m) <= NEAR_M &&
+            (!meta.sequenceId || m.sequenceId === meta.sequenceId),
+        )
         .map((m) => placeOf(m));
       await backend.cleanNadir(placeOf(meta), near);
       this.blobs.delete(meta.panoId);
-      return await this.get(meta.panoId);
+      const made = await this.get(meta.panoId);
+      // Done but no patch: rejected as worse than the blur (not asked again this visit).
+      if (!made) this.refused.add(meta.panoId);
+      return made;
     } catch (err) {
       // 409: no depth yet (asked again on a later visit); anything else: give up quietly.
       if ((err as { status?: number }).status !== 409) this.refused.add(meta.panoId);
@@ -82,8 +97,14 @@ export class NadirPatches {
   private async load(panoId: string): Promise<Blob | null> {
     const id = encodeURIComponent(panoId);
     try {
-      const res = await this.fetchImpl(`${LOCAL_ROUTE}/${id}/nadir.png?optional`);
-      if (res.status === 200 && (res.headers.get('content-type') ?? '').includes('png')) {
+      const info = await this.fetchImpl(`${LOCAL_ROUTE}/${id}/nadir.json?optional`);
+      const stored =
+        info.status === 200 ? ((await info.json()) as { version?: string; rejected?: string }) : null;
+      // A rejected patch (worse than the blur, Stage 4b C) has no png: the viewer blurs.
+      if (stored?.version === NADIR_VERSION && stored.rejected) return null;
+      const current = stored?.version === NADIR_VERSION;
+      const res = current ? await this.fetchImpl(`${LOCAL_ROUTE}/${id}/nadir.png?optional`) : null;
+      if (res?.status === 200 && (res.headers.get('content-type') ?? '').includes('png')) {
         return await res.blob();
       }
     } catch {

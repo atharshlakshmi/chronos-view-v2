@@ -2,8 +2,8 @@
  * Chronos View UI. The panorama fills the window; everything else floats over it on
  * "glass" panels: top bar + capture card (top left), mini-map (top right), activity pill
  * (bottom left), years timeline (bottom centre), credits (bottom right).
- * Colours: neutral dark glass, amber accent (the sun), violet for the compared year,
- * green only for Mapillary coverage on the map.
+ * Colours: see the theme block at the end (black panels, white = on, yellow for the sun,
+ * violet for the compared year, green only for Mapillary coverage on the map).
  */
 :root {
   color-scheme: dark;
@@ -535,41 +535,254 @@ input[type='range'] {
 .tour__hint {
   padding: 0.3rem 0.5rem;
 }
+.tour__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tour__search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.tour__search .icon {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  color: var(--faint);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.tour .tour__search input {
+  padding: 0.38rem 0.6rem 0.38rem 1.8rem;
+  font-size: 0.82rem;
+  background: rgb(255 255 255 / 0.04);
+  border-color: var(--line);
+  border-radius: 999px;
+}
 .tour__section {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
-  padding-top: 0.7rem;
-  border-top: 1px solid var(--line);
+  gap: 0.5rem;
+  padding-top: 0.9rem;
+}
+.tour__label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.tour__label span {
+  margin-left: auto;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
 }
 .tour select {
+  width: 100%;
   min-width: 0;
-  max-width: 13rem;
-  flex: 1 1 auto;
+  font-size: 0.82rem;
 }
-.tour__info,
-.tour__note {
-  font-size: 0.78rem;
-  line-height: 1.4;
-  color: var(--muted);
+.tour__routerow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
-.tour__note:empty {
-  display: none;
+.tour__routerow .icon-btn {
+  width: 30px;
+  height: 30px;
 }
-.tour__row,
-.tour__play {
+.tour__routerow .icon {
+  width: 15px;
+  height: 15px;
+}
+.tour__chips {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 6px;
 }
+.tour__chips .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0.26rem 0.6rem 0.26rem 0.45rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  border-radius: 999px;
+}
+.tour__chips .chip:hover {
+  color: var(--text);
+}
+.tour__chips .icon {
+  width: 14px;
+  height: 14px;
+}
+.tour__record .icon {
+  width: 11px;
+  color: var(--bad);
+}
+.chip--rec {
+  color: var(--text);
+  border-color: rgb(248 113 113 / 0.5);
+  background: rgb(248 113 113 / 0.12);
+}
+.chip--quiet {
+  background: transparent;
+  border-color: transparent;
+}
+.tour__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.tour__status[hidden] {
+  display: none;
+}
+.tour__meter {
+  position: relative;
+  flex: none;
+  width: 54px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--raised-hover);
+  border-radius: 2px;
+}
+.tour__meter i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--muted);
+  border-radius: 2px;
+  transition: width 0.3s;
+}
+.tour__status[data-state='done'] .tour__meter i,
+.tour__status[data-state='busy'] .tour__meter i {
+  background: var(--accent);
+}
+.tour__status[data-state='done'] {
+  color: var(--text);
+}
+.tour__make .btn {
+  align-self: flex-start;
+}
 .tour__play {
-  padding-top: 0.7rem;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-top: 0.6rem;
   border-top: 1px solid var(--line);
 }
+.tour__play .icon-btn {
+  width: 30px;
+  height: 30px;
+}
+.tour__playbtn {
+  color: var(--text);
+}
+.icon-btn.icon-btn--on {
+  color: var(--accent);
+}
+.tour__track {
+  position: relative;
+  flex: 1;
+  height: 3px;
+  margin: 0 10px 0 8px;
+  background: var(--raised-hover);
+  border-radius: 2px;
+}
+.tour__track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: width 0.3s;
+}
+
+/* Stage 4c: Demos, a row each. */
+.demos__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.demo {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px 7px 7px;
+  overflow: hidden;
+  text-align: left;
+  color: var(--text);
+  background: rgb(255 255 255 / 0.035);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.demo:hover {
+  background: var(--raised-hover);
+}
+.demo__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--text);
+  background: var(--raised-hover);
+  border-radius: 50%;
+}
+.demo__icon .icon {
+  width: 13px;
+  height: 13px;
+}
+.demo__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.demo__text b {
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.demo__text small {
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.demo.is-on {
+  background: var(--accent-soft);
+  border-color: rgb(244 183 64 / 0.45);
+}
+.demo.is-on .demo__icon {
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.demo__bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 0;
+  background: var(--accent);
+  transition: width 0.4s;
+}
 .tour__where {
-  margin-left: auto;
-  font-size: 0.78rem;
+  min-width: 3.2rem;
+  text-align: right;
+  font-size: 0.76rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1398,4 +1611,219 @@ input[type='range'] {
   border-radius: var(--radius-sm);
   font: 12px/1.4 ui-monospace, monospace;
   pointer-events: none;
+}
+
+/* ---------- theme (12-07, owner: black panels, yellow and white accents; no gradients) ----------
+ * Near-black panels, white text, and what's on (picked look, current year, primary button)
+ * as a plain white fill with black text. Yellow for the sun, progress and links; violet
+ * stays for the compared year, green only for coverage. Panels stay ≥ 0.9 opaque; only the
+ * credits strip is lighter, with no backdrop filter. */
+:root {
+  --bg: #000000;
+  --glass: rgb(10 10 10 / 0.93);
+  --glass-strong: rgb(10 10 10 / 0.97);
+  --raised: rgb(255 255 255 / 0.06);
+  --raised-hover: rgb(255 255 255 / 0.11);
+  --line: rgb(255 255 255 / 0.09);
+  --line-strong: rgb(255 255 255 / 0.2);
+  --text: #f7f7f7;
+  --muted: #a8a8a8;
+  --faint: #767676;
+  --on: #ffffff;
+  --on-ink: #0a0a0a;
+  --accent: #ffd60a;
+  --accent-soft: rgb(255 214 10 / 0.14);
+  --accent-line: rgb(255 214 10 / 0.5);
+  --accent-ink: #0a0a0a;
+  --compare: #b3a6ff;
+  --compare-soft: rgb(179 166 255 / 0.14);
+  --shadow: 0 12px 32px -10px rgb(0 0 0 / 0.7), 0 1px 3px rgb(0 0 0 / 0.4);
+}
+.glass,
+.timeline,
+.activity__pill {
+  background: var(--glass);
+  border-color: var(--line);
+}
+
+/* Titles a touch larger. */
+.looks__head h2,
+.tour h2 {
+  font-size: 1.05rem;
+}
+.capture__date {
+  font-size: 1.1rem;
+}
+.topbar__brand .icon {
+  color: var(--accent);
+}
+.icon-btn {
+  border-radius: 8px;
+}
+.icon-btn.is-on,
+.icon-btn[aria-expanded='true'] {
+  color: var(--text);
+  background: var(--raised-hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+/* Buttons, chips, fields: flat, one colour each; white = on. */
+.btn {
+  border-color: var(--line-strong);
+  border-radius: 8px;
+  transition: background 0.15s, border-color 0.15s;
+}
+.btn--primary,
+.btn--primary:hover:not(:disabled) {
+  color: var(--on-ink);
+  background: var(--on);
+  border-color: var(--on);
+}
+.btn--primary:hover:not(:disabled) {
+  background: #e6e6e6;
+}
+.chip {
+  border-radius: 8px;
+  border-color: var(--line);
+  padding: 0.28rem 0.7rem;
+}
+.chip.is-on {
+  color: var(--on-ink);
+  background: var(--on);
+  border-color: var(--on);
+  font-weight: 600;
+}
+select,
+.looks__prompt input,
+.tour__search input {
+  background-color: var(--raised);
+  border-color: var(--line);
+  border-radius: 8px;
+  transition: border-color 0.15s;
+}
+select:hover:not(:disabled),
+.looks__prompt input:hover,
+.tour__search input:hover {
+  border-color: var(--line-strong);
+}
+.looks__prompt input:focus,
+.tour__search input:focus {
+  outline: none;
+  border-color: var(--on);
+}
+.seg {
+  border-radius: 8px;
+  background: var(--raised);
+}
+.seg button {
+  border-radius: 6px;
+  padding: 0.2rem 0.7rem;
+}
+.seg button.is-on {
+  color: var(--on-ink);
+  background: var(--on);
+  font-weight: 600;
+}
+input[type='checkbox'],
+input[type='range'] {
+  accent-color: var(--on);
+}
+
+/* Capture card: the weather icon (yellow) on a plain disc; the current year in white. */
+.capture__icon {
+  color: var(--accent);
+  background: var(--raised);
+  border-radius: 50%;
+}
+.timeline button,
+.years-row button {
+  border-radius: 7px;
+  background: var(--raised);
+}
+.years-row button {
+  padding: 0.2rem 0.6rem;
+}
+.year-chip--current {
+  color: var(--on-ink) !important;
+  background: var(--on) !important;
+  border-color: var(--on) !important;
+}
+.year-chip--target,
+.timeline__compare-btn.active,
+.timeline__compare-btn[aria-pressed='true'] {
+  color: var(--compare) !important;
+  border-color: rgb(179 166 255 / 0.5) !important;
+  background: var(--compare-soft) !important;
+}
+.capture__compare {
+  color: var(--compare);
+  background: var(--compare-soft);
+  border-radius: 8px;
+}
+.capture__toggle {
+  border-top-color: var(--line);
+}
+
+/* Mini-map and the activity pill. */
+#map-pane.minimap {
+  border-color: var(--line-strong);
+  border-radius: 10px;
+}
+.minimap__toggle {
+  border-radius: 8px;
+}
+.activity__pill {
+  border-radius: 8px;
+}
+
+/* Credits: always visible, on a quiet strip that stays readable over a bright sky. */
+.credits {
+  bottom: 8px;
+  padding: 3px 10px;
+  color: rgb(255 255 255 / 0.82);
+  background: rgb(0 0 0 / 0.5);
+  border-radius: 6px;
+  text-shadow: none;
+}
+.credits a {
+  color: inherit;
+}
+
+/* A demo playing: its row lifted, the stop button in white. */
+.demo.is-on {
+  background: var(--raised-hover);
+  border-color: var(--line-strong);
+}
+.demo.is-on .demo__icon {
+  color: var(--on-ink);
+  background: var(--on);
+}
+@media (max-width: 720px) {
+  /* The credits wrap to two or three lines here: a box, not a pill, and the compare bar sits above them. */
+  .credits {
+    border-radius: var(--radius-sm);
+  }
+  .timeline {
+    bottom: calc(var(--gap) + 48px);
+  }
+}
+
+/* Looks: the presets as one menu (12-07, owner: "make the looks a drop down menu"). */
+.looks__pick {
+  width: 100%;
+  font-size: 0.88rem;
+}
+.looks__pick.is-on {
+  border-color: var(--line-strong);
+}
+
+/* Demos: the route switch (Street / Corner) beside the label (owner 12-07). */
+.demos__route {
+  margin-left: auto;
+  font-size: 0.72rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.demos__route button {
+  padding: 0.12rem 0.55rem;
 }

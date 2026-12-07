@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { directionFor, proxyDirection, type Vec3 } from '../viewer/viewMath';
 import { crossfadeTransition } from './crossfade';
 import { depthWarpTransition } from './depthWarp';
-import { walkOption, WALK_OPTIONS } from './registry';
+import { JUMP_MS, jumpTransition } from './jump';
+import { otherWalkOption, walkOption, WALK_OPTIONS } from './registry';
 import { proxyWalkTransition as walkTransition } from './walk';
 import { yearSwitchTransition } from './yearSwitch';
 
@@ -12,6 +13,7 @@ describe('transitions', () => {
     depthWarpTransition,
     crossfadeTransition,
     yearSwitchTransition,
+    jumpTransition,
   ]) {
     it(`${tr.name}: exact endpoints, monotonic`, () => {
       expect(tr.frame(0)).toMatchObject({ mix: 0, travel: 0 });
@@ -36,11 +38,27 @@ describe('transitions', () => {
     }
   });
 
-  it('registry: depth warp is the default, unknown ids fall back to it', () => {
-    expect(WALK_OPTIONS.map((o) => o.id)).toEqual(['depth', 'proxy', 'crossfade']);
-    expect(walkOption('proxy').transition).toBe(walkTransition);
-    expect(walkOption('nope').transition).toBe(depthWarpTransition);
-    expect(walkOption(null).id).toBe('depth');
+  it('registry: depth warp and the jump only; retired ids fall back to depth warp', () => {
+    expect(WALK_OPTIONS.map((o) => o.id)).toEqual(['depth', 'jump']);
+    expect(walkOption('jump').transition).toBe(jumpTransition);
+    for (const old of ['proxy', 'crossfade', 'nope', null]) {
+      expect(walkOption(old).transition).toBe(depthWarpTransition);
+    }
+    expect(otherWalkOption(walkOption('depth')).id).toBe('jump');
+    expect(otherWalkOption(walkOption('jump')).id).toBe('depth');
+    expect(walkOption('jump').matchColour).toBe(false);
+  });
+
+  it("jump: Mapillary's cut, camera there at once, 16-frame smootherstep dissolve", () => {
+    expect(jumpTransition.durationMs(2)).toBeCloseTo(266.67, 1);
+    expect(jumpTransition.durationMs(19)).toBe(JUMP_MS);
+    expect(jumpTransition.frame(0)).toEqual({ travel: 0, mix: 0, warp: 'none' });
+    for (const t of [0.01, 0.5, 0.99]) {
+      expect(jumpTransition.frame(t)).toMatchObject({ travel: 1, warp: 'none' });
+    }
+    expect(jumpTransition.frame(0.5).mix).toBeCloseTo(0.5, 9);
+    expect(jumpTransition.frame(0.25).mix).toBeCloseTo(0.103515625, 9);
+    expect(jumpTransition.mixAt).toBeUndefined(); // timed, not walked
   });
 
   it('walk duration grows with distance within bounds', () => {

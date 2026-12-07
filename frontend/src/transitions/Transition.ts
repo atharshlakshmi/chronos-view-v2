@@ -39,6 +39,12 @@ export function smoothstep(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** three.js MathUtils.smootherstep on [0, 1] (Ken Perlin's 6t⁵ − 15t⁴ + 10t³). */
+export function smootherstep(x: number): number {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
 export function easeInOutSine(t: number): number {
   return (1 - Math.cos(Math.PI * Math.min(1, Math.max(0, t)))) / 2;
 }

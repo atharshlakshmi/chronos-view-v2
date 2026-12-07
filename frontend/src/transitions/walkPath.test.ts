@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { walkPath, yawOfDir } from './walkPath';
+import { followTurn, walkPath, yawOfDir } from './walkPath';
 import type { Vec3 } from '../viewer/viewMath';
 
 const close = (a: Vec3, b: Vec3, eps = 1e-6): void => {
@@ -68,5 +68,22 @@ describe('walkPath', () => {
     }
     const mean = steps.reduce((x, y) => x + y) / n;
     for (const s of steps) expect(Math.abs(s - mean) / mean).toBeLessThan(0.03);
+  });
+});
+
+describe('followTurn', () => {
+  it('follows left turns as well as right ones (signed, across north)', () => {
+    expect(followTurn(253, 252.5, 253, 0, false)).toBeCloseTo(-0.5);
+    expect(followTurn(252.5, 253, 253, 0, false)).toBeCloseTo(0.5);
+    expect(followTurn(0.2, 359.8, 0, 0, false)).toBeCloseTo(-0.4);
+  });
+
+  it('only while the view looks along the way (ahead, or behind when backing up)', () => {
+    expect(followTurn(180, 179, 270, 0, false)).toBe(0); // looking 90° to the side
+    expect(followTurn(180, 179, 200, 0, false)).toBeCloseTo(-1); // 20° to the right
+    expect(followTurn(180, 179, 160, 0, false)).toBeCloseTo(-1); // 20° to the left
+    expect(followTurn(180, 179, 0, 0, true)).toBeCloseTo(-1); // backing up, looking back
+    // The turn not yet followed counts: the view is where the path was.
+    expect(followTurn(180, 179, 250, 60, false)).toBeCloseTo(-1);
   });
 });

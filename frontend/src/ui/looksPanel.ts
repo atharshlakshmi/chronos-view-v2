@@ -2,6 +2,8 @@ import type { LookBlend, LooksView } from '../looks/LooksController';
 import { effectsFor, hasEffects } from '../looks/effects';
 import { isArtistic, LOOK_PRESETS, MAX_PROMPT, type Vibe } from '../looks/params';
 
+const TYPED = '__typed';
+
 export interface LooksPanelHandlers {
   onVibe: (v: Partial<Vibe>, generate?: boolean) => void;
   onShowLook: (on: boolean) => void;
@@ -11,7 +13,7 @@ export interface LooksPanelHandlers {
 }
 
 /**
- * The Looks card (opened from the top bar's wand): the preset chips, a box to describe your
+ * The Looks card (opened from the top bar's wand): the preset menu (12-07, was chips), a box to describe your
  * own look (sent on Enter or Make, never while typing), the before/after toggle and the
  * state of the look for the pano on screen; Options holds how the look is drawn (Strength,
  * Photo detail, Weather effects).
@@ -19,7 +21,7 @@ export interface LooksPanelHandlers {
  */
 export class LooksPanel implements LooksView {
   readonly el: HTMLElement;
-  private readonly chips: HTMLElement;
+  private readonly pick: HTMLSelectElement;
   private readonly prompt: HTMLInputElement;
   private readonly amount: HTMLInputElement;
   private readonly detail: HTMLInputElement;
@@ -44,7 +46,7 @@ export class LooksPanel implements LooksView {
           <button type="button" data-show="1" title="The look (B)">Look</button>
         </div>
       </div>
-      <div class="looks__chips" role="listbox" aria-label="Presets"></div>
+      <select class="looks__pick" aria-label="Look" title="Pick a look (Original = the photo)"></select>
       <form class="looks__prompt">
         <input type="text" maxlength="${MAX_PROMPT}" placeholder="Your own look…" aria-label="Describe your own look" enterkeyhint="go" />
         <button type="submit" class="btn">Make</button>
@@ -69,7 +71,7 @@ export class LooksPanel implements LooksView {
         </div>
       </details>`;
     anchor.after(this.el);
-    this.chips = this.el.querySelector('.looks__chips')!;
+    this.pick = this.el.querySelector('.looks__pick')!;
     this.prompt = this.el.querySelector('.looks__prompt input')!;
     this.el.querySelector('form')!.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -104,21 +106,29 @@ export class LooksPanel implements LooksView {
     this.before = this.el.querySelector('[data-show="0"]')!;
     this.after = this.el.querySelector('[data-show="1"]')!;
 
-    for (const p of [{ id: '', label: 'Original' }, ...LOOK_PRESETS]) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'chip';
-      b.dataset.preset = p.id;
-      b.textContent = p.label;
-      b.setAttribute('role', 'option');
-      b.addEventListener('click', () => {
-        const current = this.last?.vibe.preset ?? '';
-        if (p.id === '') return h.onVibe({ preset: null, prompt: '' });
-        // Clicking the active preset again goes back to the photo.
-        h.onVibe(current === p.id ? { preset: null, prompt: '' } : { preset: p.id, prompt: '' });
-      });
-      this.chips.append(b);
+    const option = (value: string, label: string): HTMLOptionElement => {
+      const o = document.createElement('option');
+      o.value = value;
+      o.textContent = label;
+      return o;
+    };
+    this.pick.append(option('', 'Original'));
+    // Typed looks: shown as picked, never offered in the list.
+    const typed = option(TYPED, 'Your own look');
+    typed.hidden = typed.disabled = true;
+    this.pick.append(typed);
+    for (const [label, painted] of [['Photographic', false], ['Painted', true]] as const) {
+      const group = document.createElement('optgroup');
+      group.label = label;
+      for (const p of LOOK_PRESETS) {
+        if (isArtistic({ preset: p.id, prompt: '' }) === painted) group.append(option(p.id, p.label));
+      }
+      this.pick.append(group);
     }
+    this.pick.addEventListener('change', () => {
+      const id = this.pick.value;
+      h.onVibe(id && id !== TYPED ? { preset: id, prompt: '' } : { preset: null, prompt: '' });
+    });
     this.before.addEventListener('click', () => h.onShowLook(false));
     this.after.addEventListener('click', () => h.onShowLook(true));
     this.action.addEventListener('click', () =>
@@ -151,11 +161,8 @@ export class LooksPanel implements LooksView {
     this.detail.disabled = painted;
     this.detail.title = painted ? 'Not used for painted looks' : '';
     if (document.activeElement !== this.prompt) this.prompt.value = vibe.preset ? '' : vibe.prompt;
-    for (const b of this.chips.querySelectorAll<HTMLButtonElement>('.chip')) {
-      const on = (b.dataset.preset || null) === vibe.preset && (!!vibe.preset || !vibe.prompt);
-      b.classList.toggle('is-on', on);
-      b.setAttribute('aria-selected', String(on));
-    }
+    this.pick.value = vibe.preset ?? (vibe.prompt ? TYPED : '');
+    this.pick.classList.toggle('is-on', !!vibe.preset || !!vibe.prompt);
 
     const hasLook = status.kind !== 'none';
     this.before.disabled = this.after.disabled = !hasLook;

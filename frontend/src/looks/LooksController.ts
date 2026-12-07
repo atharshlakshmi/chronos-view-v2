@@ -2,7 +2,8 @@ import type { BackendClient, JobStatus, LookInfo, LookParams } from '../backend/
 import { haversineM } from '../core/geo';
 import { isAbortError } from '../core/http';
 import { Lru } from '../core/lru';
-import type { PanoMetadata } from '../core/types';
+import type { PanoLink, PanoMetadata } from '../core/types';
+import { pickLinkFrom } from '../viewer/navArrows';
 import type { SunPosition } from '../weather/sun';
 import type { Mat3 } from '../viewer/viewMath';
 import { effectsFor, NO_EFFECTS, type LookEffects } from './effects';
@@ -33,6 +34,27 @@ const NEAR_M = 30;
 /** Borrowed looks start this long after arriving (keeps backend work off the walking path). */
 const BORROW_DELAY_MS = 1500;
 const MAX_BORROWING = 2;
+/**
+ * Stage 4c: a neighbour the look can't be borrowed for is made with this pano's look as the
+ * reference only while more looks than this are left today.
+ */
+export const FOLLOW_RESERVE = 10;
+
+/**
+ * The link a step would take in each of four directions around `yaw` (ahead, right,
+ * behind, left), as the arrows pick them; each pano once.
+ */
+export function linksAround(links: readonly PanoLink[], yaw: number): PanoLink[] {
+  const out: PanoLink[] = [];
+  for (const turn of [0, 180, 90, 270]) {
+    const l = pickLinkFrom(links, yaw + turn);
+    if (l && l.distanceM <= NEAR_M && !out.includes(l)) out.push(l);
+  }
+  return out;
+}
+
+/** What borrow() did: the pano has a look now, the backend refused, or it didn't ask. */
+type Borrowed = 'have' | 'refused' | 'skipped';
 
 /**
  * How a look is shown over the photo (viewer only; not part of the look's params). A look
@@ -120,6 +142,12 @@ export interface LooksDeps {
    * looks that take after styled neighbours (12-01). Without it every look stands alone.
    */
   nearby?: (meta: PanoMetadata) => Promise<PanoMetadata[]>;
+  /** Where the view looks (the links around it get the look too, Stage 4c). */
+  viewYaw?: () => number;
+  /** Depth for a pano (a borrowed look needs it), true once it's there. */
+  depthFor?: (meta: PanoMetadata) => Promise<boolean>;
+  /** No looks are made for the neighbours meanwhile (a demo is playing). */
+  paused?: () => boolean;
   fetchImpl?: typeof fetch;
   store?: Pick<Storage, 'getItem' | 'setItem'> | null;
 }
@@ -161,6 +189,8 @@ export class LooksController {
   /** Borrowed looks being made (by pano and params), and ones the backend refused. */
   private readonly borrowing = new Set<string>();
   private readonly noBorrow = new Set<string>();
+  /** The pano (and look) whose neighbours are being given the look. */
+  private following: string | null = null;
   private readonly fetchImpl: typeof fetch;
   /** Tours: a look chosen per stop from the route's manifest (undefined = not a tour stop). */
   private resolver: ((meta: PanoMetadata) => LookInfo | null | undefined) | null = null;
@@ -173,7 +203,11 @@ export class LooksController {
     this.vibe = { ...DEFAULT_VIBE, ...this.readPref(PREF_KEY) };
     // An unknown saved preset falls back to the photo; a typed look is kept (back 12-01).
     if (!isPreset(this.vibe.preset)) this.vibe.preset = null;
-    this.vibe.prompt = this.vibe.preset ? '' : String(this.vibe.prompt ?? '').trim().slice(0, MAX_PROMPT);
+    this.vibe.prompt = this.vibe.preset
+      ? ''
+      : String(this.vibe.prompt ?? '')
+          .trim()
+          .slice(0, MAX_PROMPT);
     this.blend = { ...DEFAULT_BLEND, ...this.readPref(BLEND_KEY) };
   }
 
@@ -183,9 +217,10 @@ export class LooksController {
     return this.active && this.showLook && this.blend.effects ? effectsFor(this.vibe) : NO_EFFECTS;
   }
 
-  setBlend(b: Partial<LookBlend>): void {
+  /** `save` false: a demo's own setting, not the owner's preference. */
+  setBlend(b: Partial<LookBlend>, save = true): void {
     this.blend = { ...this.blend, ...b };
-    this.writePref(BLEND_KEY, this.blend);
+    if (save) this.writePref(BLEND_KEY, this.blend);
     this.d.onBlend?.(this.blend, this.effects);
     this.render();
   }
@@ -272,6 +307,17 @@ export class LooksController {
     }
   }
 
+  /** Fetch a nearby pano's stored look ahead of a step (Stage 4b D); never throws. */
+  async prefetch(meta: PanoMetadata): Promise<void> {
+    if (!this.active || !this.showLook) return;
+    try {
+      const info = await this.lookFor(meta);
+      if (info) await this.blob(info);
+    } catch {
+      // the step loads it itself
+    }
+  }
+
   /** loadPano tells us what it put on screen. */
   noteShown(panoId: string, key: string | null): void {
     this.shown = { panoId, key };
@@ -315,8 +361,10 @@ export class LooksController {
     if (!meta) return;
     const info = this.active ? await this.lookFor(meta).catch(() => null) : null;
     if (this.d.current()?.panoId !== meta.panoId) return;
-    if (info && this.showLook) await this.showOn(meta, info, reveal);
-    else this.showOriginal(meta);
+    if (info && this.showLook) {
+      await this.showOn(meta, info, reveal);
+      this.followSoon(meta);
+    } else this.showOriginal(meta);
     if (!info && generate && this.active && !this.blocked()) void this.generate();
     this.render();
   }
@@ -368,35 +416,72 @@ export class LooksController {
    * looks need no model call; they start BORROW_DELAY_MS after arrival.
    */
   onArrive(meta: PanoMetadata): void {
-    if (!this.active || !this.online || !this.d.nearby) return;
+    this.followSoon(meta);
+  }
+
+  /**
+   * Stage 4c (owner: "it shouldn't change to normal when I move"): once this pano shows a
+   * look, the panos one step ahead, behind, left and right get it too, borrowed from the
+   * styled panos nearby (no quota), or made with a styled neighbour's look as the reference
+   * when borrowing is refused (only while more than FOLLOW_RESERVE looks are left today).
+   * Starts BORROW_DELAY_MS after arriving, and only if we're still here.
+   */
+  private followSoon(meta: PanoMetadata): void {
+    if (!this.active || !this.online || !this.d.nearby || this.d.paused?.()) return;
     setTimeout(() => {
-      if (this.d.current()?.panoId !== meta.panoId) return;
-      void (async () => {
-        await this.borrow(meta);
-        const ahead = (await this.d.nearby!(meta).catch(() => []))
-          .filter((m) => meta.links.some((l) => l.panoId === m.panoId))
-          .map((m) => ({ m, d: haversineM(meta, m) }))
-          .filter((x) => x.d <= NEAR_M)
-          .sort((a, b) => a.d - b.d)
-          .slice(0, MAX_BORROWING);
-        for (const { m } of ahead) void this.borrow(m);
-      })();
+      if (this.d.current()?.panoId === meta.panoId && !this.d.paused?.())
+        void this.followAround(meta);
     }, BORROW_DELAY_MS);
   }
 
+  private async followAround(meta: PanoMetadata): Promise<void> {
+    const key = `${meta.panoId}|${JSON.stringify(this.paramsFor(meta))}`;
+    if (this.following === key) return;
+    this.following = key;
+    const still = (): boolean =>
+      this.following === key && this.active && this.d.current()?.panoId === meta.panoId;
+    try {
+      await this.borrow(meta);
+      const ids = linksAround(meta.links, this.d.viewYaw?.() ?? meta.heading).map((l) => l.panoId);
+      const near = await this.d.nearby!(meta).catch(() => []);
+      const metas = ids
+        .map((id) => near.find((m) => m.panoId === id))
+        .filter((m): m is PanoMetadata => !!m);
+      for (const m of metas) {
+        if (!still()) return;
+        if (this.d.depthFor && !(await this.d.depthFor(m).catch(() => false))) continue;
+        if (!still() || (await this.borrow(m)) !== 'refused') continue;
+        if (this.canSpend() && (await this.lookFor(meta))) await this.generate(m, true);
+      }
+    } finally {
+      if (this.following === key) this.following = null;
+    }
+  }
+
+  /** A look may be made for a neighbour in the background (Stage 4c). */
+  private canSpend(): boolean {
+    return !this.blocked() && (this.hosted.left === null || this.hosted.left > FOLLOW_RESERVE);
+  }
+
+  /** True while looks are being made or borrowed (scripts wait for this). */
+  get busy(): boolean {
+    return this.running.size > 0 || this.borrowing.size > 0 || this.following !== null;
+  }
+
   /** Ask the backend to bake a look for `meta` from its styled neighbours (if it has none). */
-  async borrow(meta: PanoMetadata): Promise<void> {
+  async borrow(meta: PanoMetadata): Promise<Borrowed> {
     const backend = this.d.backend();
-    if (!backend || !this.online || !this.active || this.borrowing.size >= MAX_BORROWING) return;
+    if (!backend || !this.online || !this.active || this.borrowing.size >= MAX_BORROWING)
+      return 'skipped';
     const params = this.paramsFor(meta);
     const runKey = `${meta.panoId}|${JSON.stringify(params)}`;
-    if (this.borrowing.has(runKey)) return;
+    if (this.borrowing.has(runKey)) return 'skipped';
     this.borrowing.add(runKey);
     try {
-      if (await this.lookFor(meta)) return;
+      if (await this.lookFor(meta)) return 'have';
       const sources = (await this.styledNear(meta)).slice(0, 4);
       const tried = `${runKey}|${sources.map((s) => s.info.key).join(',')}`;
-      if (!sources.length || this.noBorrow.has(tried)) return;
+      if (!sources.length || this.noBorrow.has(tried)) return 'refused';
       let info: LookInfo;
       try {
         const res = await backend.borrowLook(
@@ -412,7 +497,7 @@ export class LooksController {
         // 409: the neighbours saw too little of this view; job errors: same, quietly.
         this.noBorrow.add(tried);
         if (!isAbortError(err)) console.debug('[looks] no borrowed look:', err);
-        return;
+        return isAbortError(err) ? 'skipped' : 'refused';
       }
       this.remember(meta.panoId, info);
       const cur = this.d.current();
@@ -421,13 +506,17 @@ export class LooksController {
         if (hit?.key === info.key) await this.showOn(cur, info, false);
       }
       this.render();
+      return 'have';
     } finally {
       this.borrowing.delete(runKey);
     }
   }
 
-  /** Make the current vibe's look for the current pano on the backend. */
-  async generate(meta: PanoMetadata | null = this.d.current()): Promise<void> {
+  /**
+   * Make the current vibe's look for a pano (the current one by default) on the backend.
+   * `quiet`: a neighbour's, made in the background (no error toast).
+   */
+  async generate(meta: PanoMetadata | null = this.d.current(), quiet = false): Promise<void> {
     const backend = this.d.backend();
     if (!meta || !this.active || !backend) return;
     const params = this.paramsFor(meta);
@@ -481,10 +570,13 @@ export class LooksController {
       }
       this.remember(meta.panoId, info);
       const cur = this.d.current();
-      if (cur?.panoId === meta.panoId && this.showLook && findLook([info], this.paramsFor(cur)))
+      if (cur?.panoId === meta.panoId && this.showLook && findLook([info], this.paramsFor(cur))) {
         await this.showOn(cur, info, !this.isShowingLook(cur.panoId));
+        if (!quiet) this.followSoon(cur);
+      }
     } catch (err) {
-      if (!isAbortError(err)) this.d.onError?.(err);
+      if (!isAbortError(err) && !quiet) this.d.onError?.(err);
+      else if (!isAbortError(err)) console.debug('[looks] no look for a neighbour:', err);
     } finally {
       this.running.delete(runKey);
       this.d.activity?.end(activityId);

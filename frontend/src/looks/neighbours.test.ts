@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BackendClient, LookInfo, LookParams } from '../backend/client';
 import type { PanoMetadata } from '../core/types';
 import { panoRotation } from '../viewer/viewMath';
-import { LooksController, type LooksView } from './LooksController';
+import type { PanoLink } from '../core/types';
+import { FOLLOW_RESERVE, linksAround, LooksController, type LooksView } from './LooksController';
 import { DEFAULT_VIBE, findLook, lookParams } from './params';
 
 // 12-01: looks that take after styled neighbours (backend api/neighbours.py).
@@ -82,7 +83,7 @@ function setup(listings: Record<string, LookInfo[]>, here = meta('p1'), near = [
   );
   looks.setOnline(true);
   looks.setVibe({ preset: 'snow' }, false);
-  return { looks, renders, display, requestLook, borrowLook };
+  return { looks, renders, display, requestLook, borrowLook, backend };
 }
 
 describe('LooksController with styled neighbours', () => {
@@ -118,5 +119,47 @@ describe('LooksController with styled neighbours', () => {
     });
     // The request carries the image (the backend needs the photo for the reference path).
     expect(requestLook.mock.calls.at(-1)![2]).toBeInstanceOf(Blob);
+  });
+});
+
+const link = (panoId: string, heading: number, distanceM = 3): PanoLink => ({
+  panoId,
+  heading,
+  distanceM,
+  kind: 'sequence-next',
+});
+
+describe('looks that follow you (Stage 4c)', () => {
+  it('picks the link ahead, behind, right and left of the view, each once', () => {
+    const links = [link('a', 2), link('b', 178), link('r', 95), link('l', 268), link('far', 45, 80)];
+    expect(linksAround(links, 0).map((l) => l.panoId)).toEqual(['a', 'b', 'r', 'l']);
+    expect(linksAround([link('a', 0)], 0).map((l) => l.panoId)).toEqual(['a']);
+  });
+
+  async function follow(left: number, refuse: boolean) {
+    vi.useFakeTimers();
+    const here = { ...meta('p1'), links: [link('p2', 90), link('p3', 270)] } as PanoMetadata;
+    // As in the app, the pano on screen is among the nearby ones.
+    const s = setup({ p1: [info('p1', 'own1')] }, here, [here, meta('p2', 3), meta('p3', -3)]);
+    if (refuse) s.borrowLook.mockRejectedValue(Object.assign(new Error('too little'), { status: 409 }));
+    s.looks.setHosted(true, { neurons: 10_000 - left * 115, daily: 10_000 });
+    s.looks.onArrive(here);
+    await vi.advanceTimersByTimeAsync(2000);
+    vi.useRealTimers();
+    return s;
+  }
+
+  it('borrows the look for the panos around after arriving', async () => {
+    const { borrowLook, requestLook } = await follow(50, false);
+    expect(borrowLook.mock.calls.map((c) => c[0].panoId).sort()).toEqual(['p2', 'p3']);
+    expect(requestLook).not.toHaveBeenCalled();
+  });
+
+  it('makes it with this pano as the reference when borrowing is refused, while quota lasts', async () => {
+    const { requestLook } = await follow(50, true);
+    expect(requestLook.mock.calls.map((c) => c[0]).sort()).toEqual(['p2', 'p3']);
+    expect(requestLook.mock.calls[0]![4]).toMatchObject({ reference: { panoId: 'p1', key: 'own1' } });
+    const low = await follow(FOLLOW_RESERVE, true);
+    expect(low.requestLook).not.toHaveBeenCalled();
   });
 });

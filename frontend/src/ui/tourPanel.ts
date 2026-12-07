@@ -1,7 +1,7 @@
-import type { Consistency } from '../backend/client';
 import { LOOK_PRESETS } from '../looks/params';
 import type { Place } from '../map/search';
 import { MAX_STOPS, type TourState, type TourView } from '../tour/TourController';
+import { icons } from './icons';
 
 export interface TourPanelHandlers {
   onSearch: (q: string) => Promise<Place[]>;
@@ -11,18 +11,11 @@ export interface TourPanelHandlers {
   onFollow: () => void;
   onClear: () => void;
   onPickLook: (preset: string | null) => void;
-  onConsistency: (c: Consistency) => void;
   onGenerate: () => void;
   onCancel: () => void;
   onStep: (dir: 1 | -1) => void;
   onPlay: () => void;
 }
-
-// Hosted looks ignore the older warp-and-refine layers, so only these two are offered.
-const LAYERS: { value: string; label: string; title: string }[] = [
-  { value: 'shared', label: 'Shared street', title: 'One look for the whole street: a building looks the same from every stop' },
-  { value: '', label: 'Independent', title: 'Each stop gets its own look' },
-];
 
 /**
  * The Tour card (route icon in the top bar): find a place, build or open a route, make the
@@ -38,10 +31,10 @@ export class TourPanel implements TourView {
   private readonly followBtn: HTMLButtonElement;
   private readonly clearBtn: HTMLButtonElement;
   private readonly lookSelect: HTMLSelectElement;
-  private readonly layer: HTMLSelectElement;
   private readonly genBtn: HTMLButtonElement;
   private readonly genNote: HTMLElement;
   private readonly bar: HTMLElement;
+  private readonly track: HTMLElement;
   private readonly prev: HTMLButtonElement;
   private readonly play: HTMLButtonElement;
   private readonly next: HTMLButtonElement;
@@ -54,39 +47,38 @@ export class TourPanel implements TourView {
     this.el.hidden = true;
     this.el.setAttribute('aria-label', 'Tour');
     this.el.innerHTML = `
-      <h2>Tour</h2>
-      <form class="tour__search">
-        <input type="search" placeholder="Find a place…" aria-label="Find a place" />
-      </form>
+      <div class="tour__head">
+        <h2>Tour</h2>
+        <form class="tour__search">${icons.search}
+          <input type="search" placeholder="Find a place" aria-label="Find a place" />
+        </form>
+      </div>
       <ul class="tour__results" hidden></ul>
       <div class="tour__section">
-        <label class="field"><span>Route</span>
-          <select class="tour__route"><option value="">None</option></select>
-        </label>
-        <div class="tour__info"></div>
-        <div class="tour__row">
-          <button type="button" class="btn tour__record">Record my walk</button>
-          <button type="button" class="btn tour__follow" title="Step along the street in the view direction">Follow street</button>
-          <button type="button" class="btn tour__clear">Clear</button>
+        <div class="tour__label">Route <span class="tour__info"></span></div>
+        <div class="tour__routerow">
+          <select class="tour__route" aria-label="Route"><option value="">None</option></select>
+          <button type="button" class="icon-btn tour__clear" aria-label="Close the route" title="Close the route">${icons.close}</button>
+        </div>
+        <div class="tour__chips">
+          <button type="button" class="chip tour__record">${icons.record}<span>Record walk</span></button>
+          <button type="button" class="chip tour__follow" title="Step along the street in the view direction">${icons.follow}<span>Follow street</span></button>
         </div>
       </div>
       <div class="tour__section tour__make">
-        <label class="field"><span>Look</span>
-          <select class="tour__look"><option value="">Photo</option>${LOOK_PRESETS.map((p) => `<option value="${p.id}">${p.label}</option>`).join('')}</select>
-        </label>
-        <label class="field"><span>Consistency</span>
-          <select class="tour__layer">${LAYERS.map((l) => `<option value="${l.value}" title="${l.title}">${l.label}</option>`).join('')}</select>
-        </label>
-        <div class="tour__row">
-          <button type="button" class="btn btn--primary tour__gen">Make for all stops</button>
+        <div class="tour__label">Look</div>
+        <select class="tour__look" aria-label="Look" title="One look shared along the whole route: a building looks the same from every stop"><option value="">Photo</option>${LOOK_PRESETS.map((p) => `<option value="${p.id}">${p.label}</option>`).join('')}</select>
+        <div class="tour__status">
+          <span class="tour__meter"><i class="tour__bar"></i></span>
+          <span class="tour__note"></span>
         </div>
-        <div class="tour__note"></div>
-        <span class="looks__bar tour__bar" hidden><i></i></span>
+        <button type="button" class="btn btn--primary tour__gen"></button>
       </div>
       <div class="tour__play">
-        <button type="button" class="btn tour__prev" aria-label="Previous stop">‹ Prev</button>
-        <button type="button" class="btn tour__playbtn">Play</button>
-        <button type="button" class="btn tour__next" aria-label="Next stop">Next ›</button>
+        <button type="button" class="icon-btn tour__prev" aria-label="Previous stop" title="Previous stop">${icons.prev}</button>
+        <button type="button" class="icon-btn tour__playbtn" aria-label="Play">${icons.play}</button>
+        <button type="button" class="icon-btn tour__next" aria-label="Next stop" title="Next stop">${icons.next}</button>
+        <span class="tour__track"><i></i></span>
         <span class="tour__where"></span>
       </div>`;
     anchor.after(this.el);
@@ -99,10 +91,10 @@ export class TourPanel implements TourView {
     this.followBtn = q('.tour__follow');
     this.clearBtn = q('.tour__clear');
     this.lookSelect = q('.tour__look');
-    this.layer = q('.tour__layer');
     this.genBtn = q('.tour__gen');
     this.genNote = q('.tour__note');
-    this.bar = q('.tour__bar i');
+    this.bar = q('.tour__bar');
+    this.track = q('.tour__track i');
     this.prev = q('.tour__prev');
     this.play = q('.tour__playbtn');
     this.next = q('.tour__next');
@@ -119,9 +111,6 @@ export class TourPanel implements TourView {
     this.followBtn.addEventListener('click', () => h.onFollow());
     this.clearBtn.addEventListener('click', () => h.onClear());
     this.lookSelect.addEventListener('change', () => h.onPickLook(this.lookSelect.value || null));
-    this.layer.addEventListener('change', () =>
-      h.onConsistency((this.layer.value || null) as Consistency),
-    );
     this.genBtn.addEventListener('click', () => (this.last?.job ? h.onCancel() : h.onGenerate()));
     this.prev.addEventListener('click', () => h.onStep(-1));
     this.next.addEventListener('click', () => h.onStep(1));
@@ -189,7 +178,9 @@ export class TourPanel implements TourView {
     if (this.routeSelect.dataset.sig !== JSON.stringify(s.routes)) {
       this.routeSelect.innerHTML = options.join('');
       s.routes.forEach((r, i) => {
-        this.routeSelect.options[i + 1]!.textContent = `${r.name} (${r.stops})`;
+        // "Helsinki Market Square (demo walk, 20 steps)" → "Helsinki Market Square · 21 stops"
+        this.routeSelect.options[i + 1]!.textContent = `${r.name.replace(/\s*\(.*\)\s*$/, '')} · ${r.stops} stops`;
+        this.routeSelect.options[i + 1]!.title = r.name;
       });
       this.routeSelect.dataset.sig = JSON.stringify(s.routes);
     }
@@ -199,50 +190,52 @@ export class TourPanel implements TourView {
     this.routeInfo.textContent = s.route
       ? `${n} stop${n === 1 ? '' : 's'} · ${Math.round(s.lengthM)} m${s.recording ? ` · recording (max ${MAX_STOPS})` : ''}`
       : '';
-    this.recordBtn.textContent = s.recording ? 'Stop recording' : 'Record my walk';
-    this.recordBtn.classList.toggle('btn--primary', s.recording);
+    this.recordBtn.querySelector('span')!.textContent = s.recording ? 'Stop recording' : 'Record walk';
+    this.recordBtn.classList.toggle('chip--rec', s.recording);
     this.clearBtn.hidden = !s.route;
     // Looks and playback only mean something once there is a route.
     this.el.querySelector<HTMLElement>('.tour__make')!.hidden = !s.route;
     this.el.querySelector<HTMLElement>('.tour__play')!.hidden = !s.route;
 
-    // The picked look and consistency, and whether this route has it yet
+    // The picked look (always shared along the route, owner 12-07) and whether this route has it yet
     this.lookSelect.value = s.preset ?? '';
-    this.layer.value = s.consistency ?? '';
-    this.layer.title = LAYERS.find((l) => l.value === this.layer.value)?.title ?? '';
     const ready = s.readyStops;
     const made = s.activeLook && s.activeLook.id !== 'pending' ? s.activeLook : null;
-    const what = `${s.vibeLabel} · ${s.consistency === 'shared' ? 'shared street' : 'independent'}`;
+    const share = s.job ? s.job.progress : n ? ready / n : 0;
     this.genBtn.textContent = s.job
       ? 'Cancel'
       : ready === 0
         ? `Make ${s.vibeLabel || 'a look'} for all stops`
-        : ready < n
-          ? `Finish ${s.vibeLabel} for all stops`
-          : 'Made for all stops';
-    this.genBtn.classList.toggle('btn--primary', !s.job && ready < n);
-    this.genBtn.disabled = !s.job && (!s.canGenerate || ready >= n);
+        : `Finish the other ${n - ready}`;
+    this.genBtn.classList.toggle('btn--primary', !s.job);
+    this.genBtn.hidden = !s.preset || (!s.job && (ready >= n || !s.canGenerate));
+    const status = this.el.querySelector<HTMLElement>('.tour__status')!;
+    status.hidden = !s.preset;
+    status.dataset.state = s.job ? 'busy' : ready >= n && n > 0 ? 'done' : ready > 0 ? 'part' : 'none';
     this.genNote.textContent = s.job
-      ? `${s.job.done}/${n} stops ready${s.job.message === 'queued' ? ' (queued)' : ''}. Walk ahead: finished stops show their look.`
-      : !s.preset
-        ? 'Pick a look to show or make it for this route.'
+      ? `Making… ${s.job.done} of ${n}${s.job.message === 'queued' ? ' (queued)' : ''}`
+      : ready >= n && n > 0
+        ? `Ready on all ${n} stops`
         : ready > 0
-          ? `${what}: ${ready}/${n} stops${made?.meanWarpError != null ? ` · warp error ${made.meanWarpError}` : ''}.`
-          : !s.online
-            ? `${what} isn't made for this route yet; start the backend to make it.`
-            : `${what} isn't made for this route yet.`;
-    this.bar.parentElement!.hidden = !s.job;
-    this.bar.style.width = `${Math.round((s.job?.progress ?? 0) * 100)}%`;
+          ? `Ready on ${ready} of ${n} stops`
+          : s.online
+            ? 'Not made for this route yet'
+            : 'Not made yet · start the backend to make it';
+    status.title = s.job
+      ? 'Finished stops show their look already: walk ahead'
+      : made?.meanWarpError != null
+        ? `Warp error ${made.meanWarpError} (how much neighbouring stops differ; lower is steadier)`
+        : '';
+    this.bar.style.width = `${Math.round(share * 100)}%`;
 
     // Playback
     this.prev.disabled = !s.route || s.index <= 0;
     this.next.disabled = !s.route || s.index >= n - 1;
     this.play.disabled = !s.route || n < 2;
-    this.play.textContent = s.playing ? 'Pause' : 'Play';
-    this.where.textContent = s.route
-      ? s.index >= 0
-        ? `Stop ${s.index + 1} / ${n}`
-        : 'Off the route'
-      : '';
+    this.play.innerHTML = s.playing ? icons.pause : icons.play;
+    this.play.setAttribute('aria-label', s.playing ? 'Pause' : 'Play');
+    this.play.classList.toggle('icon-btn--on', s.playing);
+    this.where.textContent = s.route ? (s.index >= 0 ? `${s.index + 1} / ${n}` : 'off route') : '';
+    this.track.style.width = `${s.index >= 0 && n > 1 ? Math.round((s.index / (n - 1)) * 100) : 0}%`;
   }
 }

@@ -9,6 +9,7 @@
  * chord swings back), and the deviation halves every step, so a street with slightly
  * zig-zagging panos is walked nearly straight instead of snaking.
  */
+import { angleDiffDeg } from '../core/geo';
 import type { Vec3 } from '../viewer/viewMath';
 
 /** Beyond this turn a continued step starts straight (a smooth curve would bulge out). */
@@ -111,4 +112,19 @@ export function walkPath(end: Vec3, startDir: Vec3 | null): WalkPath {
 /** Compass yaw (degrees) of a viewer-world direction (x east, z south). */
 export function yawOfDir(d: Vec3): number {
   return (Math.atan2(d[0], -d[2]) * 180) / Math.PI;
+}
+
+/** While walking, the view turns with the path if it looks within this of the way ahead. */
+export const TURN_WITH_PATH_DEG = 65;
+
+/**
+ * How much the view should turn as the path's direction goes from `prevYaw` to `yaw`
+ * (degrees, signed), or 0: only when the view (with the turn it hasn't followed yet, `lag`)
+ * looks roughly along the way, ahead or (walking backwards) behind.
+ */
+export function followTurn(prevYaw: number, yaw: number, viewYaw: number, lag: number, backwards: boolean): number {
+  const delta = angleDiffDeg(prevYaw, yaw);
+  if (Math.abs(delta) < 1e-4 || Math.abs(delta) > 20) return 0;
+  const ahead = backwards ? yaw + 180 : yaw;
+  return Math.abs(angleDiffDeg(ahead + lag, viewYaw)) > TURN_WITH_PATH_DEG ? 0 : delta;
 }

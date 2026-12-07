@@ -59,10 +59,11 @@ import {
 import {
   advanceWalk,
   WALK_SPEEDS,
+  type WalkMotionParams,
   type WalkSpeed,
   type WalkState,
 } from '../transitions/walkMotion';
-import { walkPath, yawOfDir, type WalkPath } from '../transitions/walkPath';
+import { followTurn, walkPath, yawOfDir, type WalkPath } from '../transitions/walkPath';
 import { hasGrade, NO_EFFECTS, type LookEffects } from '../looks/effects';
 import { agreeingDepthScales, type DepthScales } from './depthAgree';
 import { WeatherParticles } from './particles';
@@ -93,8 +94,11 @@ const DEPTH_FAR = 2000;
 /** A new look grows in over this long (up-facing surfaces first); hiding one fades it. */
 const REVEAL_MS = 2400;
 const LOOK_FADE_MS = 450;
-/** While walking, the view turns with the path if it looks within this of the way ahead. */
-const TURN_WITH_PATH_DEG = 65;
+/**
+ * The view follows the path's turns with this time constant (s), like a head turning, so a
+ * bend's change at each pano (the path is smooth in direction, not in curvature) isn't a jerk.
+ */
+const TURN_EASE_S = 0.3;
 
 type Slot = 'A' | 'B';
 /** Orientation of a pano; yawOffsetDeg is the Stage 2 year-alignment correction. */
@@ -242,6 +246,8 @@ export class PanoViewer {
   private depthWarm = false;
   /** Depth textures uploaded ahead of use, keyed by pano (small LRU; see preloadDepth). */
   private readonly depthPreload = new Map<string, DataTexture>();
+  /** Photos uploaded ahead of a likely step (Stage 4b D), keyed by pano; at most two. */
+  private readonly photoWarm = new Map<string, Texture>();
   /** Warp mode of the most recent step (for status display and debugging). */
   lastWarp: WarpMode = 'none';
   /** Walk key held right now (true = backwards), or null. */
@@ -274,9 +280,14 @@ export class PanoViewer {
   /** Blur along the motion while walking. */
   motionBlur = true;
   private boost = false;
+  /** A demo's own walking speed while it holds the walk (holdWalk). */
+  private holdSpeed: WalkMotionParams | null = null;
   /** Walking direction of the last frame (for turning with the path). */
   private moveDir: Vec3 = [0, 0, -1];
   private pathYaw: number | null = null;
+  /** Path turn (degrees) the view hasn't followed yet (TURN_EASE_S), and when it last did. */
+  private turnLag = 0;
+  private turnAt = 0;
   private speedNow = 0;
   /** Debug switches for the 11-29 depth blending (compare against the old blend). */
   depthTuning = { softZ: true, agree: true };
@@ -855,6 +866,11 @@ export class PanoViewer {
     return this.ratio;
   }
 
+  /** Textures on the GPU (debug overlay: stays bounded while walking). */
+  get gpuTextures(): number {
+    return this.renderer.info.memory.textures;
+  }
+
   /** While animating, slow frames (> 24 ms) lower the pixel ratio in 0.25 steps (floor 0.75);
    * 90 fast frames (< 15 ms) in a row raise it back. */
   private adaptResolution(now: number, animating: boolean): void {
@@ -917,7 +933,7 @@ export class PanoViewer {
     this.dropClean(slot);
     const u = this.material.uniforms;
     this.disposeTexture(u[`uPano${slot}`]!.value as Texture);
-    u[`uPano${slot}`]!.value = this.makeTexture(bitmap);
+    u[`uPano${slot}`]!.value = this.takeWarm(panoId, bitmap) ?? this.makeTexture(bitmap);
     this.slotIds[slot] = panoId;
     this.slotPoses[slot] = { ...meta };
     this.setSlotDepth(slot, null);
@@ -930,6 +946,9 @@ export class PanoViewer {
   setDepth(panoId: string, map: DepthMap | null): void {
     const slot = this.slotOf(panoId);
     if (!slot) return;
+    // Already showing this depth (it is announced again when it finishes loading): a new
+    // texture here leaked, since the depth pass still drew the old one (re-uploaded, 12-05).
+    if (map && this.slotDepth[slot]?.image.data === map.data) return;
     const pre = this.depthPreload.get(panoId);
     this.depthPreload.delete(panoId);
     const tex = map
@@ -962,6 +981,41 @@ export class PanoViewer {
     run();
   }
 
+  /**
+   * Upload a likely next pano's photo now, while standing still (8 MB at 2048 px), so the
+   * step's first frame doesn't. The bitmap stays the caller's; the texture is used only if
+   * the step brings the same bitmap. Deferred while a step animates.
+   */
+  warmPhoto(panoId: string, bitmap: ImageBitmap): void {
+    const run = (): void => {
+      if (this.anim) return void setTimeout(run, 150);
+      if (this.slotOf(panoId) || this.photoWarm.get(panoId)?.image === bitmap) return;
+      this.dropWarm(panoId);
+      const tex = new Texture(bitmap);
+      this.configureTexture(tex);
+      tex.needsUpdate = true;
+      this.renderer.initTexture(tex);
+      this.photoWarm.set(panoId, tex);
+      while (this.photoWarm.size > 2) this.dropWarm(this.photoWarm.keys().next().value!);
+    };
+    run();
+  }
+
+  /** Free a warmed photo (its bitmap belongs to the caller, which closes it). */
+  dropWarm(panoId: string): void {
+    this.photoWarm.get(panoId)?.dispose();
+    this.photoWarm.delete(panoId);
+  }
+
+  private takeWarm(panoId: string, bitmap: ImageBitmap): Texture | null {
+    const tex = this.photoWarm.get(panoId);
+    if (!tex) return null;
+    this.photoWarm.delete(panoId);
+    if (tex.image === bitmap) return tex;
+    tex.dispose();
+    return null;
+  }
+
   hasDepth(panoId: string): boolean {
     const slot = this.slotOf(panoId);
     return !!slot && !!this.slotDepth[slot];
@@ -977,6 +1031,18 @@ export class PanoViewer {
   private setSlotDepth(slot: Slot, tex: DataTexture | null): void {
     this.slotDepth[slot]?.dispose();
     this.slotDepth[slot] = tex;
+    // A disposed texture still bound to the depth pass would be uploaded again and leak.
+    const mu = this.depthPass?.meshes[slot].material.uniforms;
+    if (mu && tex) {
+      mu.uDepth!.value = tex;
+      const rig = tex.userData.rig as Texture | undefined;
+      mu.uRig!.value = rig ?? this.blank;
+      mu.uHasRig!.value = rig ? 1 : 0;
+    } else if (mu) {
+      mu.uDepth!.value = this.blank;
+      mu.uRig!.value = this.blank;
+      mu.uHasRig!.value = 0;
+    }
     if (tex) this.warmDepthPass();
     const u = this.material.uniforms;
     u[`uDepth${slot}`]!.value = tex ?? this.blank;
@@ -1451,7 +1517,7 @@ export class PanoViewer {
       const w = anim.walk;
       const dt = Math.min(0.05, Math.max(0, (now - w.last) / 1000));
       w.last = now;
-      const speed = WALK_SPEEDS[this.boost ? 'glide' : this.walkSpeed];
+      const speed = this.holdSpeed ?? WALK_SPEEDS[this.boost ? 'glide' : this.walkSpeed];
       Object.assign(w, advanceWalk(w, w.dist, dt, this.heldWalk !== null, speed));
       this.speedNow = w.v;
       if (w.s >= w.dist - 1e-3) {
@@ -1462,7 +1528,7 @@ export class PanoViewer {
       f = { travel, mix: anim.opts.transition.mixAt!(travel), warp: anim.mode };
       cam = w.path.at(w.s);
       this.moveDir = w.path.dirAt(w.s);
-      this.turnWithPath(this.moveDir);
+      this.turnWithPath(this.moveDir, now);
     } else {
       const t = Math.min(1, (now - anim.start) / anim.duration);
       if (t >= 1) {
@@ -1485,16 +1551,28 @@ export class PanoViewer {
    * The view turns as the path bends (a walker's head follows the street), but only if it
    * looks roughly along the way: looking sideways or back, it stays put.
    */
-  private turnWithPath(dir: Vec3): void {
+  private turnWithPath(dir: Vec3, now: number): void {
     const yaw = yawOfDir(dir);
     const prev = this.pathYaw;
     this.pathYaw = yaw;
-    if (!this.turnWithStreet || prev === null) return;
-    const delta = wrapDeg(yaw - prev);
-    if (Math.abs(delta) < 1e-4 || Math.abs(delta) > 20) return;
-    const ahead = this.heldWalk === true ? yaw + 180 : yaw;
-    if (Math.abs(wrapDeg(this.view.yaw - ahead)) > TURN_WITH_PATH_DEG) return;
-    this.setView({ yaw: this.view.yaw + delta });
+    if (this.turnWithStreet && prev !== null) {
+      this.turnLag += followTurn(prev, yaw, this.view.yaw, this.turnLag, this.heldWalk === true);
+    }
+    this.easeTurn(now);
+  }
+
+  /** Turn the view by part of the lag; true while some is left (keeps frames coming). */
+  private easeTurn(now: number): boolean {
+    const dt = Math.min(0.05, Math.max(0, (now - this.turnAt) / 1000));
+    this.turnAt = now;
+    if (Math.abs(this.turnLag) < 0.01) {
+      this.turnLag = 0;
+      return false;
+    }
+    const step = this.turnLag * (1 - Math.exp(-dt / TURN_EASE_S));
+    this.turnLag -= step;
+    this.setView({ yaw: this.view.yaw + step });
+    return true;
   }
 
   /** Mark the sun's direction (viewer frame), or null to hide the marker. */
@@ -1512,6 +1590,15 @@ export class PanoViewer {
   /** The walk key held right now: false = forwards, true = backwards, null = none. */
   get walkKeyHeld(): boolean | null {
     return this.heldWalk;
+  }
+
+  /**
+   * Walk as if a walk key were held (Stage 4c demos): steps keep cruising through panos at
+   * `speed` (else ⚙ → Speed). null lets go, as releasing the key does.
+   */
+  holdWalk(backwards: boolean | null, speed: WalkMotionParams | null = null): void {
+    this.heldWalk = backwards;
+    this.holdSpeed = backwards === null ? null : speed;
   }
 
   pickLink(backwards: boolean): PanoLink | null {
@@ -1556,6 +1643,8 @@ export class PanoViewer {
     const now = performance.now();
     if (!this.anim) this.speedNow = 0;
     const animating = this.stepAnimation(now);
+    // After the walk stops, the view finishes the turn it was still following.
+    const turning = !this.anim && this.easeTurn(now);
     const uploading = this.stepUpload();
     const relaxing = this.applyGrades(now);
     const looking = this.applyLooks(now);
@@ -1566,7 +1655,7 @@ export class PanoViewer {
     const fxMoving = weight > 0.01 && (this.particles.active || this.shared.uFx.value.w > 0);
     this.shared.uFx.value.z = (now / 1000) % 3600;
     this.adaptResolution(now, animating || fxMoving);
-    if (animating || uploading || relaxing || looking || fxMoving || atmosphering || settling)
+    if (animating || turning || uploading || relaxing || looking || fxMoving || atmosphering || settling)
       this.requestRender();
     this.camera.fov = this.view.fov;
     this.camera.rotation.set(this.view.pitch * DEG, -this.view.yaw * DEG, 0);
@@ -1706,6 +1795,7 @@ export class PanoViewer {
     on('pointerdown', (e) => {
       if (e.button !== 0) return;
       drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      this.turnLag = 0; // the hand takes over from the path's turn
       c.setPointerCapture(e.pointerId);
       c.classList.add('dragging');
       c.focus({ preventScroll: true });
@@ -1795,6 +1885,7 @@ export class PanoViewer {
     this.dropClean('A');
     this.dropClean('B');
     for (const t of this.depthPreload.values()) t.dispose();
+    for (const t of this.photoWarm.values()) t.dispose();
     this.particles.dispose();
     if (this.post) {
       this.post.target.dispose();

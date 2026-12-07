@@ -65,7 +65,7 @@ export class Toolbar {
               <option value="local">Local</option>
             </select>
           </label>
-          <label class="field"><span>Walking</span>
+          <label class="field" title="Depth warp or Mapillary's original jump (J switches)"><span>Walking</span>
             <select class="toolbar__walk"></select>
           </label>
           <label class="field" title="Cruising speed while ↑ is held. Shift + ↑ glides"><span>Speed</span>
@@ -105,6 +105,7 @@ export class Toolbar {
           <div class="menu__keys">
             <span><kbd>↑</kbd><kbd>↓</kbd> walk</span>
             <span><kbd>⇧</kbd><kbd>↑</kbd> glide</span>
+            <span><kbd>J</kbd> warp/jump</span>
             <span><kbd>←</kbd><kbd>→</kbd> turn</span>
             <span><kbd>[</kbd><kbd>]</kbd> years</span>
             <span><kbd>M</kbd> map</span>

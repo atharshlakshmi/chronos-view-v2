@@ -22,7 +22,6 @@ import type { SunPosition } from '../weather/sun';
 export const MAX_STOPS = 25;
 const ROUTES_ROUTE = '/__chronos/routes';
 const AUTOPLAY_PAUSE_MS = 2500;
-const CONSISTENCY_KEY = 'chronos.tour.consistency';
 
 export interface RouteSummary {
   id: string;
@@ -113,14 +112,6 @@ export function lookForVibe(route: Route, v: Vibe, consistency: Consistency): Ro
   return route.looks.find((l) => sameVibe(l, v, consistency)) ?? null;
 }
 
-function loadConsistency(): Consistency {
-  try {
-    const c = localStorage.getItem(CONSISTENCY_KEY);
-    return c === 'none' ? null : 'shared';
-  } catch {
-    return 'shared';
-  }
-}
 
 /**
  * Stage 6 tours: build a route (record a walk, or follow the street ahead), save it,
@@ -142,7 +133,9 @@ export class TourController {
   /** Stops the last tour job couldn't make (no image, etc.). */
   private failed = new Set<string>();
   /** How the next tour look is made, and which made look is shown. */
-  private consistency: Consistency = loadConsistency();
+  /** Owner 12-07: tours are always made and shown shared ("I only need the shared"); the
+   * per-stop choice is gone from the card. */
+  private consistency: Consistency = 'shared';
   /** The user stopped the running tour (its "cancelled" status is not an error). */
   private cancelled = false;
   private playing = false;
@@ -201,14 +194,9 @@ export class TourController {
     this.d.looksChanged();
   }
 
-  /** Pick how tour looks are made and which one is shown. */
+  /** How tour looks are made and shown: the app keeps 'shared'; evals and tests may switch. */
   setConsistency(c: Consistency): void {
     this.consistency = c;
-    try {
-      localStorage.setItem(CONSISTENCY_KEY, c ?? 'none');
-    } catch {
-      // private mode: the choice lasts for the session
-    }
     this.vibeChanged();
     this.d.looksChanged();
   }
@@ -253,8 +241,8 @@ export class TourController {
     return backend.getRoute(id);
   }
 
-  /** Open a saved route and go to its first stop (or stay, if already on it). */
-  async open(id: string | null): Promise<void> {
+  /** Open a saved route and go to its first stop (or stay, if already on it; `go` false: stay). */
+  async open(id: string | null, go = true): Promise<void> {
     this.stopPlaying();
     this.recording = false;
     if (!id) return this.setRoute(null);
@@ -262,12 +250,13 @@ export class TourController {
       const route = await this.fetchRoute(id);
       this.setRoute(route);
       // Nothing picked yet: show the route's newest hosted look, if it has one.
-      const stored = route.looks.find((l) => (l.vibe.engine ?? null) === LOOK_ENGINE);
+      const stored = route.looks.find(
+        (l) => (l.vibe.engine ?? null) === LOOK_ENGINE && l.consistency === this.consistency,
+      );
       if (!hasLook(this.d.vibe()) && stored) {
-        this.consistency = stored.consistency === 'shared' ? 'shared' : null;
         this.pickLook(stored.vibe.preset);
       }
-      if (this.indexOf(this.d.current()) < 0) await this.d.goTo(route.stops[0]!.panoId, false);
+      if (go && this.indexOf(this.d.current()) < 0) await this.d.goTo(route.stops[0]!.panoId, false);
     } catch (err) {
       this.d.onError?.(err);
     }

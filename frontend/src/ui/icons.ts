@@ -32,6 +32,15 @@ export const icons = {
   rain: svg(`${RAISED_CLOUD}<path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/>`),
   snow: svg(`${RAISED_CLOUD}<path d="M8 19h.01M12 21h.01M16 19h.01"/>`),
   storm: svg(`${RAISED_CLOUD}<path d="m12 15-2 4h4l-2 4"/>`),
+  // Tour card (Stage 4c redesign)
+  play: svg('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>'),
+  pause: svg('<path d="M8 5v14M16 5v14" stroke-width="3"/>'),
+  stop: svg('<rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor"/>'),
+  prev: svg('<path d="m14.5 6-6 6 6 6"/>'),
+  next: svg('<path d="m9.5 6 6 6-6 6"/>'),
+  record: svg('<circle cx="12" cy="12" r="5" fill="currentColor"/>'),
+  follow: svg('<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>'),
+  close: svg('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>'),
 };
 
 /** Icon for a weather kind; a clear sky after sunset shows the moon. */

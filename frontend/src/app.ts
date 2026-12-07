@@ -1,7 +1,7 @@
 import { BackendClient } from './backend/client';
 import { loadConfig } from './core/config';
 import { MissingTokenError, NoImageryError } from './core/errors';
-import { haversineM, toEnu, type LatLng } from './core/geo';
+import { angleDiffDeg, haversineM, toEnu, type LatLng } from './core/geo';
 import { isAbortError } from './core/http';
 import { Store } from './core/state';
 import type { PanoLink, PanoMetadata, SourceName } from './core/types';
@@ -23,13 +23,14 @@ import { toast } from './ui/toasts';
 import { Toolbar, type WalkFeel } from './ui/toolbar';
 import { isWalkSpeed } from './transitions/walkMotion';
 import { crossfadeTransition } from './transitions/crossfade';
-import { walkOption, WALK_OPTIONS } from './transitions/registry';
+import { otherWalkOption, walkOption, WALK_OPTIONS, type WalkOption } from './transitions/registry';
 import { yearSwitchTransition } from './transitions/yearSwitch';
 import { TimeTravel } from './timeTravel';
 import { Timeline } from './ui/timeline';
 import { WipeHandle } from './ui/wipeHandle';
 import { PanoViewer } from './viewer/PanoViewer';
 import { pickLinkFrom } from './viewer/navArrows';
+import { PanoPreloader } from './sources/preloader';
 import { correctedPanoRotation } from './viewer/viewMath';
 import { browserStore, OpenMeteoClient } from './weather/openMeteo';
 import { panoPixels } from './weather/panoPixels';
@@ -43,6 +44,8 @@ import { LooksPanel } from './ui/looksPanel';
 import { PlaceSearch } from './map/search';
 import { TourController } from './tour/TourController';
 import { TourPanel } from './ui/tourPanel';
+import { DEMO_MOTION, DemoPlayer } from './demo/DemoPlayer';
+import { DemoPanel } from './ui/demoPanel';
 
 interface AppState {
   source: SourceName;
@@ -78,6 +81,10 @@ function readFeel(): WalkFeel {
 }
 /** Neighbours further apart than this are a teleport (crossfade), not a walk. */
 const MAX_WALK_M = 35;
+/** Decoded panos kept for the next steps (~8 MB each at 2048 px). */
+const PRELOAD_CAPACITY = 8;
+/** After arriving, wait this long before preloading (keeps it off the walking path). */
+const PRELOAD_DELAY_MS = 300;
 /** Pause on a pano before fetching its full-resolution image. */
 const FULL_RES_DELAY_MS = 250;
 
@@ -175,7 +182,27 @@ export async function startApp(): Promise<void> {
 
   const appRoot = el<HTMLElement>('#app');
   const viewer = new PanoViewer(viewerPane);
-  if (new URLSearchParams(location.search).has('debug')) showFrameStats(viewer, appRoot);
+  /** Stage 4b D: decoded panos for the next steps (see preloadAround). */
+  const preloader = new PanoPreloader({
+    capacity: PRELOAD_CAPACITY,
+    concurrency: 2,
+    onDrop: (id) => viewer.dropWarm(id),
+  });
+  /** Walk steps by how they were drawn: the debug overlay shows when depth warp fell back. */
+  const walkSteps = { depth: 0, proxy: 0, jump: 0 };
+  /** Step asked for → its first animated frame, ms (Stage 4b D: what preloading saves). */
+  const stepStartMs: number[] = [];
+  if (new URLSearchParams(location.search).has('debug')) {
+    showFrameStats(viewer, appRoot, () => {
+      const starts = [...stepStartMs].sort((a, b) => a - b);
+      const median = starts.length ? Math.round(starts[starts.length >> 1]!) : 0;
+      return (
+        `walk: depth ${walkSteps.depth} · proxy ${walkSteps.proxy} · jump ${walkSteps.jump}` +
+        ` · start ${median} ms (n ${starts.length}) · tex ${viewer.gpuTextures}` +
+        ` · pre ${preloader.size}`
+      );
+    });
+  }
   const card = new CapturePanel(el<HTMLElement>('#capture-slot'));
   const info = new InfoPanel(card);
   const activity = new Activity(appRoot);
@@ -195,10 +222,7 @@ export async function startApp(): Promise<void> {
     {
       onSourceChange: (s) => void switchSource(s),
       onExport: () => void exportCurrent(),
-      onWalkChange: (id) => {
-        walkChoice = walkOption(id);
-        writePref(WALK_PREF_KEY, walkChoice.id);
-      },
+      onWalkChange: (id) => setWalkChoice(walkOption(id)),
       onDepthView: (on) => setDepthView(on),
       onMatchColours: (on) => {
         viewer.matchColours = on;
@@ -219,6 +243,11 @@ export async function startApp(): Promise<void> {
     WALK_OPTIONS,
   );
   toolbar.setWalk(walkChoice.id);
+  function setWalkChoice(o: WalkOption): void {
+    walkChoice = o;
+    writePref(WALK_PREF_KEY, o.id);
+    toolbar.setWalk(o.id);
+  }
   viewer.matchColours = readPref(MATCH_PREF_KEY) !== '0';
   toolbar.setMatchColours(viewer.matchColours);
   let feel = readFeel();
@@ -239,7 +268,10 @@ export async function startApp(): Promise<void> {
   viewerPane.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'v') setDepthView(!debugDepthOn);
-    else if (e.key === 'l') setLooksOpen(!looksPanel.open);
+    else if (e.key === 'j') {
+      setWalkChoice(otherWalkOption(walkChoice));
+      toast({ kind: 'info', text: `Walking: ${walkChoice.label}` }, 1500);
+    } else if (e.key === 'l') setLooksOpen(!looksPanel.open);
     else if (e.key === 't') {
       e.preventDefault(); // don't type the "t" into the search box it focuses
       setTourOpen(!tourPanel.open);
@@ -258,6 +290,8 @@ export async function startApp(): Promise<void> {
   const backend = new BackendClient(config.backendUrl);
   let backendOnline = false;
   const depth = new DepthProvider(() => (backendOnline ? backend : null));
+  /** The pano on screen whose rider patch is still to be asked for (see tryNadir). */
+  let nadirWait: { meta: PanoMetadata; since: number } | null = null;
   depth.onChange((panoId, state, map) => {
     if (map) {
       viewer.setDepth(panoId, map);
@@ -274,6 +308,8 @@ export async function startApp(): Promise<void> {
       );
     } else activity.end(`depth:${panoId}`);
     if (map) timeTravel.onDepth();
+    // Depth here or next door may be what the rider's patch was waiting for.
+    if (map && nadirWait) tryNadir(nadirWait.meta);
   });
 
   /** Attach cached depth now, and fetch or compute it in the background. */
@@ -288,14 +324,21 @@ export async function startApp(): Promise<void> {
   }
 
   /** Depth for the panos you are most likely to step to next: the one ahead first. */
-  function prefetchDepth(source: PanoSource, links: PanoLink[]): void {
+  /** Returns the panos along the street (see depthAlongStreet), for the image preloader. */
+  function prefetchDepth(source: PanoSource, links: PanoLink[]): Promise<AlongStreet[]> {
     const ahead = viewer.pickLink(false);
     const order = [
       ...(ahead ? [ahead] : []),
       ...links.filter((l) => l.kind !== 'nearby' && l.panoId !== ahead?.panoId),
     ];
     for (const link of order) ensureDepth(source, link.panoId);
-    void depthAlongStreet(source, links);
+    return depthAlongStreet(source, links);
+  }
+
+  interface AlongStreet {
+    panoId: string;
+    /** 0 = a link of this pano. */
+    step: number;
   }
 
   /** Panos this many steps along the street (both ways) get depth while you stand still. */
@@ -305,8 +348,9 @@ export async function startApp(): Promise<void> {
    * Depth for the panos further along the street in both directions, so the next continuous
    * walk uses real depth all the way (backend jobs still wait until you stand still).
    */
-  async function depthAlongStreet(source: PanoSource, links: PanoLink[]): Promise<void> {
+  async function depthAlongStreet(source: PanoSource, links: PanoLink[]): Promise<AlongStreet[]> {
     const yaw = viewer.getView().yaw;
+    const found: AlongStreet[] = [];
     for (const backwards of [false, true]) {
       let here = links;
       let heading = backwards ? yaw + 180 : yaw;
@@ -315,6 +359,7 @@ export async function startApp(): Promise<void> {
         const next = pickLinkFrom(here, heading);
         if (!next || seen.has(next.panoId)) break;
         seen.add(next.panoId);
+        found.push({ panoId: next.panoId, step: i });
         if (i > 0) ensureDepth(source, next.panoId);
         heading = next.heading;
         try {
@@ -324,6 +369,7 @@ export async function startApp(): Promise<void> {
         }
       }
     }
+    return found;
   }
 
   // ---------- time travel (Stage 2) ----------
@@ -427,31 +473,55 @@ export async function startApp(): Promise<void> {
   // ---------- the street under the rider (12-01): nadir patches from the neighbours' photos ----------
   const nadir = new NadirPatches({ backend: () => (backendOnline ? backend : null) });
   const NADIR_DELAY_MS = 1200; // after arriving: keeps backend work off the walking path
+  /** Neighbours this close can see the ground under the rider (backend MAX_NADIR_M). */
+  const NADIR_NEAR_M = 12;
   function showNadir(panoId: string): void {
     void nadir.get(panoId).then((b) => viewer.setNadir(panoId, b ?? null));
   }
+  /**
+   * Longest wait for a neighbour's depth: the backend makes a patch once and keeps it, and
+   * one made from no neighbours is only an inpainted smudge.
+   */
+  const NADIR_NEIGHBOUR_WAIT_MS = 10_000;
   function ensureNadir(meta: PanoMetadata): void {
     if (!feel.hideRig) return;
-    setTimeout(() => {
-      if (store.get().current?.panoId !== meta.panoId) return;
-      void (async () => {
-        const near = await nearbyMetas(meta);
-        if (!viewer.hasNadir(meta.panoId)) {
-          const b = await nadir.ensure(meta, near);
-          if (b) viewer.setNadir(meta.panoId, b);
-        }
-        // The next panos along the street, so walking on shows them without the rider at once.
-        const ahead = near
-          .filter((m) => meta.links.some((l) => l.panoId === m.panoId))
-          .sort((a, b) => haversineM(meta, a) - haversineM(meta, b))
-          .slice(0, 2);
-        for (const m of ahead) {
-          void nadir
-            .ensure(m, [meta, ...near.filter((x) => x.panoId !== m.panoId)])
-            .then((b) => b?.close());
-        }
-      })();
-    }, NADIR_DELAY_MS);
+    nadirWait = { meta, since: performance.now() };
+    setTimeout(() => tryNadir(meta), NADIR_DELAY_MS);
+    setTimeout(() => tryNadir(meta), NADIR_DELAY_MS + NADIR_NEIGHBOUR_WAIT_MS);
+  }
+  /**
+   * Ask for the patch once this pano has depth (the backend refuses without it) and a
+   * neighbour within reach does too, or the wait is over. Called again whenever depth arrives.
+   */
+  function tryNadir(meta: PanoMetadata): void {
+    const wait = nadirWait;
+    if (wait?.meta.panoId !== meta.panoId || store.get().current?.panoId !== meta.panoId) return;
+    if (stepping || performance.now() - wait.since < NADIR_DELAY_MS - 50) return;
+    if (!depth.get(meta.panoId)) return;
+    const neighbour = meta.links.some((l) => l.distanceM <= NADIR_NEAR_M && depth.get(l.panoId));
+    if (
+      !neighbour &&
+      performance.now() - wait.since < NADIR_DELAY_MS + NADIR_NEIGHBOUR_WAIT_MS - 50
+    )
+      return;
+    nadirWait = null;
+    void (async () => {
+      const near = await nearbyMetas(meta);
+      if (!viewer.hasNadir(meta.panoId)) {
+        const b = await nadir.ensure(meta, near);
+        if (b) viewer.setNadir(meta.panoId, b);
+      }
+      // The next panos along the street, so walking on shows them without the rider at once.
+      const ahead = near
+        .filter((m) => meta.links.some((l) => l.panoId === m.panoId))
+        .sort((a, b) => haversineM(meta, a) - haversineM(meta, b))
+        .slice(0, 2);
+      for (const m of ahead) {
+        void nadir
+          .ensure(m, [meta, ...near.filter((x) => x.panoId !== m.panoId)])
+          .then((b) => b?.close());
+      }
+    })();
   }
 
   const looks = new LooksController(
@@ -473,6 +543,20 @@ export async function startApp(): Promise<void> {
       onError: (err) => handleError(err),
       // 12-01: looks take after styled neighbours (borrowed looks, a neighbour as reference).
       nearby: (meta) => nearbyMetas(meta),
+      // Stage 4c: the links around the view get the look too (borrowing needs their depth).
+      viewYaw: () => viewer.getView().yaw,
+      depthFor: (meta) => {
+        const source = sources[meta.source];
+        return depth
+          .ensure(meta.panoId, {
+            compute: true,
+            preferStored: source.name === 'local',
+            image: () =>
+              source.getEquirectBlob(meta.panoId, { size: source.hasPreview ? 'preview' : 'full' }),
+          })
+          .then((m) => m !== null);
+      },
+      paused: (): boolean => demo.playing,
     },
     looksPanel,
   );
@@ -497,7 +581,6 @@ export async function startApp(): Promise<void> {
     onFollow: () => void tour.followAhead(12, viewer.getView().yaw),
     onClear: () => tour.clear(),
     onPickLook: (preset) => tour.pickLook(preset),
-    onConsistency: (c) => tour.setConsistency(c),
     onGenerate: () => void tour.generate(),
     onCancel: () => tour.cancel(),
     onStep: (dir) => void tour.step(dir),
@@ -526,9 +609,83 @@ export async function startApp(): Promise<void> {
   looks.setResolver((meta) => tour.resolveLook(meta));
   void tour.refreshRoutes();
 
+  // ---------- demos (Stage 4c): the same 20 steps three ways, one click each ----------
+  /** Resolvers waiting for a pano to arrive (links shown, step over). */
+  const arrivals = new Map<string, (() => void)[]>();
+  function arrivedAt(panoId: string, signal: AbortSignal): Promise<void> {
+    if (store.get().current?.panoId === panoId && !stepping && !viewer.isTransitioning)
+      return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      arrivals.set(panoId, [...(arrivals.get(panoId) ?? []), resolve]);
+      signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    });
+  }
+  const demo = new DemoPlayer({
+    openRoute: async (id, look) => {
+      await tour.open(id, false);
+      tour.pickLook(look);
+      return tour.route?.id === id ? tour.route.stops : [];
+    },
+    settings: () => ({
+      walk: walkChoice.id,
+      hideRider: feel.hideRig,
+      matchColours: viewer.matchColours,
+      motionBlur: feel.blur,
+      look: looks.vibe.preset,
+      detail: looks.blend.detail,
+    }),
+    apply: (s) => {
+      // Not saved as the owner's preferences: they come back when the demo ends.
+      walkChoice = walkOption(s.walk);
+      toolbar.setWalk(walkChoice.id);
+      feel = { ...feel, hideRig: s.hideRider, blur: s.motionBlur };
+      applyFeel();
+      viewer.matchColours = s.matchColours;
+      toolbar.setMatchColours(s.matchColours);
+      if (looks.blend.detail !== s.detail) looks.setBlend({ detail: s.detail }, false);
+      if ((looks.vibe.preset ?? null) !== s.look) tour.pickLook(s.look);
+    },
+    prepare: async (ids, signal) => {
+      const source = sources[store.get().source];
+      preloader.want(ids, decodeFor(source));
+      await Promise.all(
+        ids.map(async (id) => {
+          const meta = await source.getMetadata(id, signal);
+          await Promise.all([
+            depth.ensure(id, {
+              compute: true,
+              preferStored: source.name === 'local',
+              image: () => source.getEquirectBlob(id, { size: source.hasPreview ? 'preview' : 'full' }),
+            }),
+            feel.hideRig ? nadir.get(id).then((b) => b?.close()) : null,
+            looks.prefetch(meta),
+          ]);
+        }),
+      );
+    },
+    start: async (panoId, yaw, signal) => {
+      const source = sources[store.get().source];
+      if (store.get().current?.panoId !== panoId) {
+        void loadPano(source, panoId, { view: { yaw, pitch: 0 } });
+        await arrivedAt(panoId, signal);
+      } else viewer.setView({ yaw, pitch: 0 });
+    },
+    walk: (panoId) => void walkTo(panoId),
+    hold: (on) => viewer.holdWalk(on ? false : null, DEMO_MOTION),
+    current: () => store.get().current,
+    activity,
+    onError: (err) => handleError(err),
+    render: (s) => demoPanel.render(s),
+  });
+  const demoPanel = new DemoPanel(tourPanel.el.querySelector('.tour__results')!, {
+    onPlay: (id) => void demo.play(id),
+    onStop: () => demo.stop(),
+    onRoute: (id) => demo.setRoute(id),
+  });
+
   // Dev-only handle for debugging and browser-driven checks (absent from production builds).
   if (import.meta.env.DEV)
-    Object.assign(window, { __chronos: { viewer, timeTravel, depth, weather, looks, tour } });
+    Object.assign(window, { __chronos: { viewer, timeTravel, depth, weather, looks, tour, demo } });
 
   // ---------- URL hash (reload restores the pano and view) ----------
   let hashTimer = 0;
@@ -574,11 +731,18 @@ export async function startApp(): Promise<void> {
     depth.setWalking(on);
   }
   let pendingStep: { backwards: boolean; fromRepeat: boolean } | null = null;
+  /** Links of the pano being stepped to (known mid-step), for a step queued after it. */
+  let stepLinks: { source: PanoSource; links: PanoLink[] } | null = null;
 
   viewer.onStep(
     (backwards, repeat) => {
+      if (demo.playing) demo.stop();
       if (stepping) {
         pendingStep = { backwards, fromRepeat: repeat };
+        if (stepLinks) {
+          const next = prepareNext(stepLinks.source, stepLinks.links);
+          if (next) ensureDepth(stepLinks.source, next);
+        }
         return;
       }
       const link = viewer.pickLink(backwards);
@@ -596,6 +760,7 @@ export async function startApp(): Promise<void> {
 
   /** Next step: a queued one, or keep going while a walk key is still held. */
   function continuePendingStep(): void {
+    if (demo.continue()) return; // a demo walks its route, not the link ahead
     const step = pendingStep;
     pendingStep = null;
     const backwards = step ? step.backwards : viewer.walkKeyHeld;
@@ -603,41 +768,72 @@ export async function startApp(): Promise<void> {
     if (link) void walkTo(link.panoId);
   }
 
-  // While a walk key is held, the pano after the current step is fetched and decoded during
-  // the step, so the next step starts the moment this one arrives (no pause at each pano).
-  let prepared: { panoId: string; bitmap: Promise<ImageBitmap | null> } | null = null;
+  // Stage 4b D: after every move the panos you may step to next are decoded ahead (and the
+  // likeliest uploaded to the GPU), so a step starts at once. While a walk key is held, the
+  // pano after the current step goes first, decoded during the step (no pause at each pano).
+  /** Panos whose photo is uploaded to the GPU as soon as it's decoded. */
+  let warmIds = new Set<string>();
+  function decodeFor(source: PanoSource) {
+    return async (panoId: string, signal: AbortSignal): Promise<ImageBitmap> => {
+      source.getMetadata(panoId).catch(() => undefined);
+      const b = await source.getEquirect(panoId, {
+        size: source.hasPreview ? 'preview' : 'full',
+        signal,
+        maxWidth: viewer.maxTextureWidth,
+      });
+      if (warmIds.has(panoId)) viewer.warmPhoto(panoId, b);
+      return b;
+    };
+  }
   /** Recently visited panos, newest first (styled ones lend their looks to neighbours). */
   let visited: string[] = [];
 
-  function prepareNext(source: PanoSource, links: PanoLink[]): void {
-    const backwards = viewer.walkKeyHeld;
-    if (backwards === null) return;
+  /** The step after the one in progress (key held, or a press queued): decoded first. */
+  function prepareNext(source: PanoSource, links: PanoLink[]): string | null {
+    if (demo.playing) return null; // the demo preloads its own next stops
+    const backwards = viewer.walkKeyHeld ?? pendingStep?.backwards ?? null;
+    if (backwards === null) return null;
     const next = pickLinkFrom(links, viewer.getView().yaw, backwards);
-    if (!next || prepared?.panoId === next.panoId) return;
-    dropPrepared();
-    source.getMetadata(next.panoId).catch(() => undefined);
-    prepared = {
-      panoId: next.panoId,
-      bitmap: source
-        .getEquirect(next.panoId, {
-          size: source.hasPreview ? 'preview' : 'full',
-          maxWidth: viewer.maxTextureWidth,
-        })
-        .catch(() => null),
-    };
+    if (next) preloader.prioritise(next.panoId, decodeFor(source));
+    return next?.panoId ?? null;
   }
 
-  function takePrepared(panoId: string): Promise<ImageBitmap | null> | null {
-    if (prepared?.panoId !== panoId) return null;
-    const p = prepared.bitmap;
-    prepared = null;
-    return p;
-  }
-
-  function dropPrepared(): void {
-    if (!prepared) return;
-    void prepared.bitmap.then((b) => b?.close());
-    prepared = null;
+  /**
+   * Standing on a pano: decode the links (best aimed first, then behind, then the rest)
+   * and, once the walk along the street is known, the panos one more step each way; upload
+   * the ones ahead and behind to the GPU. Stored looks for them are fetched too.
+   */
+  function preloadAround(
+    source: PanoSource,
+    meta: PanoMetadata,
+    links: PanoLink[],
+    along: Promise<AlongStreet[]>,
+  ): void {
+    const here = (): boolean => store.get().current?.panoId === meta.panoId && !stepping;
+    if (!here()) return;
+    const yaw = viewer.getView().yaw;
+    const ahead = viewer.pickLink(false);
+    const behind = viewer.pickLink(true);
+    const off = (l: PanoLink): number => Math.abs(angleDiffDeg(yaw, l.heading));
+    const near = [
+      ...(ahead ? [ahead.panoId] : []),
+      ...(behind ? [behind.panoId] : []),
+      ...[...links].sort((a, b) => off(a) - off(b)).map((l) => l.panoId),
+    ];
+    warmIds = new Set([ahead?.panoId, behind?.panoId].filter((x): x is string => !!x));
+    const decode = decodeFor(source);
+    preloader.want(near, decode);
+    for (const id of near.slice(0, 3)) {
+      void source
+        .getMetadata(id)
+        .then((m) => looks.prefetch(m))
+        .catch(() => undefined);
+    }
+    void along.then((found) => {
+      if (!here()) return;
+      const further = found.filter((f) => f.step === 1).map((f) => f.panoId);
+      preloader.want([...near, ...further], decode);
+    });
   }
 
   async function loadPano(
@@ -645,6 +841,7 @@ export async function startApp(): Promise<void> {
     panoId: string,
     opts: { view?: HashState; kind?: 'walk' | 'year' } = {},
   ): Promise<void> {
+    let askedAt = performance.now();
     loadCtl?.abort();
     const ctl = new AbortController();
     loadCtl = ctl;
@@ -660,7 +857,7 @@ export async function startApp(): Promise<void> {
       // With a look chosen, a stored look for this pano replaces the photo (also mid-walk).
       const load = (): Promise<ImageBitmap> =>
         source.getEquirect(panoId, { size, signal, maxWidth: viewer.maxTextureWidth });
-      const ready = takePrepared(panoId);
+      const ready = preloader.take(panoId);
       const [photo, look] = await Promise.all([
         ready ? ready.then((b) => b ?? load()) : load(),
         looks.bitmapFor(meta, signal),
@@ -699,15 +896,28 @@ export async function startApp(): Promise<void> {
           offset: walking ? [e.x, 0, -e.y] : [0, 0, 0],
           depth: depth.get(panoId),
           look: look?.bitmap,
-          matchColour: walking && opts.kind === 'walk' && sameKind,
-          onProgress: walking ? (f) => map.setMarker(lerpLatLng(prev, meta, f)) : undefined,
+          matchColour: walking && opts.kind === 'walk' && sameKind && walkChoice.matchColour,
+          onProgress: walking
+            ? (f) => {
+                if (askedAt >= 0 && opts.kind === 'walk') {
+                  stepStartMs.push(performance.now() - askedAt);
+                  console.debug('[walk] start', Math.round(performance.now() - askedAt), 'ms');
+                  if (stepStartMs.length > 50) stepStartMs.shift();
+                }
+                askedAt = -1;
+                map.setMarker(lerpLatLng(prev, meta, f));
+              }
+            : undefined,
         });
         if (!walking) map.setPosition(meta);
         void arrived.then(() => {
           if (!signal.aborted) map.setPosition(meta);
         });
-        if (walking)
-          console.debug('[walk]', viewer.lastWarp, `${Math.hypot(e.x, e.y).toFixed(1)} m`);
+        if (walking && opts.kind === 'walk') {
+          const drawn = viewer.lastWarp === 'none' ? 'jump' : viewer.lastWarp;
+          walkSteps[drawn] += 1;
+          console.debug('[walk]', drawn, `${Math.hypot(e.x, e.y).toFixed(1)} m`);
+        }
       }
       ensureDepth(source, panoId);
       showNadir(panoId);
@@ -724,8 +934,9 @@ export async function startApp(): Promise<void> {
         // start the moment this one arrives and still use the depth warp.
         void links
           .then((l) => {
-            prepareNext(source, l);
-            if (prepared) ensureDepth(source, prepared.panoId);
+            stepLinks = { source, links: l };
+            const next = prepareNext(source, l);
+            if (next) ensureDepth(source, next);
           })
           .catch(() => {});
       }
@@ -741,9 +952,13 @@ export async function startApp(): Promise<void> {
             }
           }
           setStepping(false);
-          prefetchDepth(source, links);
+          stepLinks = null;
+          const along = prefetchDepth(source, links);
+          setTimeout(() => preloadAround(source, meta, links, along), PRELOAD_DELAY_MS);
           void timeTravel.onArrive({ ...meta, links }, opts.kind === 'year' ? 'year' : 'other');
           tour.onArrive(meta);
+          for (const resolve of arrivals.get(meta.panoId) ?? []) resolve();
+          arrivals.delete(meta.panoId);
           visited = [meta.panoId, ...visited.filter((id) => id !== meta.panoId)].slice(0, 8);
           looks.onArrive({ ...meta, links });
           ensureNadir({ ...meta, links });
@@ -790,6 +1005,7 @@ export async function startApp(): Promise<void> {
   }
 
   async function loadNear(p: LatLng, radiusM: number): Promise<boolean> {
+    demo.stop();
     const source = sources[store.get().source];
     try {
       const ref = await source.findNearest(p.lat, p.lng, radiusM);
@@ -896,7 +1112,7 @@ export async function startApp(): Promise<void> {
         const cur = store.get().current;
         if (cur) {
           ensureDepth(sources[store.get().source], cur.panoId);
-          prefetchDepth(sources[store.get().source], cur.links);
+          void prefetchDepth(sources[store.get().source], cur.links);
         }
       }
       return true;
