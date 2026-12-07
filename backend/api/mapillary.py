@@ -92,6 +92,9 @@ def sfm_cluster(pano_id: str, cache_dir: Path) -> SfmCluster | None:
         cid = cluster.get("id")
         cache_dir.mkdir(parents=True, exist_ok=True)
         if cid and not (cache_dir / f"{cid}.bin").exists():
+            if not cluster.get("url"):
+                # Seen 12-05: an id without a download URL. Not cached, so a later run retries.
+                return None
             (cache_dir / f"{cid}.bin").write_bytes(_get(cluster["url"]))
         entry = {"cluster": cid, "capturedAt": meta.get("captured_at")}
         index[pano_id] = entry

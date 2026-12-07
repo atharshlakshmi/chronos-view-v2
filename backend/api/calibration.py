@@ -47,6 +47,8 @@ class SfmCalibrator:
             return skipped("no Mapillary token")
         except OSError as err:  # offline, HTTP errors
             return skipped(f"could not fetch the reconstruction ({type(err).__name__})")
+        except (KeyError, ValueError, TypeError) as err:  # an unexpected Graph API reply
+            return skipped(f"unexpected reconstruction reply ({type(err).__name__})")
         if cluster is None:
             return skipped("Mapillary has no reconstruction for this image")
         rec = self._reconstruction(cluster.id, cluster.blob)

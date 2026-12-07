@@ -286,10 +286,7 @@ class LooksService:
     def without_rider(self, pano_id: str, rgb: Any) -> Any:
         """The photo with the street under the rider (nadir.png, api/neighbours.py) laid over
         it, so new looks are made without the person who took the photos. Unchanged if none."""
-        patch = cv2.imread(str(self.nadir_path(pano_id)), cv2.IMREAD_UNCHANGED)
-        if patch is None or patch.ndim != 3 or patch.shape[2] != 4:
-            return rgb
-        return nadir.apply_patch(rgb, cv2.cvtColor(patch, cv2.COLOR_BGRA2RGBA))
+        return nadir.without_rider(self.nadir_path(pano_id).parent, rgb)
 
     def finish_on_photo(
         self, pano_id: str, photo: Any, look: Any, params: LookParams, **opts: Any

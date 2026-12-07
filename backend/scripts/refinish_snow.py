@@ -1,5 +1,6 @@
 """Redo the photo finish of stored hosted Snow looks from their saved model pictures
-(`<key>.model.jpg`), e.g. after pipeline/snow.py changes. No model calls, no quota.
+(`<key>.model.jpg`), e.g. after pipeline/snow.py changes, or to take the rider out of Snow
+looks made before the pano had its nadir patch (Stage 4b C7). No model calls, no quota.
 
 python -m backend.scripts.refinish_snow [pano ids...]   (default: every pano with one)
 """
@@ -17,7 +18,7 @@ from backend.api import mapillary
 from backend.api.cache import write_json_atomic
 from backend.api.config import load_settings
 from backend.api.depth_service import decode_equirect
-from backend.pipeline import snow
+from backend.pipeline import nadir, snow
 from backend.pipeline.depth import load_depth_png
 
 
@@ -40,7 +41,7 @@ def main() -> None:
         if pid not in photos:
             local = root / pid / "equirect.jpg"
             data = local.read_bytes() if local.exists() else mapillary.original_bytes(pid)
-            photos[pid] = decode_equirect(data, snow.MAX_WIDTH)
+            photos[pid] = nadir.without_rider(root / pid, decode_equirect(data, snow.MAX_WIDTH))
         depth_png = root / pid / "depth.png"
         depth = load_depth_png(depth_png) if depth_png.exists() else None
         look = cv2.cvtColor(cv2.imread(str(raw)), cv2.COLOR_BGR2RGB)

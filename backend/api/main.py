@@ -58,6 +58,7 @@ from backend.api.tour_service import BadTour, TourService
 from backend.eval.timing import TimingSink
 from backend.pipeline.depth import DEPTH_PIPELINE_VERSION
 from backend.pipeline.device import available_devices, select_device
+from backend.pipeline import lama
 from backend.pipeline.hosted import EditModel, MissingCredentials, QuotaExceeded
 from backend.pipeline.stylize import BadParams, LookParams, Stylizer
 
@@ -124,7 +125,8 @@ def create_app(
     )
 
     tours = TourService(settings.data_dir, jobs, looks)
-    neighbours = NeighbourLooks(looks, jobs)
+    # LaMa for the street under the rider (Stage 4c); tests with injected models use Telea.
+    neighbours = NeighbourLooks(looks, jobs, None if load_models else lambda: lama.load(device))
 
     app = FastAPI(title="Chronos-View backend", version="0.6.0")
     app.add_middleware(
@@ -225,7 +227,8 @@ def create_app(
     @app.get("/panos/{pano_id}/nadir.png", response_model=None)
     def nadir_png(pano_id: str, optional: bool = False) -> FileResponse | Response:
         png = looks.nadir_path(check_id(pano_id))
-        if neighbours.nadir_info(pano_id) is None:
+        info = neighbours.nadir_info(pano_id)
+        if info is None or info.get("rejected"):
             if optional:
                 return Response(status_code=204)
             raise HTTPException(404, "No nadir patch for this pano yet")

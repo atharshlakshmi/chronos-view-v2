@@ -32,7 +32,7 @@ import hashlib
 import json
 import time
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, Callable
 
 import cv2
 import numpy as np
@@ -42,11 +42,11 @@ from backend.api.cache import pano_dir, sha1_bytes
 from backend.api.depth_service import decode_equirect
 from backend.api.jobs import Job, JobContext, JobQueue
 from backend.api.looks_service import LooksService
-from backend.api.cache import write_json_atomic
 from backend.pipeline import hosted, nadir, snow
 from backend.pipeline.appearance import APPEARANCE_VERSION, Keyframe, bake
 from backend.pipeline.consistency import Pose, colour_lock, stop_pose
 from backend.pipeline.depth import SKY_M, load_depth_png
+from backend.pipeline.lama import Inpainter
 from backend.pipeline.stylize import BadParams, LookParams
 
 BORROW_VERSION = "borrow-v2"  # v2: Snow keeps the neighbours' finished snow on the ground
@@ -113,9 +113,19 @@ def distance_m(a: Placed, b: Placed) -> float:
 
 
 class NeighbourLooks:
-    def __init__(self, looks: LooksService, jobs: JobQueue) -> None:
+    def __init__(
+        self, looks: LooksService, jobs: JobQueue, load_inpainter: Callable[[], Inpainter | None] | None = None
+    ) -> None:
         self.looks = looks
         self.jobs = jobs
+        self._load_inpainter = load_inpainter
+        self._inpainter: Inpainter | None = None
+
+    def _inpaint(self) -> Inpainter | None:
+        """LaMa for the street under the rider, loaded on first use (None: Telea)."""
+        if self._load_inpainter is not None:
+            self._inpainter, self._load_inpainter = self._load_inpainter(), None
+        return self._inpainter
 
     # ------------------------------------------------------------------ shared helpers
 
@@ -218,13 +228,14 @@ class NeighbourLooks:
     # ------------------------------------------------------------------ the street under the rider
 
     def nadir_info(self, pano_id: str) -> dict[str, Any] | None:
+        """The stored result for the current version: a patch, or why there is none."""
         path = self.looks.nadir_path(pano_id).with_suffix(".json")
         try:
             info = json.loads(path.read_text())
         except (OSError, json.JSONDecodeError):
             return None
-        ok = info.get("version") == nadir.NADIR_VERSION and self.looks.nadir_path(pano_id).exists()
-        return info if ok else None
+        made = info.get("rejected") or self.looks.nadir_path(pano_id).exists()
+        return info if info.get("version") == nadir.NADIR_VERSION and made else None
 
     def clean_nadir(self, at: Placed, neighbours: list[Placed]) -> tuple[Job | None, dict[str, Any] | None]:
         """nadir.png for `at` from its neighbours (those with depth, within MAX_NADIR_M).
@@ -252,24 +263,22 @@ class NeighbourLooks:
                 ctx.raise_if_cancelled()
                 n_depth = self._depth(n.pano_id)
                 if n_depth is not None:
-                    near.append((decode_equirect(self._image(n.pano_id, None)), n_depth, n.pose(origin), self._rig(n.pano_id)))
-            ctx.progress(0.6, "filling in the street")
-            patch, stats = nadir.clean_nadir(photo, depth, at.pose(origin), self._rig(at.pano_id), near)
-            out = self.looks.nadir_path(at.pano_id)
-            tmp = out.with_suffix(".tmp.png")
-            cv2.imwrite(str(tmp), cv2.cvtColor(patch, cv2.COLOR_RGBA2BGRA), [cv2.IMWRITE_PNG_COMPRESSION, 6])
-            tmp.replace(out)
+                    near.append(nadir.Neighbour(
+                        decode_equirect(self._image(n.pano_id, None)), n_depth, n.pose(origin), self._rig(n.pano_id)
+                    ))
+            ctx.progress(0.3, "lining up the neighbours")
+            patch, stats = nadir.clean_nadir(photo, depth, at.pose(origin), self._rig(at.pano_id), near, self._inpaint())
             info = {
                 **stats,
                 "panoId": at.pano_id,
-                "url": f"/panos/{at.pano_id}/nadir.png",
+                "url": None if stats.get("rejected") else f"/panos/{at.pano_id}/nadir.png",
                 "sources": [n.pano_id for n in usable],
                 "seconds": round(time.perf_counter() - t0, 2),
                 "createdAt": time.time(),
                 # Licensing: the patch is made from these CC-BY-SA photos.
                 "derivedFrom": [f"data/panos/{p} (see meta.json for attribution)" for p in [at.pano_id, *(n.pano_id for n in usable)]],
             }
-            write_json_atomic(out.with_suffix(".json"), info)
+            nadir.save(self.looks.nadir_path(at.pano_id).parent, patch, info)
             return info
 
         return self.jobs.submit("nadir", f"nadir:{at.pano_id}", run, lane="light"), None
