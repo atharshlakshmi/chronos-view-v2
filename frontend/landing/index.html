@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>#VibeWalk: walk any street, in any year, in any weather</title>
+    <meta
+      name="description"
+      content="#VibeWalk turns 360° street photos into a place you can walk through: real depth between steps, every year the street was captured, the weather and sun of that moment, and new looks for the whole street."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%230a0a0a%22 stroke=%22%23ffd60a%22 stroke-width=%223%22/%3E%3Cpath d=%22M16 8v8l6 4%22 stroke=%22%23ffd60a%22 stroke-width=%223%22 fill=%22none%22 stroke-linecap=%22round%22/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <header class="nav">
+      <a class="brand" href="./" aria-label="#VibeWalk home">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></svg>
+        <span><em>#</em>VibeWalk</span>
+      </a>
+      <nav>
+        <a href="#walk">Walk</a>
+        <a href="#years">Years</a>
+        <a href="#looks">Looks</a>
+        <a class="pill" href="/">Open the app</a>
+      </nav>
+    </header>
+
+    <main>
+      <!-- Hero: the same street, photo and Snow, with a wipe you can drag. -->
+      <section class="hero">
+        <div class="wipe" style="--cut: 50%">
+          <img src="./img/street-photo.jpg" alt="Helsinki's Market Square on a sunny May afternoon, as photographed" />
+          <img class="wipe__after" src="./img/street-snow.jpg" alt="The same street with the Snow look: cobbles under snow, an overcast sky" />
+          <div class="wipe__line" aria-hidden="true"><span></span></div>
+          <span class="wipe__tag wipe__tag--l">Photo · 5 May 2026</span>
+          <span class="wipe__tag wipe__tag--r">Snow</span>
+          <input class="wipe__range" type="range" min="0" max="100" value="50" aria-label="Compare the photo and the Snow look" />
+        </div>
+        <div class="hero__shade" aria-hidden="true"></div>
+        <div class="hero__copy">
+          <p class="kicker">360° street photos, made walkable</p>
+          <h1>Walk any street.<br />In any year.<br /><span>In any weather.</span></h1>
+          <p class="lede">
+            #VibeWalk turns Mapillary's street-level panoramas into a place you can move through, then lets you
+            change when you're there and what it looks like.
+          </p>
+          <div class="cta">
+            <a class="btn btn--on" href="/">Start walking</a>
+            <a class="btn" href="#walk">See how</a>
+          </div>
+        </div>
+        <p class="hero__credit">Imagery © kino / Mapillary, CC-BY-SA 4.0</p>
+      </section>
+
+      <!-- Four ideas -->
+      <section class="intro reveal">
+        <div class="facts">
+          <div><b>Depth</b><span>every step moves through real 3D, not a cut</span></div>
+          <div><b>Years</b><span>each spot as it was, capture by capture</span></div>
+          <div><b>Weather</b><span>the weather on the day it was photographed</span></div>
+          <div><b>Looks</b><span>ten styles, or describe your own</span></div>
+        </div>
+      </section>
+
+      <!-- Walk -->
+      <section id="walk" class="split reveal">
+        <div class="split__text">
+          <p class="kicker">Walk, don't jump</p>
+          <h2>The street moves past you.</h2>
+          <p>
+            Street viewers usually cut from one photo to the next. #VibeWalk estimates how far away everything is,
+            fits it to Mapillary's own 3D reconstruction, and carries you between photos with real parallax: lamp
+            posts slide past, facades turn, and the view follows the street round corners.
+          </p>
+          <ul class="ticks">
+            <li>The camera and rider under each photo are removed and the street filled in</li>
+            <li>Colours eased from photo to photo, so captures don't flicker</li>
+            <li>Hold <kbd>↑</kbd> and keep walking; the next photos are already loaded</li>
+          </ul>
+        </div>
+        <figure class="frame">
+          <img src="./img/app.jpg" alt="The #VibeWalk app: the Looks card open with Snow picked, a mini-map in the corner" loading="lazy" />
+          <figcaption>The app: panorama full window, cards on the left, mini-map on the right.</figcaption>
+        </figure>
+      </section>
+
+      <!-- Years -->
+      <section id="years" class="reveal">
+        <div class="head">
+          <p class="kicker">Time travel</p>
+          <h2>One spot, every year it was photographed.</h2>
+          <p>
+            Pick a year and stay where you're standing. Captures from different years are lined up with each other, so
+            you can blend or wipe between them and see what changed.
+          </p>
+        </div>
+        <div class="years">
+          <figure><img src="./img/year-2017.jpg" alt="The spot in 2017" loading="lazy" /><figcaption>2017</figcaption></figure>
+          <figure><img src="./img/year-2019.jpg" alt="The spot in 2019" loading="lazy" /><figcaption>2019</figcaption></figure>
+          <figure><img src="./img/year-2026.jpg" alt="The spot in 2026" loading="lazy" /><figcaption>2026</figcaption></figure>
+        </div>
+      </section>
+
+      <!-- Looks -->
+      <section id="looks" class="reveal">
+        <div class="head">
+          <p class="kicker">Looks</p>
+          <h2>Repaint the whole street, and keep walking.</h2>
+          <p>
+            Pick a look and the street changes with you: the same snow on the same building from every step, carried
+            ahead as you move. Or type your own: "the square at midnight in a snowstorm".
+          </p>
+        </div>
+        <div class="looks">
+          <figure><img src="./img/look-snow.jpg" alt="Snow" loading="lazy" /><figcaption>Snow</figcaption></figure>
+          <figure><img src="./img/look-rainy-night.jpg" alt="Rainy night" loading="lazy" /><figcaption>Rainy night</figcaption></figure>
+          <figure><img src="./img/look-cyberpunk.jpg" alt="Cyberpunk night" loading="lazy" /><figcaption>Cyberpunk night</figcaption></figure>
+          <figure><img src="./img/look-watercolour.jpg" alt="Watercolour" loading="lazy" /><figcaption>Watercolour</figcaption></figure>
+          <figure><img src="./img/look-ukiyo-e.jpg" alt="Ukiyo-e" loading="lazy" /><figcaption>Ukiyo-e</figcaption></figure>
+        </div>
+      </section>
+
+      <!-- Close -->
+      <section class="end reveal">
+        <h2>Pick a street. <span>Take a walk.</span></h2>
+        <a class="btn btn--on" href="/">Open #VibeWalk</a>
+        <p class="built">
+          Built only on free and open pieces: Mapillary · MapLibre + OpenFreeMap · Open-Meteo · Depth Anything V2 ·
+          LaMa · FLUX.2 [klein] on Workers AI · three.js
+        </p>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p>
+        Images on this page are adapted from Mapillary photos by <b>kino</b> (2026) and <b>esario</b> (2017, 2019),
+        CC-BY-SA 4.0, and are shared under the same licence. Map in the app screenshot © OpenStreetMap contributors,
+        OpenMapTiles, OpenFreeMap; weather in the app from Open-Meteo.com (CC BY 4.0).
+      </p>
+      <p>#VibeWalk · a course project</p>
+    </footer>
+
+    <script type="module" src="/src/landing/main.ts"></script>
+  </body>
+</html>

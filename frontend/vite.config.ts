@@ -13,6 +13,12 @@ export default defineConfig(({ mode }) => {
     // .env lives at the repo root, shared with the backend.
     envDir: repoRoot,
     server: { port: 5173 },
+    // Two pages: the app (index.html) and the landing page (landing/index.html, at /landing/).
+    build: {
+      rollupOptions: {
+        input: { app: resolve(import.meta.dirname, 'index.html'), landing: resolve(import.meta.dirname, 'landing/index.html') },
+      },
+    },
     plugins: [panoStorePlugin(isAbsolute(dataDir) ? dataDir : resolve(repoRoot, dataDir))],
     test: { environment: 'node' },
   };
