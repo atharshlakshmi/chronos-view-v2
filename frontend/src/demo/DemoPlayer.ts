@@ -24,13 +24,11 @@ export interface DemoSpec {
 }
 
 /**
- * The demo routes (data/routes/<id>.json), 21 panoramas each of one capture run, ~3.1 m apart:
- * one straight street, and (owner 12-07, "lighting across streets") the same run turning off
- * Pohjoisesplanadi, across the Esplanadi and on along Eteläesplanadi.
+ * The demo route (data/routes/<id>.json): 21 panoramas of one capture run, ~3.1 m apart, one
+ * straight street. (The corner route was removed, owner 12-07.)
  */
 export const DEMO_ROUTES = [
   { id: 'demo-walk', label: 'Street', title: 'One straight street (Pohjoisesplanadi)' },
-  { id: 'demo-corners', label: 'Corner', title: 'Two turns: across the Esplanadi to the next street' },
 ] as const;
 export type DemoRouteId = (typeof DEMO_ROUTES)[number]['id'];
 export const DEMO_ROUTE: DemoRouteId = 'demo-walk';
@@ -76,15 +74,16 @@ export const DEMOS: readonly DemoSpec[] = [
 ];
 
 /**
- * Demos move at half of Shift's glide (owner, 12-07: "50% slower"): 3.25 m/s, ~1 s for a
- * 3 m step, ~20 s for the route. Starting and braking are halved with it.
+ * Demos move at 0.2 of Shift's glide (owner, 12-07: half, then slower twice more): 1.3 m/s,
+ * ~2.3 s for a 3 m step, ~45 s for the route. Starting and braking scale with it.
  */
+const DEMO_PACE = 0.2;
 const GLIDE = WALK_SPEEDS.glide;
 export const DEMO_MOTION: WalkMotionParams = {
-  cruise: GLIDE.cruise * 0.5,
-  accel: GLIDE.accel * 0.5,
-  brake: GLIDE.brake * 0.5,
-  minSpeed: GLIDE.minSpeed * 0.5,
+  cruise: GLIDE.cruise * DEMO_PACE,
+  accel: GLIDE.accel * DEMO_PACE,
+  brake: GLIDE.brake * DEMO_PACE,
+  minSpeed: GLIDE.minSpeed * DEMO_PACE,
 };
 export const DEMO_SPEED_MPS = DEMO_MOTION.cruise;
 /** Stops prepared ahead of the one being walked to (depth, rider patch, look, photo). */

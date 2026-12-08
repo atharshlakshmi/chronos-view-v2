@@ -86,12 +86,4 @@ describe('DemoPlayer (Stage 4c)', () => {
     expect(player.state.playing).toBeNull();
   });
 
-  it('walks the route picked in the card', async () => {
-    const { d, player } = setup();
-    player.setRoute('demo-corners');
-    expect(player.state.route).toBe('demo-corners');
-    await player.play('ours');
-    expect(d.openRoute).toHaveBeenCalledWith('demo-corners', null);
-    player.stop();
-  });
 });

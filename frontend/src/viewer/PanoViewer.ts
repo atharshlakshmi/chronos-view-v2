@@ -222,12 +222,13 @@ export class PanoViewer {
   readonly canvas: HTMLCanvasElement;
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(75, 1, 0.1, 1000);
+  private readonly camera = new PerspectiveCamera(FOV_MAX, 1, 0.1, 1000);
   private readonly material: ShaderMaterial;
   private readonly arrows: NavArrows;
   private readonly sun: SunMarker;
   private readonly listeners = new Set<(v: ViewState) => void>();
-  private view = { yaw: 0, pitch: 0, fov: 75 };
+  // Starts fully zoomed out (owner 12-07: the 75° default magnified the 2048 px photos into blur).
+  private view = { yaw: 0, pitch: 0, fov: FOV_MAX };
   private frame = 0;
   private stepHandler: ((backwards: boolean, repeat: boolean) => void) | null = null;
   private stepRelease: (() => void) | null = null;

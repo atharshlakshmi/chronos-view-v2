@@ -3,7 +3,7 @@ import { icons } from './icons';
 
 /**
  * Stage 4c: the Demos list at the top of the Tour card (a row per demo; click again stops),
- * with the route they walk (Street / Corner) beside the label.
+ * with the route they walk beside the label when there is more than one.
  */
 export class DemoPanel {
   readonly el: HTMLElement;
@@ -18,7 +18,9 @@ export class DemoPanel {
     this.el.className = 'tour__section demos';
     this.el.innerHTML = `<div class="tour__label">Demos <span class="seg demos__route" role="group" aria-label="Demo route"></span></div><div class="demos__list"></div>`;
     const seg = this.el.querySelector<HTMLElement>('.demos__route')!;
-    for (const r of DEMO_ROUTES) {
+    // One route: no picker.
+    if (DEMO_ROUTES.length < 2) seg.remove();
+    for (const r of DEMO_ROUTES.length < 2 ? [] : DEMO_ROUTES) {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = r.label;
